@@ -15,3 +15,7 @@ RUN pip install --no-cache-dir aiohttp-cors==0.7.0 && \
 ENV PYTEST_ADDOPTS="--assert=plain -W ignore:invalid"
 FROM compat AS nlp
 RUN pip install --only-binary=:all: --no-deps --no-cache-dir spacy==2.2.3 thinc==7.3.1
+FROM compat AS locale
+ENV MODAI_TEST_ASCII=1
+FROM compat AS images
+RUN pip install --only-binary=:all: --no-cache-dir pillow==9.5.0

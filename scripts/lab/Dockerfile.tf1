@@ -1,0 +1,4 @@
+FROM python:3.7-bullseye
+RUN pip install --no-cache-dir tensorflow==1.15.0 protobuf==3.20.3 numpy==1.18.5 \
+    h5py==2.10.0 scipy==1.5.4 pytest==5.4.3 pyyaml==6.0.1 keras-applications==1.0.8 keras-preprocessing==1.1.2
+ENV KERAS_BACKEND=tensorflow TF_NUM_INTEROP_THREADS=1 TF_NUM_INTRAOP_THREADS=1

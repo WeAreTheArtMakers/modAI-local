@@ -52,3 +52,52 @@ def test_private_server_and_live_boundary(tmp_path):
         http.shutdown()
         http.server_close()
     assert not list(jobs(root, root))
+
+
+def test_panel_tls_link_and_certificate(tmp_path):
+    import shutil
+    import ssl
+    import subprocess
+
+    if not shutil.which("openssl"):
+        pytest.skip("requires openssl to issue a temporary test certificate")
+    root = tmp_path.resolve()
+    key, cert = root / "key.pem", root / "cert.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-newkey",
+            "rsa:2048",
+            "-x509",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
+    http, link = server(root, root, port=0, cert=cert, key=key)
+    url, token = link.split("#")
+    thread = threading.Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert url.startswith("https://127.0.0.1:")
+        context = ssl.create_default_context(cafile=str(cert))
+        with httpx.Client(base_url=url, verify=context, trust_env=False) as client:
+            assert (
+                client.get("/jobs", headers={"Authorization": "Bearer " + token}).json()
+                == []
+            )
+    finally:
+        http.shutdown()
+        http.server_close()

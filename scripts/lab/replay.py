@@ -11,7 +11,20 @@ from pathlib import Path
 
 def run(stage, tests):
     with tarfile.open("/tree.tgz") as archive:
-        archive.extractall("tree", filter="data")
+        if hasattr(tarfile, "data_filter"):
+            archive.extractall("tree", filter="data")
+        else:
+            # Legacy Python 3.7 for TensorFlow 1. Only regular files inside
+            # the fresh directory. Never restore links, special nodes or modes.
+            for entry in archive:
+                path = Path(entry.name)
+                if path.is_absolute() or ".." in path.parts:
+                    raise ValueError("Invalid archive path")
+                if entry.isfile():
+                    dest = Path("tree") / path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.extractfile(entry) as src, dest.open("xb") as out:
+                        shutil.copyfileobj(src, out)
     (root,) = Path("tree").iterdir()
     os.chdir(root)
     if stage in ("broken", "candidate"):
@@ -86,6 +99,14 @@ def run(stage, tests):
         OMP_NUM_THREADS="1",
         MPLBACKEND="Agg",
     )
+    # Two encoding regressions require a non-UTF-8 default for open().
+    if os.environ.get("MODAI_TEST_ASCII") == "1":
+        os.environ.update(
+            LC_ALL="C",
+            PYTHONUTF8="0",
+            PYTHONCOERCECLOCALE="0",
+            PYTHONIOENCODING="utf-8",
+        )
     os.execv(sys.executable, [sys.executable, "-B", "-m", *tests])
 
 

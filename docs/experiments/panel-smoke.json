@@ -1,0 +1,56 @@
+{
+  "status": "completed",
+  "model": "lmstudio:google/gemma-4-e2b",
+  "context_cap": 6144,
+  "elapsed_seconds": 227.432,
+  "changed_paths": [
+    "prices.py"
+  ],
+  "auto_rollback": true,
+  "data_flow": [
+    {
+      "from": [
+        "prices.py",
+        2,
+        "subtotal"
+      ],
+      "to": [
+        "prices.py",
+        5,
+        "checkout"
+      ],
+      "via": "return"
+    }
+  ],
+  "tokens": {
+    "local_tokens": 11112,
+    "cloud_tokens": 0
+  },
+  "checks": {
+    "artifact_contract": "PASS",
+    "python_quality": "PASS",
+    "pytest": "PASS",
+    "acceptance": "PASS",
+    "test_integrity": "PASS"
+  },
+  "controls": [
+    "pause requested in browser",
+    "paused before turn 2",
+    "resumed in browser"
+  ],
+  "original_clean": true,
+  "apply_check": "PASS",
+  "diff": [
+    "diff --git a/prices.py b/prices.py",
+    "index 3840af3..30df0e9 100644",
+    "--- a/prices.py",
+    "+++ b/prices.py",
+    "@@ -1,5 +1,5 @@",
+    " def subtotal(items):",
+    "-    return sum(items[:1])",
+    "+    return sum(items)",
+    " ",
+    " def checkout(items):",
+    "     return subtotal(items)"
+  ]
+}

@@ -25,6 +25,7 @@ def test_lab_accepts_only_evidence_of_actual_execution(tmp_path):
     assert classify(1, "    except ImportError:\n1 failed") == "fail"
     assert classify(1, "1 failed") == "fail"
     assert classify(0, "1 passed") == "pass"
+    assert classify(0, "1 skipped") == "skipped"
     assert classify(0, "1 passed, 1 skipped") == "skipped"
     assert classify(0, "Ran 0 tests\nOK") == "blocked"
     (tmp_path / "bug_patch.txt").write_text(

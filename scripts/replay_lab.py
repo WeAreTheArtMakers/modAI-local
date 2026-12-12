@@ -83,13 +83,13 @@ def parse_tests(script):
 
 
 def classify(code, log):
+    if code == 0 and re.search(r"\d+ skipped|skipped=|xfailed", log):
+        return "skipped"
     if code == 0 and (
         re.search(r"\b[1-9]\d* passed\b", log)
         or re.search(r"Ran [1-9]\d* tests?.*\n\s*OK", log)
     ):
-        return (
-            "pass" if not re.search(r"\d+ skipped|skipped=|xfailed", log) else "skipped"
-        )
+        return "pass"
     if (
         code == 1
         and re.search(r"\b[1-9]\d* failed\b|FAILED \((?:failures|errors)=", log)
@@ -106,7 +106,10 @@ def execute(args, key, bug, tree, tests, stage, image, candidate=None, native=No
     import uuid
 
     container = "modai-" + uuid.uuid4().hex
-    log = args.output / (key + "." + stage + ".log")
+    label = stage
+    if stage == "candidate" and getattr(args, "rank_edits", False):
+        label = "ranked-" + hashlib.sha256(candidate["after"].encode()).hexdigest()[:12]
+    log = args.output / (key + "." + label + ".log")
     platform = sp.check_output(
         ["docker", "image", "inspect", "--format", "{{.Architecture}}", image],
         text=True,
@@ -119,6 +122,7 @@ def execute(args, key, bug, tree, tests, stage, image, candidate=None, native=No
         "--rm",
         "--name",
         container,
+        "--init",
         "--network=none",
         "--cpus=1",
         "--memory=1g",

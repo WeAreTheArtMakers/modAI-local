@@ -40,17 +40,22 @@ Start from a committed checkout with LM Studio running. Use a new private output
 A blocked test is retried in project-specific images. The legacy Dockerfile uses the extended image built above. The `tools` target uses the repository's own mpl_toolkits package and relaxes historical escape-sequence warnings. The `markers` target supports the old pytest marker API. The `requests` target uses the legacy HTTP client. Networking stays disabled. No external services are contacted by the tests.
 
 ```bash
-for target in compat tools markers requests nlp; do
+for target in compat tools markers requests nlp images locale; do
   docker build --platform linux/amd64 -f scripts/lab/Dockerfile.legacy \
     --target "$target" -t "modai-replay:$target" scripts/lab
 done
 python scripts/replay_lab.py memory/validation/BugsInPy memory/validation/lab \
   --image modai-replay:tools --only black-3 matplotlib-28 --retry
+docker build --platform linux/amd64 -f scripts/lab/Dockerfile.tf1 -t modai-replay:tf1 scripts/lab
+python scripts/replay_lab.py memory/validation/BugsInPy memory/validation/lab \
+  --image modai-replay:tf1 --only keras-4 --retry
 docker build --platform linux/arm64 -f scripts/lab/Dockerfile.pandas \
   -t modai-replay:pandas scripts/lab
 python scripts/replay_lab.py memory/validation/BugsInPy memory/validation/lab \
   --image modai-replay:pandas --compile-pandas --only pandas-59 --retry
 ```
+
+The locale image runs the tests under an ASCII default file encoding so implicit UTF-8 assumptions become observable. The images target adds Pillow, the nlp target uses older spaCy wheels and the tf1 build provides Python 3.7 with TensorFlow 1.15 for one optimizer test. Older archive readers extract only regular files into a fresh directory. The container init process gives subprocess-aware tests a parent process.
 
 For the Python-only pandas changes, the native path builds extensions once per commit with a single compiler worker and a separate 900-second build timeout. A temporary tar file passes the binaries to two fresh offline containers. The host never imports those extensions. Each regression has the same 100-second test timeout as the other projects.
 
@@ -62,3 +67,7 @@ python scripts/replay_lab.py memory/validation/BugsInPy memory/validation/lab \
 ```
 
 The follow-up keeps the first result. The marked pre-fix statement is parsed into a syntax tree. The generator produces up to six options from operators, constants, slices, calls and small literal collections. If there is a choice, the model selects which candidate to try first. Single options need no model inference. The harness tests alternatives until a candidate passes twice or the options run out. No options counts as unsolved. This is a targeted, test-guided experiment with a known location. It does not measure autonomous bug discovery.
+
+## Live panel smoke test
+
+On a 16 GiB Apple Silicon Mac, [a separate integration run](panel-smoke.json) used Gemma 4 E2B in LM Studio with a 6,144-token context. A 390 px Chromium window sent a pause during the first turn, observed a pause before turn two and resumed the same process. The trace connected the subtotal return to checkout. The patch removed the unwanted slice, passed the original tests, acceptance oracle and test-integrity checks, and passed `git apply --check` against the unchanged source. This run took 227.432 seconds and used 11,112 local tokens across multiple requests, with zero cloud tokens. Other local workloads were active. The panel was tested on loopback. The automated TLS test uses a temporary certificate, without exposing the machine on a LAN.
