@@ -87,3 +87,8 @@ footer p{max-width:none;text-align:center}
 @media(max-width:820px){.wrap{width:89%}.bar{height:67px;gap:20px}.git{margin-left:auto}#menu{display:block;font-size:22px}nav{display:none;position:absolute;top:100%;left:0;right:0;padding:22px 6%;background:#10161c;box-shadow:0 22px 44px #0008}nav.open{display:grid}.hero,.split{grid-template-columns:1fr;gap:37px}.hero{padding:62px 0}.hero>div{min-width:0}.ascii{font-size:clamp(10px,2.8vw,19px)}h1{font-size:clamp(50px,11vw,80px)}.lead{font-size:18px}.screen{font-size:14px}.strip .wrap{display:grid;grid-template-columns:1fr 1fr;gap:14px}.strip{font-size:12px}section.wrap:not(.hero){padding:62px 0}.split p{max-width:none}footer .wrap{flex-direction:column;gap:8px}.kicker{font-size:11px}input,textarea{font-size:16px}.box{padding:21px}}
 @media(max-width:470px){.wrap{width:90%}.screen{font-size:12px}.actions{gap:9px}.watch,.btn{gap:6px;font-size:13px}.logo{font-size:19px}.logo img{width:27px}.kicker{letter-spacing:1px}.strip{letter-spacing:0}.tabs button{padding:10px;font-size:12px}.box{padding:15px}.console-foot,.title,small{font-size:11px}.ledger span{font-size:12px}h2{font-size:40px}.screen code{font-size:11px}.lead{font-size:16px}.hero{padding:46px 0}.cinema{margin-top:28px}}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}}
+.language{font:600 14px var(--mono);color:var(--green);padding:12px;border:1px solid #45564c;border-radius:9px}
+header{position:sticky;top:0}
+:root{scroll-padding-top:84px}
+@media(max-width:470px){.bar{gap:12px}.language{padding:10px}.git{font-size:13px}}
+@media(max-width:365px){.bar{gap:9px}.logo{gap:5px}.git{font-size:12px}.actions{flex-wrap:wrap}}

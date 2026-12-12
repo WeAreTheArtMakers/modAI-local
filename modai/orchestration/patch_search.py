@@ -139,12 +139,12 @@ def combine(source, runs, ids, profile, budget=12, mode="file"):
     return evaluate(source, runs, profile, baseline, variants, original, budget, mode)
 
 
-def diagnose(source, runs, profile, repair=False, budget=12):
+def diagnose(source, runs, profile, repair=False, budget=12, *, data_flow=False):
     state = {}
     with tempfile.TemporaryDirectory() as tmp:
         root = isolated_copy(source, Path(tmp).resolve(), state)
         state["test_baseline"] = snapshot(root, profile)
-        report = locate(root, profile)
+        report = locate(root, profile, data_flow)
         if git(root, "diff", "HEAD") or snapshot(root, profile) != state["test_baseline"]:
             raise ValueError("Tracing changed project files")
     if not report["tests"]:

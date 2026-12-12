@@ -47,16 +47,29 @@ def rank(records, root, profile):
                 score=round(failed / math.sqrt(total * (passed + failed)), 6),
             )
         )
-    return sorted(rows, key=lambda row: (-row["score"], row["function"] is None, row["path"], row["line"]))[
-        :24
-    ]
+    return sorted(
+        rows,
+        key=lambda row: (
+            -row["score"],
+            row["function"] is None,
+            row["path"],
+            row["line"],
+        ),
+    )[:24]
 
 
-def locate(root, profile):
+def locate(root, profile, data_flow=False):
     output = root.parent / "coverage.json"
     try:
         proc = subprocess.run(
-            [sys.executable, "-I", "-B", str(Path(__file__).with_name("trace_runner.py")), str(output)],
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(Path(__file__).with_name("trace_runner.py")),
+                str(output),
+                *(["--flow"] if data_flow else []),
+            ],
             cwd=root,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -72,5 +85,22 @@ def locate(root, profile):
         or output.stat().st_size > 16000000
     ):
         raise ValueError("Check pytest collection, environment and trace size")
-    records = json.loads(output.read_text())
-    return dict(tests=len(records), failures=sum(r[1] for r in records), sites=rank(records, root, profile))
+    records, flow = json.loads(output.read_text())
+    report = dict(
+        tests=len(records),
+        failures=sum(r[1] for r in records),
+        sites=rank(records, root, profile),
+    )
+    if data_flow:
+        allowed = {row["path"] for row in report["sites"]}
+        edges = []
+        for source, target, label in flow:
+            if source[0] not in allowed or target[0] not in allowed:
+                continue
+            edge = {"from": source, "to": target, "via": label}
+            if edge not in edges:
+                edges.append(edge)
+            if len(edges) >= 32:
+                break
+        report["data_flow"] = edges
+    return report

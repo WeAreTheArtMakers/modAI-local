@@ -1,0 +1,79 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.643
+Open Terminal on your Mac, and clone the repository.
+
+00:00:03.643 --> 00:00:07.393
+Move into the folder, then run setup for LM Studio.
+
+00:00:07.393 --> 00:00:11.000
+You can work locally without an account.
+
+00:00:11.000 --> 00:00:14.622
+In LM Studio, download Gemma four, E two B.
+
+00:00:14.622 --> 00:00:17.817
+Start the local server on port twelve thirty-four.
+
+00:00:17.817 --> 00:00:22.000
+List the models, then check that your setup is ready.
+
+00:00:22.000 --> 00:00:24.747
+Switch to a clean Git project you trust.
+
+00:00:24.747 --> 00:00:27.324
+Save a rule you'll need across sessions.
+
+00:00:27.324 --> 00:00:31.000
+Check what the agent will remember.
+
+00:00:31.000 --> 00:00:34.856
+Here, we're fixing a cart total in a separate working copy.
+
+00:00:34.856 --> 00:00:38.628
+On a sixteen gigabyte Mac, start with one small model.
+
+00:00:38.628 --> 00:00:42.228
+Limit the context, and describe the expected result.
+
+00:00:42.228 --> 00:00:47.000
+Keep your Mac awake. Eight hours is the limit, not a deadline.
+
+00:00:47.000 --> 00:00:51.838
+For a separate diagnosis, follow the data through a failing Python test.
+
+00:00:51.838 --> 00:00:54.606
+Only allow commands in projects you trust.
+
+00:00:54.606 --> 00:01:00.000
+Repair search tries small changes and tests each candidate.
+
+00:01:00.000 --> 00:01:02.576
+In a second terminal, watch the run.
+
+00:01:02.576 --> 00:01:06.348
+If the job pauses, find its identifier in the list.
+
+00:01:06.348 --> 00:01:11.000
+Replace the placeholder with that identifier to resume.
+
+00:01:11.000 --> 00:01:15.368
+Before you apply anything, read the report and check the test results.
+
+00:01:15.368 --> 00:01:19.289
+Use the patch path from your report to inspect the changes.
+
+00:01:19.289 --> 00:01:24.000
+Check that the patch fits your project without changing a file.
+
+00:01:24.000 --> 00:01:27.558
+For cloud assistance, open the interactive console.
+
+00:01:27.558 --> 00:01:31.649
+Choose your provider, and enter the key only at the private prompt.
+
+00:01:31.649 --> 00:01:36.124
+Back in the shell, approve access for this task and set a token budget.
+
+00:01:36.124 --> 00:01:40.000
+Your provider may charge for requests.

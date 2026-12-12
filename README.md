@@ -22,9 +22,11 @@ Version 5.3 keeps ordinary software tasks on the persistent **Code Virtuoso** pa
 
 ## Gece modu ve yerel kodlama
 
-[**Tanıtım sitesi**](https://wearetheartmakers.github.io/modAI-local/) · [78 saniyelik Türkçe video](https://wearetheartmakers.github.io/modAI-local/#video) · [Komut oluşturucu](https://wearetheartmakers.github.io/modAI-local/#komut) · [Deneyler](docs/experiments/README.md)
+[**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [100-second English guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
-[![MODAI Türkçe kullanım rehberi](site/cover.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
+Select **TR** or **EN** in the header to switch the guide, captions, command examples and narration together. The English tutorial uses locally synthesized Kokoro narration. The terminal language can be set independently with `modai --language en` or `modai --language tr`.
+
+[![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
 Yerelde MODAI hesabı, üyelik veya API anahtarı gerekmez. LM Studio veya Ollama ile kendi modelini kullanabilirsin. İstersen yerel kodlayıcıya bulut üzerinden araştırma desteği ekleyebilirsin. Web sitesi komutları tarayıcı içinde hazırlar. Görevler kendi bilgisayarındaki terminalde çalışır.
 

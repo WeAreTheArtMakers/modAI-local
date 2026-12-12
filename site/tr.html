@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090c10">
+<title>MODAI — Local Coding &amp; Agent Harness</title>
+<meta name="description" content="Terminalinde kendi modelinle kod yaz, test et ve uzun görevleri sürdür. LM Studio, Ollama ve isteğe bağlı bulut desteği.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css?v=2">
+<script src="app.js?v=2" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+<header><div class="wrap bar">
+<a class="logo" href="#main"><img src="mark.svg" width="32" height="32" alt="">MODAI</a>
+<nav aria-label="Ana menü" id="nav"><a href="#kurulum">Kurulum</a><a href="#komut">Komut oluştur</a><a href="#video">Video rehber</a><a href="https://github.com/WeAreTheArtMakers/modAI-local#readme">Belgeler ↗</a></nav>
+<a class="git" href="https://github.com/WeAreTheArtMakers/modAI-local">GitHub ↗</a>
+<a class="language" lang="en" hreflang="en" href="./index.html" aria-label="English">EN</a>
+<button id="menu" aria-expanded="false" aria-controls="nav" aria-label="Menü">☰</button>
+</div></header>
+<main id="main">
+<div class="stage"><canvas aria-hidden="true" id="wave"></canvas>
+<section class="hero wrap">
+<div><div class="kicker"><i></i> LOCAL CODING &amp; AGENT HARNESS</div>
+<h1>Sen uyu.<br><em>Kod ilerlesin.</em></h1>
+<p class="lead">Kendi modelinle terminalden görev ver. MODAI projeni ayrı bir kopyada düzenler, testleri çalıştırır ve sabah incelemen için sonuçları kaydeder.</p>
+<div class="actions"><a class="btn" href="#kurulum">Kuruluma başla <b>→</b></a><a class="watch" href="#video"><span>▶</span> Nasıl çalışır?</a></div>
+<small>Yerelde üyelik yok &nbsp; / &nbsp; API anahtarı isteğe bağlı</small></div>
+<div class="terminal" aria-label="Örnek terminal oturumu">
+<div class="title"><span class="lights">● ● ●</span>modai &nbsp;—&nbsp; ~/shop <span>zsh</span></div>
+<div class="screen">
+<pre aria-label="MODAI" class="ascii">███╗   ███╗ ██████╗ ██████╗  █████╗ ██╗
+████╗ ████║██╔═══██╗██╔══██╗██╔══██╗██║
+██╔████╔██║██║   ██║██║  ██║███████║██║
+██║╚██╔╝██║██║   ██║██║  ██║██╔══██║██║
+██║ ╚═╝ ██║╚██████╔╝██████╔╝██║  ██║██║
+╚═╝     ╚═╝ ╚═════╝ ╚═════╝ ╚═╝  ╚═╝╚═╝</pre>
+<p><strong>~/shop</strong> <em>git:(main)</em> <span>$</span></p>
+<code>modai --auto-mode --allow-write &#92;<br>"Sepet toplamındaki hatayı düzelt"</code>
+<div id="log"><p><time>23:41</time> <em>✓</em> Proje kopyası hazır</p><p><time>23:42</time> <em>✓</em> Hata bulundu · prices.py:2</p><p><time>23:45</time> <em>✓</em> 2/2 test geçti</p><p><time>23:46</time> <em>✓</em> changes.patch hazır</p></div>
+<span class="cursor">❯ ▊</span></div>
+<div class="console-foot"><span><i></i> Örnek oturum</span><button id="replay">↻ Tekrar oynat</button></div>
+</div></section></div>
+<div class="strip"><div class="wrap"><span>01 &nbsp; LM Studio</span><span>02 &nbsp; Ollama</span><span>03 &nbsp; Bulut API</span><span>04 &nbsp; Git + pytest</span></div></div>
+<section id="kurulum" class="wrap split">
+<div><div class="kicker">01 / BAŞLANGIÇ</div><h2>Terminali aç.<br>Modelini seç.</h2>
+<p>macOS, Git ve Python 3.10+ ile başla. Kurulum bağımlılıkları ve Chromium’u indirir. Yerel çalışmak için LM Studio sunucusunu aç veya Ollama’yı başlat.</p>
+<a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local#quick-start-on-macos">Tüm kurulum adımları ↗</a></div>
+<div class="box">
+<div class="tabs" id="install"><button aria-pressed="true">LM Studio</button><button aria-pressed="false">Ollama</button></div>
+<div class="snippet"><pre id="setup"></pre><button data-copy="setup">Kopyala</button></div>
+<p id="note"></p></div></section>
+<section id="komut" class="wrap split">
+<div><div class="kicker">02 / GÖREV</div><h2>Geceyi planla.</h2>
+<p>Komutu temiz ve güvendiğin bir Git projesinde çalıştır. Testler bilgisayarında yürütülür. Terminal açık, bilgisayar uyanık kalmalı.</p>
+<p>İlerleme durursa MODAI oturumu kaydeder. Sabah farkları ve test sonuçlarını incele. Doğrulanmış yamayı uygulama kararı sende.</p>
+<div class="micro"><b>İzle</b> modai --live<br><b>İncele</b> modai --list-runs<br><b>Sürdür</b> modai --auto-mode --allow-write --resume RUN_ID</div></div>
+<form class="box" id="builder">
+<div class="tabs"><button type="button" aria-pressed="true">LM Studio</button><button type="button" aria-pressed="false">Ollama</button><button type="button" aria-pressed="false">Hibrit</button></div>
+<label for="model">Yerel kodlayıcı</label><input id="model" value="google/gemma-4-e2b" maxlength="100" autocomplete="off" spellcheck="false">
+<label for="task">Görev</label><textarea id="task" rows="2" maxlength="1000">prices.py içindeki toplam hatasını düzelt. Mevcut testleri koru.</textarea>
+<label for="hours">Süre sınırı <output id="limit">8 saat</output></label><input type="range" id="hours" min="1" max="24" value="8">
+<p id="modeHint"></p><div class="snippet"><pre id="command"></pre><button type="button" data-copy="command">Kopyala</button></div>
+<small>Komut tarayıcıda oluşturulur. Veri gönderilmez.</small></form>
+</section>
+<section class="wrap" id="video">
+<div class="kicker">03 / VİDEO REHBER</div>
+<h2>İlk görevin, adım adım.</h2>
+<div class="cinema"><video id="film" preload="metadata" playsinline controls poster="cover.jpg" aria-label="MODAI Türkçe kullanım rehberi"><source src="modai.mp4" type="video/mp4"><track kind="captions" src="tr.vtt" srclang="tr" label="Türkçe"></video>
+<div><div class="kicker">BÖLÜMLER</div><div id="chapters"></div><a class="inline" href="modai.mp4" download>Videoyu indir ↓</a></div></div>
+</section>
+<section class="wrap split"><div><div class="kicker">04 / BELLEK</div><h2>Uzun geçmiş.<br>Küçük bağlam.</h2>
+<p>Kararları ve test sonuçlarını diskte sakla. MODAI ilgili alıntıları bulup modelin bağlamına sığdırır. Modelin doğal token sınırı değişmez.</p>
+<a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/tree/main/docs/experiments">Deney raporları ↗</a></div>
+<div class="ledger"><div><em>16 GiB</em><span>Deney makinesi<br>Apple Silicon</span></div><div><em>10M+</em><span>Diskte dizinlenen<br>sentetik token</span></div><div><em>2.048</em><span>Bellek deneyinde<br>aktif bağlam</span></div></div>
+</section>
+</main>
+<footer><div class="wrap"><a class="logo" href="#main"><img src="mark.svg" width="26" height="26" alt="">MODAI</a><p>One prompt. One persistent coder. An orchestra only when the work earns it.</p><a href="https://github.com/WeAreTheArtMakers/modAI-local/issues">Sorun bildir ↗</a></div></footer>
+<div id="status" role="status"></div>
+</body></html>

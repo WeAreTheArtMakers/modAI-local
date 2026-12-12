@@ -1564,7 +1564,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         and any(n.endswith(".py") for n in state.get("test_baseline", {}))):
                     from modai.orchestration.patch_search import diagnose
                     try:
-                        trace = diagnose(source,RUNS,self.settings.privacy_profile)
+                        trace = diagnose(source,RUNS,self.settings.privacy_profile,data_flow=True)
+                        state["data_flow"] = trace.get("data_flow", [])[:6]
                         state["fault_sites"] = trace["sites"][:5]
                     except (ValueError,RuntimeError,OSError) as exc:
                         self.event("warn",f"Optional trace skipped · {redact(str(exc))[:120]}")
@@ -1751,6 +1752,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             harness.project_memory = project_memory(Path(state["workspace"]), RUNS, self.settings.privacy_profile)
             if state.get("fault_sites"):
                 locations = ", ".join(f"{s['path']}:{s['line']}" for s in state["fault_sites"])
+                if state.get("data_flow"):
+                    locations += "\nObserved failing-test flow hints: " + json.dumps(state["data_flow"][:3])[:380]
                 harness.project_memory = "Suspicious pytest locations, verify before editing: " + locations + "\n" + harness.project_memory
             graph = project_graph(get_workspace(), state["task"], self.settings.privacy_profile, limit=3)
             if graph["matches"]:
@@ -3834,6 +3837,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--after", metavar="JOB", help="Üst görevin doğrulanmış yamasından devam et")
     parser.add_argument("--auto-mode", action="store_true", help="Uzun görevde izolasyon, planlama, bellek ve kontrollü yeniden deneme")
     parser.add_argument("--granularity", choices=["file","function","line"],default="file",help="Yama birleştirme düzeyi")
+    parser.add_argument("--data-flow",action="store_true",help="Trace local Python return and argument links in failing tests")
     parser.add_argument("--locate",action="store_true",help="Pytest hata konumlarını puanla")
     parser.add_argument("--repair-search",action="store_true",help="Hatalı satırlarda sınırlı aday üret ve test et")
     parser.add_argument("--resources",action="store_true",help="Sistem ve yerel çıkarım belleğini ölç")
@@ -4099,11 +4103,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(sample(orchestrator.resource_probe()),indent=2))
         elif args.maintain_memory:
             print(json.dumps(LongMemory(get_workspace(),settings.privacy_profile).maintain(),indent=2))
-        elif args.locate or args.repair_search:
+        elif args.locate or args.repair_search or args.data_flow:
             from modai.orchestration.patch_search import diagnose
             if not settings.trust_project_commands or (args.repair_search and (not args.allow_write or args.read_only)):
                 raise ValueError("Use --trust-project-commands in a trusted repo, add --allow-write for repair search")
-            result = diagnose(get_workspace(),RUNS,settings.privacy_profile,args.repair_search,args.search_budget)
+            result = diagnose(get_workspace(),RUNS,settings.privacy_profile,args.repair_search,args.search_budget,data_flow=args.data_flow)
             print(json.dumps(result,indent=2,ensure_ascii=False))
             return int(not result.get("passed",True))
         elif args.search_patches or args.regression_tests:
@@ -4240,7 +4244,7 @@ def main(argv: list[str] | None = None) -> int:
                 'impact_preview': state.get('impact_preview'), 'reduced_failure': state.get('reduced_failure'),
                 'context_budget': state.get('context_budget'), 'peak_context': state.get('peak_context'),
                 'decision_rules': state.get('decision_rules'), 'memory_conflicts': state.get('memory_conflicts'),
-                'resources': state.get('resources', [])[-3:], 'fault_sites': state.get('fault_sites'),
+                'resources': state.get('resources', [])[-3:], 'fault_sites': state.get('fault_sites'), 'data_flow': state.get('data_flow'),
                 'inherited_paths': state.get('inherited_paths'), 'memory_care': state.get('memory_care'),
                 'independent_review': state.get('independent'), 'protected_files': len(state.get('test_baseline', {})),
                 'strategy': state.get('strategy'),

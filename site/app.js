@@ -1,5 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
+const tr = document.documentElement.lang === 'tr';
+const translate = (en, turkish) => tr ? turkish : en;
 const menu = $('#menu'), nav = $('#nav');
 function toggle(open) {
   menu.setAttribute('aria-expanded', String(open));
@@ -20,7 +22,9 @@ function switcher(group, update) {
 switcher('#install', i => {
   $('#setup').textContent = 'git clone https://github.com/WeAreTheArtMakers/modAI-local.git\ncd modAI-local\n./setup.sh' +
     (i ? '' : ' --lmstudio') + '\nmodai --list-models';
-  $('#note').textContent = i ? 'Ollama çalışıyor olmalı. Kurulum önerilen modeli indirir. Mevcut bir modeli seçmek için proje dizininde modai yaz.' :
+  $('#note').textContent = !tr ? (i
+    ? 'Start Ollama first. Setup pulls the recommended model. To use an existing model, run modai in your project folder.'
+    : 'Download google/gemma-4-e2b in LM Studio. Start the local server on port 1234. Run modai --language en in your project folder and open Models and parameters.') : i ? 'Ollama çalışıyor olmalı. Kurulum önerilen modeli indirir. Mevcut bir modeli seçmek için proje dizininde modai yaz.' :
     'LM Studio’dan google/gemma-4-e2b modelini indir. Yerel sunucuyu 1234 portunda başlat. Proje dizininde modai yazıp Model ve parametreler menüsünü aç.';
 });
 let provider = 0;
@@ -29,18 +33,22 @@ const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 function build() {
   const name = $('#model').value.trim(), task = $('#task').value.trim();
   const hours = $('#hours').value;
-  $('#limit').textContent = hours+' saat';
+  $('#limit').textContent = hours + translate(hours === '1' ? ' hour' : ' hours', ' saat');
   const valid = /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(name) && task && !/[\x00-\x08\x0b-\x1f\x7f]/.test(task);
   const model = provider === 1 || name.startsWith('lmstudio:') ? name : 'lmstudio:' + name;
-  $('#command').textContent = valid ? 'modai --auto-mode --allow-write --max-hours '+ hours +
+  $('#command').textContent = valid ? 'modai ' + translate('--language en ', '--language tr ') + '--auto-mode --allow-write --max-hours '+ hours +
     ' --model ' + quote(model) + [' --low-memory --num-ctx 6144','', ' --mode orchestra --internet --allow-cloud --cloud-token-budget 10000'][provider] +
-    ' -- ' + quote(task) : 'Geçerli bir model adı ve görev gir.';
+    ' -- ' + quote(task) : translate('Enter a valid model name and task.', 'Geçerli bir model adı ve görev gir.');
   $('[data-copy="command"]').disabled = !valid;
 }
 switcher('#builder .tabs', i => {
   provider = i;
   $('#model').value = inputs[i];
-  $('#modeHint').textContent = [
+  $('#modeHint').textContent = !tr ? [
+    'A starting point for 16 GiB. One local model, a 6,144-token window and network tools off.',
+    'Enter an installed Ollama model. Network and cloud tools are off.',
+    'Local coding with optional cloud help. Configure OpenAI, Anthropic, Google or Groq with /cloud setup inside MODAI. Research requests may cost money. Never enter an API key here.'
+  ][i] : [
     '16 GiB için başlangıç ayarı. Bir yerel model, 6.144 token bağlam ve kapalı ağ araçları.',
     'Ollama’da yüklü model adını kullan. Ajanın ağ ve bulut araçları kapalıdır.',
     'Yerel kodlayıcı + bulut desteği. Önce MODAI içinde /cloud setup ile OpenAI, Anthropic, Google veya Groq yapılandır. İzinli araştırma istekleri ücretli olabilir. API anahtarını buraya yazma.'
@@ -54,11 +62,11 @@ document.querySelectorAll('[data-copy]').forEach(button => button.onclick = asyn
   const block = document.getElementById(button.dataset.copy);
   try {
     await navigator.clipboard.writeText(block.textContent);
-    $('#status').textContent = 'Komut kopyalandı';
+    $('#status').textContent = translate('Command copied', 'Komut kopyalandı');
   } catch {
     const selection = window.getSelection();
     selection.selectAllChildren(block);
-    $('#status').textContent = 'Metin seçildi. Kopyala komutunu kullan.';
+    $('#status').textContent = translate('Text selected. Use Copy.', 'Metin seçildi. Kopyala komutunu kullan.');
   }
   clearTimeout(timer);
   timer = setTimeout(() => $('#status').textContent = '', 2700);
@@ -71,7 +79,19 @@ $('#replay').onclick = () => {
   });
 };
 const film = $('#film');
-const chapters = [[0, "Kurulum"], [8, "Model seçimi"], [16, "Proje belleği"], [25, "Gece modu"], [36, "Hata analizi"], [46, "İzleme ve devam"], [56, "Yama denetimi"], [66, "Bulut desteği"]];
+const chapters = !tr ? [[0,'Installation'], [11,'Local model'], [22,'Project memory'], [31,'Overnight task'],
+  [47,'Fault tracing'], [60,'Monitor and resume'], [71,'Patch review'], [84,'Cloud assistance']] : [[0, "Kurulum"], [8, "Model seçimi"], [16, "Proje belleği"], [25, "Gece modu"], [36, "Hata analizi"], [46, "İzleme ve devam"], [56, "Yama denetimi"], [66, "Bulut desteği"]];
+const language = $('.language');
+const alternate = language.href;
+function updateLanguageLink() {
+  const section = ['video','komut','kurulum'].find(id => {
+    const box = document.getElementById(id).getBoundingClientRect();
+    return box.top < innerHeight / 2 && box.bottom > 90;
+  });
+  language.href = alternate + (section ? '#' + section : '');
+}
+addEventListener('scroll', updateLanguageLink, {passive:true});
+updateLanguageLink();
 const links = chapters.map(([start,title]) => {
   const button = document.createElement('button');
   const num = document.createElement('span');
