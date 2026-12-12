@@ -79,14 +79,15 @@ def main():
     parser = argparse.ArgumentParser()
     options(parser)
     parser.add_argument("--tokenizer", required=True, type=Path)
+    parser.add_argument("--millions", type=int, choices=(1, 10), default=1)
     args = parser.parse_args()
-    data = resume(args.report, lab="paraphrases-v1", embedding=DEFAULT_EMBEDDING, model=args.model, context=2048)
+    data = resume(args.report, lab="paraphrases-v1" if args.millions == 1 else "paraphrases-10m-v1", embedding=DEFAULT_EMBEDDING, model=args.model, context=2048)
     if "retrieval" not in data:
         tokenizer = Tokenizer.from_file(str(args.tokenizer))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             with patch.object(Path, "home", return_value=root):
-                qs, candidates, stats = records(root, lambda s: len(tokenizer.encode(s, add_special_tokens=False)))
+                qs, candidates, stats = records(root, lambda s: len(tokenizer.encode(s, add_special_tokens=False)), args.millions * 1_000_000)
         retrieve(qs, candidates)
         data.update(archive=stats, retrieval=qs, top1=sum(q["rank"]==1 for q in qs),
                     top3=sum(q["rank"]<=3 for q in qs), lexical=sum(q["lexical"] for q in qs))

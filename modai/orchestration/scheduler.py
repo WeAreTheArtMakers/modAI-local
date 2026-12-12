@@ -25,6 +25,7 @@ class ResourceSnapshot:
     source: str = "unavailable"
     swap_used_bytes: int | None = None  # allocation only; never a pause criterion by itself
     swapout_pages_per_second: int | None = None  # recent activity, not cumulative swap use
+    thermal: str | None = None
 
 
 def mac_resource_snapshot() -> ResourceSnapshot:
@@ -176,7 +177,13 @@ class LocalInferenceScheduler:
             # then checkpoint if pressure persists. Existing schedules still pause immediately.
             retries = 3 if self.prepare else 0
             for attempt in range(retries + 1):
-                snapshot = self.probe()
+                try:
+                    snapshot = self.probe()
+                except InferencePaused as exc:
+                    self.paused_reason = str(exc)
+                    raise
+                if getattr(snapshot,"thermal",None) == "serious":
+                    max_output_tokens = min(max_output_tokens or 768, 768)
                 free, rate = snapshot.free_percent, snapshot.swapout_pages_per_second
                 if free is not None and free < self.minimum_free_percent:
                     reason = f"measured free memory {free}% below {self.minimum_free_percent}%"

@@ -13,6 +13,8 @@ from pathlib import Path
 from modai.core.checkpoints import replace_bytes
 from modai.orchestration.durable import git, isolated_copy
 from modai.quality.independent import snapshot
+from modai.quality.edits import mutations, render, split_edits
+from modai.quality.locations import locate
 from modai.quality.probes import literal, run_cases, validate_target
 from modai.quality.search import Evidence, search
 from modai.security import sensitive_path, secure_atomic_text
@@ -59,16 +61,16 @@ def suite(root, *names):
 
 def fresh(source, tmp, state, profile):
     copy = {}
-    root = isolated_copy(source, Path(tmp), copy)
+    root = isolated_copy(source, Path(tmp).resolve(), copy)
     if copy["base_commit"] != state["base_commit"] or snapshot(root, profile) != state["test_baseline"]:
         raise ValueError("Baseline changed since the original run")
     return root
 
 
-def combine(source, runs, ids, profile, budget=12):
+def combine(source, runs, ids, profile, budget=12, mode="file"):
     if not 2 <= len(ids) <= 8 or len(set(ids)) != len(ids):
         raise ValueError("Specify 2–8 distinct isolated run IDs")
-    variants, baseline = {}, None
+    variants, baseline, original = {}, None, {}
     for key in ids:
         folder, state = load_run(source, runs, key)
         if baseline and any(state.get(k) != baseline.get(k) for k in ("task", "probes", "test_baseline", "base_commit")):
@@ -86,20 +88,56 @@ def combine(source, runs, ids, profile, budget=12):
                     or not path.is_file() or path.stat().st_size > 500_000):
                 raise ValueError("Only edits to tracked Python source files are supported")
             git(source, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
-            if len(variants) >= 24 and name not in variants:
-                raise ValueError("Split this task into smaller runs")
+            if (source/name).stat().st_size > 500000:
+                raise ValueError("Source too large")
+            original[name] = (source/name).read_bytes()
             content = path.read_bytes()
-            if content != (source / name).read_bytes() and content not in variants.get(name, {}).values():
-                variants.setdefault(name, {})[key] = content
+            if content != original[name]:
+                for unit, edit in split_edits(name, original[name], content, mode).items():
+                    if edit not in variants.get(unit, {}).values():
+                        variants.setdefault(unit, {})[key] = edit
+    return evaluate(source, runs, profile, baseline, variants, original, budget, mode)
 
+
+def diagnose(source, runs, profile, repair=False, budget=12):
+    state = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = isolated_copy(source, Path(tmp).resolve(), state)
+        state["test_baseline"] = snapshot(root, profile)
+        report = locate(root, profile)
+        if git(root, "diff", "HEAD") or snapshot(root, profile) != state["test_baseline"]:
+            raise ValueError("Tracing changed project files")
+    if not repair or not report["failures"]:
+        return report
+    variants, original = {}, {}
+    for site in report["sites"]:
+        name, line = site["path"], site["line"]
+        path = source/name
+        if path.resolve()!=path or not path.is_file() or path.stat().st_size>500000:
+            continue
+        git(source, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
+        original[name] = path.read_bytes()
+        for i,edit in enumerate(mutations(name,original[name],line)):
+            variants.setdefault(f"{name}:{line}",{})[str(i)] = edit
+    if not variants:
+        return dict(report,passed=False,reason="No supported operator or integer edits")
+    return evaluate(source,runs,profile,state,variants,original,budget,"mutation",report)
+
+
+def evaluate(source, runs, profile, baseline, variants, original, budget, mode, trace=None):
     patch = None
 
     def assess(selection):
         nonlocal patch
         with tempfile.TemporaryDirectory() as tmp:
             root = fresh(source, tmp, baseline, profile)
-            for name, key in selection.items():
-                (root / name).write_bytes(variants[name][key])
+            files = render(original, [variants[k][v] for k,v in selection.items()])
+            if files is None:
+                return None
+            for name, content in files.items():
+                if (root/name).read_bytes() != original[name]:
+                    raise ValueError("Source changed")
+                (root/name).write_bytes(content)
             diff = git(root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
             tests = suite(root)
             if not tests:
@@ -117,6 +155,10 @@ def combine(source, runs, ids, profile, budget=12):
             return tests
 
     data = search(variants, assess, budget)
+    data["granularity"] = mode
+    if trace:
+        data["trace"] = trace
+    runs.mkdir(parents=True,exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="search-", dir=runs))
     data.update(base=baseline["base_commit"], report=str(folder / "search.json"))
     if data["passed"] and patch:

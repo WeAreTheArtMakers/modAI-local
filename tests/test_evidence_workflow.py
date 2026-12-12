@@ -263,3 +263,21 @@ def test_acceptance_cannot_pass_on_stale_bytecode(repo):
     os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     data = compile_contract(repo, "billing.py:total", "total(0) == 1", "guarded")
     assert run_cases(repo, data, "guarded", True).verdict == "FAIL"
+
+
+def test_dependency_replays_parent_and_exports_cumulative_patch(repo):
+    (repo/"size.py").write_text("def total(items):\n    return 0\n")
+    git(repo,"add","size.py")
+    git(repo,"-c","user.name=Test","-c","user.email=test@example.invalid","commit","-qm","add second")
+    queue = TaskQueue(repo,"guarded",orchestrator.RUNS)
+    first = queue.add("Fix billing.py",dict(target="billing.py:total",oracle="sum"))
+    queue.add("Fix size.py",dict(target="size.py:total",oracle="sum"),after=first["id"])
+    sibling = write()
+    sibling["message"]["tool_calls"][0]["function"]["arguments"]["path"] = "size.py"
+    runner = agent(repo,[write(),DONE,sibling,DONE])
+    completed = queue.drain(runner,2)
+    assert len(completed)==2 and all(j["status"]=="completed" for j in completed)
+    patch = Path(completed[1]["patch"])
+    assert "billing.py" in patch.read_text() and "size.py" in patch.read_text()
+    git(repo,"apply","--check",str(patch))
+    assert not git(repo,"status","--porcelain")

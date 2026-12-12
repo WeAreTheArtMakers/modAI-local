@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import hashlib
+from modai.core.conflicts import VERSIONED
 from contextlib import closing
 from pathlib import Path
 
@@ -25,6 +27,8 @@ class LongMemory:
                 CREATE TABLE IF NOT EXISTS runs (
                     run TEXT PRIMARY KEY, position INTEGER, verified INTEGER, chars INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS hidden(id INTEGER PRIMARY KEY,reason TEXT);
+                CREATE TABLE IF NOT EXISTS maintenance(key TEXT PRIMARY KEY, value INTEGER);
                 CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
                     run UNINDEXED, pos UNINDEXED, body, tokenize='unicode61'
                 );
@@ -52,6 +56,7 @@ class LongMemory:
             db.execute("BEGIN IMMEDIATE")
             position, chars = db.execute("SELECT position, chars FROM runs WHERE run=?", (run,)).fetchone() or (0, 0)
             if position > path.stat().st_size:
+                db.execute("DELETE FROM hidden WHERE id IN (SELECT rowid FROM pages WHERE run=?)",(run,))
                 db.execute("DELETE FROM pages WHERE run=?", (run,))
                 position, chars = 0, 0
             log.seek(position)
@@ -66,7 +71,57 @@ class LongMemory:
                     db.execute("INSERT INTO pages VALUES (?, ?, ?)", (run, position, text[i:i+1900]))
                 chars += len(text)
                 position = log.tell()
+            previous = db.execute("SELECT verified FROM runs WHERE run=?",(run,)).fetchone()
             db.execute("INSERT OR REPLACE INTO runs VALUES (?, ?, ?, ?)", (run, position, int(verified), chars))
+            if previous and previous[0] and not verified:
+                self._maintain(db)
+            elif verified and db.execute("SELECT 1 FROM maintenance WHERE key='enabled'").fetchone():
+                self._maintain(db)
+
+    def maintain(self):
+        """Refresh the retrieval view without deleting or rewriting source transcripts."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            return self._maintain(db)
+
+    @staticmethod
+    def _maintain(db):
+        db.execute("DELETE FROM hidden")
+        db.execute("INSERT OR REPLACE INTO maintenance VALUES('enabled',1)")
+        seen, latest = set(), {}
+        counts = {"duplicate":0,"superseded":0,"conflict":0}
+
+        def hide(index, reason):
+            db.execute("INSERT OR REPLACE INTO hidden VALUES(?,?)",(index,reason))
+            counts[reason] += 1
+
+        for index, body in db.execute("""SELECT pages.rowid,body FROM pages JOIN runs ON pages.run=runs.run
+                                          WHERE verified=1 ORDER BY pages.rowid DESC"""):
+            digest = hashlib.sha256(body.encode()).digest()
+            if digest in seen:
+                hide(index,"duplicate")
+                continue
+            seen.add(digest)
+            match = VERSIONED.fullmatch(body.strip())
+            if not match:
+                continue
+            key,version,field,value = match.groups()
+            latest.setdefault((key,field),[]).append((int(version),value,index))
+        for group in latest.values():
+            newest = max(v for v,_,_ in group)
+            conflict = len({value for v,value,_ in group if v==newest})>1
+            kept = False
+            for version,_,index in group:
+                if version < newest:
+                    hide(index,"superseded")
+                elif conflict:
+                    hide(index,"conflict")
+                elif kept:
+                    hide(index,"duplicate")
+                else:
+                    kept = True
+        db.execute("INSERT INTO pages(pages) VALUES('optimize')")
+        return counts
 
     def search(self, query: str, current: str = "", *, include_incomplete=False, limit=4):
         terms = list(dict.fromkeys(re.findall(r"[\w]{3,64}", query.casefold())))[:20]
@@ -78,8 +133,9 @@ class LongMemory:
                 SELECT pages.run, pos, verified, snippet(pages, 2, '', '', ' … ', 40)
                 FROM pages JOIN runs ON pages.run = runs.run
                 WHERE pages MATCH ? AND (verified = 1 OR pages.run = ? OR ?)
+                AND (? OR NOT EXISTS (SELECT 1 FROM hidden WHERE id=pages.rowid))
                 ORDER BY rank, pages.rowid DESC LIMIT ?
-            """, (match, current, int(include_incomplete), limit))
+            """, (match, current, int(include_incomplete), int(include_incomplete), limit))
             return [{"run": run, "offset": pos, "verified_run": bool(ok), "excerpt": body[:540]}
                     for run, pos, ok, body in rows]
 

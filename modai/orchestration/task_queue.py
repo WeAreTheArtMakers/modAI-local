@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -33,7 +34,7 @@ class TaskQueue:
                 raise ValueError("Queue entry does not belong to this project")
             yield job
 
-    def add(self, task, options):
+    def add(self, task, options, after=None):
         if not task.strip():
             raise ValueError("Expected task")
         if not (self.root / ".git").exists():
@@ -41,6 +42,11 @@ class TaskQueue:
         job = dict(id=f"{time.time_ns()}-{uuid4().hex[:8]}", status="pending",
                    workspace=str(self.root), task=task, options=options,
                    head=git(self.root, "rev-parse", "HEAD").decode().strip(), run=None)
+        if after:
+            parent = next((item for item in self.jobs() if item["id"] == after),None)
+            if not parent or parent["head"]!=job["head"] or parent["status"]=="aborted":
+                raise ValueError("Expected a non-aborted earlier job at the same HEAD")
+            job["after"] = after
         self.save(job)
         return job
 
@@ -63,14 +69,28 @@ class TaskQueue:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise ValueError("A queue worker is already active") from exc
-            processed = []
+            processed, finished = [], {}
+            start = time.monotonic()
+            if getattr(agent,"auto_mode",False):
+                agent.comparison_deadline = start + agent.settings.max_hours*3600
             for job in self.jobs():
                 if len(processed) >= limit:
                     break
-                if job["status"] in {"completed", "aborted"}:
+                if getattr(agent,"auto_mode",False) and time.monotonic() >= agent.comparison_deadline:
+                    raise ValueError("Queue time limit reached, pending jobs preserved")
+                if job["status"]=="completed":
+                    finished[job["id"]] = job
+                    continue
+                if job["status"]=="aborted":
                     continue
                 if git(self.root, "rev-parse", "HEAD").decode().strip() != job["head"]:
                     raise ValueError(f"HEAD changed for queued task {job['id']}. Review the queue before retrying.")
+                agent.parent_job = None
+                if job.get("after"):
+                    parent = finished.get(job["after"])
+                    if not parent or not parent.get("sha256") or parent["head"]!=job["head"]:
+                        raise ValueError("Dependency requires a completed job with a verified patch")
+                    agent.parent_job = dict(run=parent["run"],sha256=parent["sha256"])
                 def bind(folder):
                     job.update(run=folder.name, status="running")
                     self.save(job)
@@ -96,6 +116,11 @@ class TaskQueue:
                         agent.run_task(job["task"], write_allowed=True, allow_cloud=False)
                     state = json.loads((self.runs / job["run"] / "state.json").read_text())
                     job.update(status=state["status"], patch=state.get("patch"))
+                    if job["status"]=="completed":
+                        patch = self.runs / job["run"] / "changes.patch"
+                        if state.get("patch") and patch.is_file() and not patch.is_symlink():
+                            job["sha256"] = hashlib.sha256(patch.read_bytes()).hexdigest()
+                        finished[job["id"]] = job
                     self.save(job)
                 except (KeyboardInterrupt, OSError, ValueError, RuntimeError):
                     job["status"] = "interrupted"
@@ -103,7 +128,7 @@ class TaskQueue:
                     raise
                 finally:
                     agent.independent = requested_review
-                    agent.queue_bind = None
+                    agent.queue_bind = agent.parent_job = None
                 processed.append(job)
                 if job["status"] != "completed":
                     break

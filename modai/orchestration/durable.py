@@ -44,7 +44,7 @@ def isolated_copy(source: Path, run_dir: Path, state):
 def export_patch(folder, run_dir, state, profile):
     if state["status"] != "completed" or state["verification"].get("verdict") != "PASS":
         return None
-    paths = state.get("changed_paths", [])
+    paths = list(dict.fromkeys(state.get("inherited_paths", []) + state.get("changed_paths", [])))
     if not paths:
         return None
     for name in paths:
@@ -81,7 +81,7 @@ def continuation(state, folder, deadline):
     if not deadline or time.monotonic() >= deadline or state.get("cycles_left", 0) <= 0:
         return None
     if state.get("status") == "paused" and str(state.get("final", "")).startswith(
-            ("active swap pressure:", "measured free memory ")):
+            ("thermal pressure:", "active swap pressure:", "measured free memory ")):
         return "pressure"
     if (state.get("status") != "needs_attention" or not state.get("changed_paths")
             or state.get("metrics", {}).get("handoff_reason") != "turn_limit"
@@ -92,3 +92,31 @@ def continuation(state, folder, deadline):
         return None
     state["progress_keys"].append(key)
     return "progress"
+
+
+def inherit(root, state, runs, profile):
+    """A dependent job starts with its parent's verified cumulative patch."""
+    from modai.quality.independent import snapshot
+    import json
+    parent = state["parent_job"]
+    key = parent["run"]
+    folder = runs.resolve()/key
+    patch = folder/"changes.patch"
+    if (Path(key).name!=key or key in (".","..") or patch.resolve()!=patch
+            or (folder/"state.json").resolve()!=folder/"state.json"):
+        raise ValueError("Invalid dependency path")
+    previous = json.loads((folder/"state.json").read_text())
+    if (previous["status"]!="completed" or previous["verification"].get("verdict")!="PASS"
+            or previous["workspace"]!=state["workspace"] or previous["base_commit"]!=state["base_commit"]
+            or hashlib.sha256(patch.read_bytes()).hexdigest()!=parent["sha256"]):
+        raise ValueError("Parent changed, refusing to replay")
+    paths = list(dict.fromkeys(previous.get("inherited_paths",[])+previous["changed_paths"]))
+    for name in paths:
+        path = root/name
+        if (Path(name).is_absolute() or ".." in Path(name).parts or ".git" in Path(name).parts
+                or path.resolve()!=path or sensitive_path(path,root,profile)):
+            raise ValueError("Invalid inherited path")
+    git(root,"apply","--index",str(patch))
+    if snapshot(root,profile)!=state["test_baseline"]:
+        raise ValueError("Inherited changes touched protected tests")
+    state["inherited_paths"] = paths

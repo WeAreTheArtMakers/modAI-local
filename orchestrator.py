@@ -398,7 +398,8 @@ class Orchestrator:
         self.low_memory = False
         self.decompose = False
         self.semantic = False
-        self.queue_bind = None
+        self.queue_bind = self.parent_job = None
+        self.auto_mode = self.hybrid_auto = False
         self.comparison_probes = None
         self.accept_target = self.oracle = None
         self.counterexamples = False
@@ -1418,6 +1419,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["work_plan"] = work_plan(task, get_workspace(), allowed, self.settings.privacy_profile)
         state["semantic"] = self.semantic
         state["isolated"] = self.isolate
+        if self.parent_job:
+            state["parent_job"] = self.parent_job
         if self.candidate and self.comparison_probes:
             state["probes"] = self.comparison_probes
         elif self.accept_target:
@@ -1508,7 +1511,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 state[attr] = True
         if self.autonomous:
             state["cycles_left"] = self.autonomous
-            state["offline"], state["cloud_allowed"] = True, False
+            if not self.hybrid_auto:
+                state["offline"], state["cloud_allowed"] = True, False
+            if self.auto_mode:
+                state["auto_mode"] = True
         else:
             state["cycles_left"] = 0
         if self.decompose and not state.get("work_plan"):
@@ -1547,6 +1553,21 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if state.get("protect_tests") and "test_baseline" not in state:
                 state["test_baseline"] = test_snapshot(get_workspace(), self.settings.privacy_profile)
                 self._save_state(run_dir, state)
+            if state.get("parent_job") and "inherited_paths" not in state:
+                from modai.orchestration.durable import inherit
+                inherit(get_workspace(), state, RUNS, self.settings.privacy_profile)
+                self._save_state(run_dir, state)
+            if self.auto_mode and not resume:
+                archive = LongMemory(source, self.settings.privacy_profile)
+                state["memory_care"] = archive.maintain()
+                if (self.settings.trust_project_commands and not state.get("parent_job")
+                        and any(n.endswith(".py") for n in state.get("test_baseline", {}))):
+                    from modai.orchestration.patch_search import diagnose
+                    try:
+                        trace = diagnose(source,RUNS,self.settings.privacy_profile)
+                        state["fault_sites"] = trace["sites"][:5]
+                    except (ValueError,RuntimeError,OSError) as exc:
+                        self.event("warn",f"Optional trace skipped · {redact(str(exc))[:120]}")
             if state.get("dynamic_load"):
                 if any(m and not m.startswith(LM_PREFIX) for m in
                        (state["model"], plan.get("review"), plan.get("fallback"))):
@@ -1676,13 +1697,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if state.get("low_memory"):
             local_runtime.options["num_predict"] = min(2048, self.settings.model_max_output_tokens)
 
+        from modai.orchestration.telemetry import monitor
+        probe = monitor(self.resource_probe,state) if adaptive else self.resource_probe
         def scheduled(model_runtime):
             prepare = None
             if slot:
                 def prepare():
                     slot.activate(model_runtime.client, model_runtime.model, context_size)
             return LocalInferenceScheduler(model_runtime, wait_timeout=self.settings.model_timeout_seconds,
-                                           probe=self.resource_probe, prepare=prepare)
+                                           probe=probe, prepare=prepare)
 
         runtime = scheduled(local_runtime) if orchestra or slot or self.autonomous or adaptive else local_runtime
         delegate_runtime = runtime
@@ -1726,6 +1749,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             harness.coding_tools.checkpoints = Checkpoints(get_workspace(), run_dir, self.settings.privacy_profile)
         if not resume or not harness.session.path.exists():
             harness.project_memory = project_memory(Path(state["workspace"]), RUNS, self.settings.privacy_profile)
+            if state.get("fault_sites"):
+                locations = ", ".join(f"{s['path']}:{s['line']}" for s in state["fault_sites"])
+                harness.project_memory = "Suspicious pytest locations, verify before editing: " + locations + "\n" + harness.project_memory
             graph = project_graph(get_workspace(), state["task"], self.settings.privacy_profile, limit=3)
             if graph["matches"]:
                 harness.project_memory = (harness.project_memory[:950] + "\nLocal imports and definitions:\n"
@@ -3805,6 +3831,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="MODAI persistent local coding and agent harness")
     parser.add_argument("task", nargs="*", help="Görev; verilmezse ok tuşlu ana sayfa açılır")
     queue = parser.add_mutually_exclusive_group()
+    parser.add_argument("--after", metavar="JOB", help="Üst görevin doğrulanmış yamasından devam et")
+    parser.add_argument("--auto-mode", action="store_true", help="Uzun görevde izolasyon, planlama, bellek ve kontrollü yeniden deneme")
+    parser.add_argument("--granularity", choices=["file","function","line"],default="file",help="Yama birleştirme düzeyi")
+    parser.add_argument("--locate",action="store_true",help="Pytest hata konumlarını puanla")
+    parser.add_argument("--repair-search",action="store_true",help="Hatalı satırlarda sınırlı aday üret ve test et")
+    parser.add_argument("--resources",action="store_true",help="Sistem ve yerel çıkarım belleğini ölç")
+    parser.add_argument("--maintain-memory",action="store_true",help="Geçmişi koru, tekrarları ve eski sürümleri aramadan çıkar")
     queue.add_argument("--enqueue", action="store_true", help="Görevi proje kuyruğuna kaydet")
     queue.add_argument("--queue", action="store_true", help="Kalıcı görev kuyruğunu göster")
     queue.add_argument("--queue-run", type=int, metavar="N", help="Sıradaki en fazla N görevi ayrı Git kopyalarında çalıştır")
@@ -3871,7 +3904,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-models", action="store_true")
     parser.add_argument("--recommend-model", action="store_true", help="Donanımı analiz edip yerel model öner")
     parser.add_argument("--list-runs", action="store_true")
-    parser.add_argument("--no-internet", action="store_true", help="Web araştırma araçlarını kapat")
+    connectivity = parser.add_mutually_exclusive_group()
+    connectivity.add_argument("--internet", action="store_true", help="Bu görev için ağ araçlarına açıkça izin ver")
+    connectivity.add_argument("--no-internet", action="store_true", help="Web araştırma araçlarını kapat")
     permissions = parser.add_mutually_exclusive_group()
     permissions.add_argument("--read-only", action="store_true", help="Dosya yazma araçlarını tamamen kapat")
     permissions.add_argument('--allow-write', action='store_true', help='Eski salt-okunur koşuda dosya değişikliğine açıkça izin ver')
@@ -3911,6 +3946,20 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         settings = load_settings()
+        if args.internet:
+            settings.internet_enabled = True
+        if args.after and not args.enqueue:
+            raise ValueError("--after requires --enqueue")
+        if args.auto_mode:
+            if (not args.allow_write or args.read_only or args.alternatives or args.enqueue or
+                    not (args.task or args.queue_run or args.resume is not None)):
+                raise ValueError("Use --auto-mode --allow-write with a task, --resume ID or --queue-run N")
+            if args.allow_cloud and (args.low_memory or args.no_internet or not settings.cloud_enabled
+                                     or not settings.internet_enabled):
+                raise ValueError("Hybrid auto mode requires /cloud setup and network access without --low-memory")
+            args.autonomous = args.protect_tests = args.isolate = args.adaptive_resources = args.recover_tools = True
+            if (args.model or settings.model).startswith(LM_PREFIX):
+                args.dynamic_load = True
         if args.queue_run is not None:
             if not args.allow_write or not 1 <= args.queue_run <= 100 or args.task or args.resume is not None:
                 raise ValueError("Use --queue-run N --allow-write (1–100), without a new task or --resume")
@@ -3939,7 +3988,7 @@ def main(argv: list[str] | None = None) -> int:
             settings.internet_enabled = settings.cloud_enabled = False
         if not 1 <= args.cycles <= 12:
             raise ValueError("--cycles must be 1–12")
-        if args.autonomous:
+        if args.autonomous and not (args.auto_mode and args.allow_cloud):
             settings.internet_enabled = settings.cloud_enabled = False
         if args.long_memory or args.low_memory or args.semantic or args.autonomous or args.independent_review:
             settings.long_memory = True
@@ -4017,6 +4066,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         orchestrator.forced_skills = args.skill[:3]
         orchestrator.explicit_model = bool(args.model)
+        orchestrator.auto_mode = args.auto_mode
+        orchestrator.hybrid_auto = args.auto_mode and args.allow_cloud
+        if args.auto_mode:
+            orchestrator.cloud_budget_handler = None
         orchestrator.recover_tools = args.recover_tools
         orchestrator.low_memory = args.low_memory
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
@@ -4041,13 +4094,25 @@ def main(argv: list[str] | None = None) -> int:
             if value is not None:
                 setattr(orchestrator.settings, name, value)
         orchestrator.settings.validate()
-        if args.search_patches or args.regression_tests:
+        if args.resources:
+            from modai.orchestration.telemetry import sample
+            print(json.dumps(sample(orchestrator.resource_probe()),indent=2))
+        elif args.maintain_memory:
+            print(json.dumps(LongMemory(get_workspace(),settings.privacy_profile).maintain(),indent=2))
+        elif args.locate or args.repair_search:
+            from modai.orchestration.patch_search import diagnose
+            if not settings.trust_project_commands or (args.repair_search and (not args.allow_write or args.read_only)):
+                raise ValueError("Use --trust-project-commands in a trusted repo, add --allow-write for repair search")
+            result = diagnose(get_workspace(),RUNS,settings.privacy_profile,args.repair_search,args.search_budget)
+            print(json.dumps(result,indent=2,ensure_ascii=False))
+            return int(not result.get("passed",True))
+        elif args.search_patches or args.regression_tests:
             from modai.orchestration.patch_search import combine, regression
             if (args.task or args.read_only or not args.allow_write or not settings.trust_project_commands
                     or (args.search_patches and args.regression_tests)):
                 raise ValueError("Use one replay action with --allow-write --trust-project-commands in a trusted repository")
             root = get_workspace()
-            data = (combine(root, RUNS, args.search_patches, settings.privacy_profile, args.search_budget)
+            data = (combine(root, RUNS, args.search_patches, settings.privacy_profile, args.search_budget, args.granularity)
                     if args.search_patches else regression(root, RUNS, args.regression_tests, settings.privacy_profile))
             print(json.dumps(data, ensure_ascii=False, indent=2))
             return int(not data.get("passed", True))
@@ -4068,7 +4133,7 @@ def main(argv: list[str] | None = None) -> int:
                     compile_contract(get_workspace(), args.acceptance, task, settings.privacy_profile,
                                      args.oracle, args.counterexamples)
                 data = queue.add(task, dict(target=args.acceptance, oracle=args.oracle,
-                                           counterexamples=args.counterexamples, independent=args.independent_review))
+                                           counterexamples=args.counterexamples, independent=args.independent_review), after=args.after)
             elif args.queue_run is not None:
                 data = queue.drain(orchestrator, args.queue_run)
                 print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -4175,6 +4240,8 @@ def main(argv: list[str] | None = None) -> int:
                 'impact_preview': state.get('impact_preview'), 'reduced_failure': state.get('reduced_failure'),
                 'context_budget': state.get('context_budget'), 'peak_context': state.get('peak_context'),
                 'decision_rules': state.get('decision_rules'), 'memory_conflicts': state.get('memory_conflicts'),
+                'resources': state.get('resources', [])[-3:], 'fault_sites': state.get('fault_sites'),
+                'inherited_paths': state.get('inherited_paths'), 'memory_care': state.get('memory_care'),
                 'independent_review': state.get('independent'), 'protected_files': len(state.get('test_baseline', {})),
                 'strategy': state.get('strategy'),
                 'work_plan': state.get('work_plan'), 'semantic_hits': state.get('semantic_hits'),

@@ -20,6 +20,96 @@ Version 5.3 keeps ordinary software tasks on the persistent **Code Virtuoso** pa
 
 [GitHub](https://github.com/WeAreTheArtMakers/modAI-local) · [We Are The Art Makers](https://wearetheartmakers.com) · [Architecture](docs/HARNESS_ARCHITECTURE.md) · [4.x migration](docs/MIGRATION_FROM_ORCHESTRATOR.md)
 
+## Gece modu ve yerel kodlama
+
+[**Tanıtım sitesi**](https://wearetheartmakers.github.io/modAI-local/) · [78 saniyelik Türkçe video](https://wearetheartmakers.github.io/modAI-local/#video) · [Komut oluşturucu](https://wearetheartmakers.github.io/modAI-local/#komut) · [Deneyler](docs/experiments/README.md)
+
+[![MODAI Türkçe kullanım rehberi](site/cover.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
+
+Yerelde MODAI hesabı, üyelik veya API anahtarı gerekmez. LM Studio veya Ollama ile kendi modelini kullanabilirsin. İstersen yerel kodlayıcıya bulut üzerinden araştırma desteği ekleyebilirsin. Web sitesi komutları tarayıcı içinde hazırlar. Görevler kendi bilgisayarındaki terminalde çalışır.
+
+### 16 GiB Apple Silicon ile ilk gece
+
+1. macOS'te Git ve Python 3.10+ hazır olsun. LM Studio'da `google/gemma-4-e2b` indir, yerel sunucuyu 1234 portunda başlat. Yönetilen yükleme için `lms` komutunun PATH üzerinde olduğundan emin ol.
+2. İlk kurulumda bağımlılıklar ve Chromium indirilir. Mevcut kullanıcı ayarları korunur.
+
+```bash
+git clone https://github.com/WeAreTheArtMakers/modAI-local.git
+cd modAI-local
+./setup.sh --lmstudio
+modai --list-models
+modai --resources
+modai --model lmstudio:google/gemma-4-e2b --low-memory --num-ctx 6144 doctor
+```
+
+3. Terminali kendi projenin temiz Git kökünde aç. Önce küçük bir görevle projenin testlerinin geçici kopyada çalışabildiğini doğrula. Örnek dosya ve beklentiyi kendi projene uyarla.
+
+```bash
+modai --auto-mode --allow-write --low-memory --num-ctx 6144 \
+  --model lmstudio:google/gemma-4-e2b --max-hours 8 --cycles 8 \
+  "prices.py içindeki toplam hatasını düzelt. Negatif indirimleri hesaba kat. Testleri koru."
+```
+
+`--auto-mode` görevi planlar, Git kopyasında çalışır, testleri korur, geçmişi düzenler ve kaynaklara göre çıktı bütçesini ayarlar. Modeli sen seçersin. Yerel karşılaştırma sonuçlarına göre seçim istersen `--model ...` yerine `--auto-model` kullan. `--mode auto` tek kodlayıcı veya orkestra seçimini yönetir. Ollama kullanıyorsan `--low-memory` yerine `--adaptive-resources` kullan. Daha büyük makinelerde `--low-memory` zorunlu değildir. Seçtiğin modelin desteklediği `--num-ctx` ve kaynak profilini kullanabilirsin.
+
+**Bilgisayarı uyanık, terminali açık tut.** macOS'te gerekirse komutun önüne `caffeinate -i` ekle. Varsayılan süre ayarlardan alınır. `--max-hours` aktif çalışma için üst sınırdır. Başlamış bir model isteği veya test bu süreyi aşabilir. `--cycles` ek devam bütçesidir ve 1–12 aralığındadır. Ajan, tur sınırına ulaşınca dosyalarda yeni ilerleme varsa devam eder. Bellek baskısında bekler. Aynı dosya durumuna tekrar dönerse, doğrulama sağlanamazsa veya bütçe biterse durabilir. Sabah her görevin tamamlanması garanti edilmez.
+
+```bash
+modai --live
+modai --performance
+modai --list-runs
+modai --inspect-run RUN_ID
+modai --auto-mode --allow-write --resume RUN_ID
+```
+
+`--resources` macOS üzerinde sistem belleğini, bellek baskısı göstergesini, takas kullanımını, gözlenen sayfa hareketini, süreç RSS ölçümlerini ve sistemin ısıl durumunu verir. RSS, Metal belleğini ve paylaşılan sayfaları kesin ölçmez. Desteklenmeyen ölçümler `null` kalır. Ciddi ısıl baskıda çıktı 768 token ile sınırlanır. Kritik durumda yeni çıkarım duraklatılır. Oturumlarda son 96 örnek saklanır.
+
+### Aynı dosyadaki başarılı düzeltmeleri birleştirme
+
+```bash
+modai --search-patches RUN_A RUN_B --granularity function --allow-write --trust-project-commands
+modai --search-patches RUN_A RUN_B --granularity line --allow-write --trust-project-commands
+```
+
+Varsayılan `file` önceki davranışı korur. `function` Python fonksiyonlarının ve metotların sınırlarını AST ile bulur. `line` ayrı satırları aynı fonksiyon içinde de birleştirebilir. Birbirine bağlı ekleme ve silmeler blok olarak kalabilir. Çakışan veya derlenmeyen seçimler elenir. En fazla 24 grup ve 64 deneme desteklenir.
+
+### Testten hata konumuna ve küçük aday yamaya
+
+```bash
+modai --locate --trust-project-commands
+modai --repair-search --search-budget 12 --allow-write --trust-project-commands
+```
+
+Temiz bir Python deposunda pytest çalışırken satır izleri toplanır. Ochiai puanı, başarısız testlerin sık, başarılıların seyrek çalıştırdığı satırları öne çıkarır. Puan bir ipucudur. Ayrı süreçler ve yerel uzantılar izlenmeyebilir. Arama, ilgili satırlarda belirli aritmetik işleçleri, karşılaştırmaları ve küçük tamsayıları değiştirerek adaylar üretir. Her aday temiz kopyada sınanır. Sonunda yeniden geçenler için yama kaydedilir. Bu iki komut model gerektirmez. `--auto-mode --trust-project-commands` uygun Python projelerinde şüpheli konumları kodlayıcıya da aktarır.
+
+**Yalnızca güvendiğin depolarda kullan.** Git kopyası çalışma ağacını ayırır. Proje testleri bilgisayarındaki normal yetkilerle çalışır ve kendi ağ isteklerini yapabilir. MODAI'nin yerel modu işletim sistemi düzeyinde bir sanal alan sağlamaz.
+
+### Görev bağımlılığı ve bellek bakımı
+
+```bash
+modai --enqueue "prices.py içindeki indirim hesabını düzelt"
+modai --enqueue --after JOB_ID "receipt.py içinde düzeltilmiş fiyatı kullan"
+modai --queue
+modai --auto-mode --queue-run 2 --allow-write --max-hours 8
+modai --maintain-memory
+```
+
+İlk komuttaki `id` değerini `JOB_ID` yerine yaz. Bir iş daha önce eklenmiş tek bir üst işe bağlanır. Zincir oluşturabilirsin. Üst işin doğrulanmış yaması SHA-256 kontrolünden sonra alt işin izole kopyasına aktarılır. Son yama önceki değişiklikleri de içerir. Aynı zincirin tüm yamalarını üst üste uygulama. Üst iş başarısızsa veya Git sürümü değişirse işlem durur. Kuyruk yerel çalışır.
+
+`--maintain-memory` yinelenen metinleri, eski sürümleri ve aynı sürümde çelişen açık kayıtları normal aramadan çıkarır. Özgün oturumlar korunur. `--recall` ham kayıtları da gösterir. `--semantic --recall` doğrulanmış sonuçları kullanır. Örneğin `cart@2 timeout 30` ve `cart@2 timeout 60` arasındaki çelişkiyi `cart@3 timeout 45` gibi daha yeni bir açık kararla çöz. Serbest metin kararlarında otomatik hüküm verilmez.
+
+### İsteğe bağlı bulut desteği
+
+`modai` içinde `/cloud setup` ile OpenAI, Anthropic, Google veya Groq ve sağlayıcı modelini seç. API anahtarını yalnızca gizli girişe yaz. macOS Keychain kullanılır. Sağlayıcı ücretleri ve hizmet sınırları geçerlidir. Anahtarı görev metnine, web sitesine veya Git'e ekleme.
+
+```bash
+modai --auto-mode --allow-write --mode orchestra --internet --allow-cloud \
+  --cloud-token-budget 10000 --max-hours 4 \
+  "Açık kaynak belgelerini araştır ve projedeki uyumluluk hatasını düzelt."
+```
+
+Yerel model dosyaları düzenler. Orkestra izin verilen araştırmaları bulut sağlayıcısına devredebilir. Bulut kullanımı her çağrıda zorunlu değildir. `--internet` bu çalıştırmada ağ araçlarını açar. `--allow-cloud` ayrıca izin verir. Gece modunda ücretli bütçe dolduğunda otomatik bütçe artırımı yapılmaz. `--low-memory`, yerel kuyruk ve çevrimdışı seçenekler bulut izniyle birlikte kullanılmamalıdır.
+
 ## MODAI Local · Yerel ajan orkestrasyonu
 
 **[Kurulum](#quick-start-on-macos)** · [Düşük bellekle çalışma](#uzun-projeler-için-yerel-kullanım-kılavuzu) · [Deneyler ve sınırlar](docs/experiments/README.md)
@@ -53,7 +143,7 @@ modai --low-memory --model lmstudio:google/gemma-4-e2b --num-ctx 6144 \
 modai --search-patches RUN_A RUN_B --search-budget 12 --allow-write --trust-project-commands
 ```
 
-1. MODAI önce temiz kopyada pytest hatalarını kaydeder. Mevcut, Git tarafından izlenen Python kaynak dosyaları desteklenir. Aynı dosyanın içindeki iki farklı değişiklik tek tek birleştirilmez.
+1. MODAI önce temiz kopyada pytest hatalarını kaydeder. Mevcut, Git tarafından izlenen Python kaynak dosyaları desteklenir. Aynı dosyadaki değişiklikler için `--granularity function` veya `--granularity line` seç.
 2. Her deneme temiz kopyada çalışır. Önceden geçen testler korunmalı, test kimlikleri aynı kalmalı ve en az bir hata çözülmelidir. Tekli adaylardan sonra ikili kombinasyonlar denenir. Varsayılan bütçe 12, üst sınır 64 denemedir. Başlangıç ve son doğrulama bu sayıya dahil değildir.
 3. Sonuç tekrar sınanır. Kısmi ilerleme `search.json` içinde kalır. Yalnızca tüm kontroller tekrar geçtiğinde `changes.patch` çıkar. Raporun verdiği yolu kullanarak `git apply --stat YAMA_YOLU` ve `git apply --check YAMA_YOLU` ile incele. Uygulama kararı sende kalır.
 
