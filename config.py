@@ -35,7 +35,7 @@ class Settings:
     internet_enabled: bool = True
     keep_alive: str = "5m"
     think: bool = False
-    language: str = "tr"
+    language: str = "en"
     cloud_enabled: bool = False
     cloud_provider: str = "openai"
     cloud_model: str = ""

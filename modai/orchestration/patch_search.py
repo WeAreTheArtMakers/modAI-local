@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -38,7 +39,9 @@ def load_run(source, runs, key):
         or not state.get("task")
         or not isinstance(state.get("test_baseline"), dict)
     ):
-        raise ValueError("Expected a protected isolated run at this project's current HEAD")
+        raise ValueError(
+            "Expected a protected isolated run at this project's current HEAD"
+        )
     return folder, state
 
 
@@ -66,7 +69,11 @@ def suite(root, *names):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        if proc.returncode not in (0, 1) or result.is_symlink() or result.stat().st_size > 8_000_000:
+        if (
+            proc.returncode not in (0, 1)
+            or result.is_symlink()
+            or result.stat().st_size > 8_000_000
+        ):
             return None
         passed, failed = set(), set()
         for case in ET.parse(result).iter("testcase"):
@@ -84,7 +91,10 @@ def suite(root, *names):
 def fresh(source, tmp, state, profile):
     copy = {}
     root = isolated_copy(source, Path(tmp).resolve(), copy)
-    if copy["base_commit"] != state["base_commit"] or snapshot(root, profile) != state["test_baseline"]:
+    if (
+        copy["base_commit"] != state["base_commit"]
+        or snapshot(root, profile) != state["test_baseline"]
+    ):
         raise ValueError("Baseline changed since the original run")
     return root
 
@@ -96,16 +106,20 @@ def combine(source, runs, ids, profile, budget=12, mode="file"):
     for key in ids:
         folder, state = load_run(source, runs, key)
         if baseline and any(
-            state.get(k) != baseline.get(k) for k in ("task", "probes", "test_baseline", "base_commit")
+            state.get(k) != baseline.get(k)
+            for k in ("task", "probes", "test_baseline", "base_commit")
         ):
             raise ValueError("Candidates need identical tasks and tests")
         baseline = state
         if state.get("parent_job"):
-            raise ValueError("Search from the same clean baseline, without inherited queue patches")
+            raise ValueError(
+                "Search from the same clean baseline, without inherited queue patches"
+            )
         checkout = folder / "checkout"
         if (
             checkout.resolve() != checkout
-            or git(checkout, "rev-parse", "HEAD").decode().strip() != state["base_commit"]
+            or git(checkout, "rev-parse", "HEAD").decode().strip()
+            != state["base_commit"]
         ):
             raise ValueError("Candidate checkout changed")
         for name in state.get("changed_paths", []):
@@ -124,28 +138,50 @@ def combine(source, runs, ids, profile, budget=12, mode="file"):
                 or not path.is_file()
                 or path.stat().st_size > 500_000
             ):
-                raise ValueError("Only edits to tracked Python source files are supported")
-            git(source, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
+                raise ValueError(
+                    "Only edits to tracked Python source files are supported"
+                )
+            git(
+                source, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name
+            )
             if (source / name).stat().st_size > 500000:
                 raise ValueError("Source too large")
             original[name] = (source / name).read_bytes()
             content = path.read_bytes()
             if content != original[name]:
-                for unit, edit in split_edits(name, original[name], content, mode).items():
+                for unit, edit in split_edits(
+                    name, original[name], content, mode
+                ).items():
                     if len(variants) >= 24 and unit not in variants:
-                        raise ValueError("Too many edit groups, use file mode or split the task")
+                        raise ValueError(
+                            "Too many edit groups, use file mode or split the task"
+                        )
                     if edit not in variants.get(unit, {}).values():
                         variants.setdefault(unit, {})[key] = edit
     return evaluate(source, runs, profile, baseline, variants, original, budget, mode)
 
 
-def diagnose(source, runs, profile, repair=False, budget=12, *, data_flow=False):
-    state = {}
+def diagnose(
+    source,
+    runs,
+    profile,
+    repair=False,
+    budget=12,
+    *,
+    data_flow=False,
+    deadline=None,
+    probes=None,
+    targets=None,
+):
+    state = {"probes": probes}
     with tempfile.TemporaryDirectory() as tmp:
         root = isolated_copy(source, Path(tmp).resolve(), state)
         state["test_baseline"] = snapshot(root, profile)
         report = locate(root, profile, data_flow)
-        if git(root, "diff", "HEAD") or snapshot(root, profile) != state["test_baseline"]:
+        if (
+            git(root, "diff", "HEAD")
+            or snapshot(root, profile) != state["test_baseline"]
+        ):
             raise ValueError("Tracing changed project files")
     if not report["tests"]:
         raise ValueError("No test calls were traced. Check skips and pytest settings")
@@ -154,6 +190,8 @@ def diagnose(source, runs, profile, repair=False, budget=12, *, data_flow=False)
     variants, original = {}, {}
     for site in report["sites"]:
         name, line = site["path"], site["line"]
+        if targets and name not in targets:
+            continue
         path = source / name
         if path.resolve() != path or not path.is_file() or path.stat().st_size > 500000:
             continue
@@ -162,15 +200,41 @@ def diagnose(source, runs, profile, repair=False, budget=12, *, data_flow=False)
         for i, edit in enumerate(mutations(name, original[name], line)):
             variants.setdefault(f"{name}:{line}", {})[str(i)] = edit
     if not variants:
-        return dict(report, passed=False, reason="No supported operator or integer edits")
-    return evaluate(source, runs, profile, state, variants, original, budget, "mutation", report)
+        return dict(
+            report, passed=False, reason="No supported operator or integer edits"
+        )
+    return evaluate(
+        source,
+        runs,
+        profile,
+        state,
+        variants,
+        original,
+        budget,
+        "mutation",
+        report,
+        deadline,
+    )
 
 
-def evaluate(source, runs, profile, baseline, variants, original, budget, mode, trace=None):
+def evaluate(
+    source,
+    runs,
+    profile,
+    baseline,
+    variants,
+    original,
+    budget,
+    mode,
+    trace=None,
+    deadline=None,
+):
     patch = None
 
     def assess(selection):
         nonlocal patch
+        if deadline and time.monotonic() + 90 >= deadline:
+            raise ValueError("Insufficient remaining time for another trial")
         with tempfile.TemporaryDirectory() as tmp:
             root = fresh(source, tmp, baseline, profile)
             files = render(original, [variants[k][v] for k, v in selection.items()])
@@ -180,7 +244,9 @@ def evaluate(source, runs, profile, baseline, variants, original, budget, mode, 
                 if (root / name).read_bytes() != original[name]:
                     raise ValueError("Source changed")
                 (root / name).write_bytes(content)
-            diff = git(root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
+            diff = git(
+                root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"
+            )
             tests = suite(root)
             if not tests:
                 return None
@@ -189,8 +255,10 @@ def evaluate(source, runs, profile, baseline, variants, original, budget, mode, 
                 if check.verdict != "PASS" and not check.details.get("failures"):
                     return None
                 tests = Evidence(
-                    tests.passed | ({"acceptance"} if check.verdict == "PASS" else set()),
-                    tests.failed | ({"acceptance"} if check.verdict != "PASS" else set()),
+                    tests.passed
+                    | ({"acceptance"} if check.verdict == "PASS" else set()),
+                    tests.failed
+                    | ({"acceptance"} if check.verdict != "PASS" else set()),
                 )
             if snapshot(root, profile) != baseline["test_baseline"] or diff != git(
                 root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"
@@ -225,16 +293,23 @@ def regression(source, runs, key, profile):
         or patch.resolve() != patch
         or not patch.is_file()
     ):
-        raise ValueError("Need a completed isolated acceptance run with a verified patch")
+        raise ValueError(
+            "Need a completed isolated acceptance run with a verified patch"
+        )
     _, symbol = validate_target(source, probes["target"], profile)
     name = probes["target"].rsplit(":", 1)[0]
     failed = state["initial_acceptance"]["details"]["failures"]
     cases = [
         (c["args"], c["expected"])
         for c in probes["cases"]
-        if any(all(f.get(k) == c[k] for k in ("args", "expected", "source")) for f in failed)
+        if any(
+            all(f.get(k) == c[k] for k in ("args", "expected", "source"))
+            for f in failed
+        )
     ]
-    if not cases or not all(isinstance(a, list) and literal(a) and literal(v) for a, v in cases):
+    if not cases or not all(
+        isinstance(a, list) and literal(a) and literal(v) for a, v in cases
+    ):
         raise ValueError("No reproducible literal acceptance failures")
     body = f"""# Copy this file to the project root after reviewing it.
 import json
@@ -270,4 +345,6 @@ target = runpy.run_path(str(Path(__file__).parent / {name!r}))[{symbol!r}]
     ):
         raise ValueError("Generated tests did not reproduce red then green")
     secure_atomic_text(folder / filename, body)
-    return dict(tests=len(red.failed), before="FAIL", after="PASS", file=str(folder / filename))
+    return dict(
+        tests=len(red.failed), before="FAIL", after="PASS", file=str(folder / filename)
+    )

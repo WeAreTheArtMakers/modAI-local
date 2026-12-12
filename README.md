@@ -12,21 +12,73 @@
 
 **One prompt. One persistent coder. An orchestra only when the work earns it.**
 
-Terminalde proje klasörüne geçip `modai` yaz. **Model ve parametreler** menüsünden Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
-
 MODAI turns a local Ollama or LM Studio model into a practical coding harness that inspects the real project, edits files atomically, runs deterministic quality gates, repairs current failures in the same session, and resumes from an append-only transcript. It is designed for Apple Silicon laptops, stays local by default, and keeps the older multi-agent orchestra behind an explicit compatibility mode.
 
 Version 5.3 keeps ordinary software tasks on the persistent **Code Virtuoso** path. Explicit Adaptive Orchestra adds useful read-only research and review around that same writer. Progress is measured by artifacts, passing gates, and verified fixes—not by how many agents spoke.
 
 [GitHub](https://github.com/WeAreTheArtMakers/modAI-local) · [We Are The Art Makers](https://wearetheartmakers.com) · [Architecture](docs/HARNESS_ARCHITECTURE.md) · [4.x migration](docs/MIGRATION_FROM_ORCHESTRATOR.md)
 
-## Gece modu ve yerel kodlama
-
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [100-second English guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
 Select **TR** or **EN** in the header to switch the guide, captions, command examples and narration together. The English tutorial uses locally synthesized Kokoro narration. The terminal language can be set independently with `modai --language en` or `modai --language tr`.
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
+
+## Overnight coding with a small model
+
+For new installs, the interactive interface starts in English. Existing language choices are preserved. Run `modai --language tr` for Turkish. Start in a clean, trusted Git repository. Inspect the tests before allowing local commands. A Git copy protects your working tree, but project code still runs on your computer.
+
+```bash
+modai --list-models
+modai --model lmstudio:google/gemma-4-e2b doctor
+modai --remember "All totals include negative discounts. Keep prices in cents."
+modai --memory
+modai --locate --data-flow --trust-project-commands
+caffeinate -i modai --auto-mode --allow-write --trust-project-commands \
+  --model lmstudio:google/gemma-4-e2b --mode solo --low-memory --num-ctx 6144 \
+  --max-hours 8 --cycles 8 --acceptance prices.py:total --oracle sum \
+  "Fix total in prices.py to sum all items, including discounts. Preserve tests."
+```
+
+Use the example oracle only for a function that should sum a list. Change the target or omit both acceptance flags for a different task. Leave the terminal open and the Mac awake. Eight hours is a ceiling. A completed task, safety stop or exhausted budget can end the session earlier. A running model call or check may finish after the limit.
+
+| Tool | What to check |
+| --- | --- |
+| `modai --knowledge-graph prices.py` | Historical links between attempts, changed files, suspected functions, decision revisions, protected tests and errors. The graph retains the latest 500 attempts per project and privacy profile. A protected test may not have run. |
+| `modai --locate --data-flow --trust-project-commands` | Failing pytest calls, return sites and possible scalar argument links within one caller. Shared constants can coincide. Trace output omits runtime values. |
+| `modai --performance` and `modai --resources` | Project history and current system pressure. Close heavy applications before increasing context or switching models. |
+| `modai --live`, `modai --list-runs`, `modai --inspect-run RUN_ID` | Progress, inspection and the patch path. Review the diff and rerun project tests before applying. |
+| `modai --auto-mode --allow-write --resume RUN_ID` | Continue a saved session from the same project. Re-authorize any required trusted commands or fallback settings. |
+
+Auto mode keeps a journal of managed writes. After failed checks it restores the last verified content or the original baseline. A hash mismatch stops restoration before overwriting an external edit. A pause preserves pending work. After a model stalls on an eligible Python repair, MODAI can try up to six operator or integer changes in fresh copies. This requires explicit project command trust, reproducible failures, a clean candidate baseline and remaining time. A replayed candidate goes back through the coding harness and its quality gates. The source project is never automatically patched.
+
+Use `--auto-model` in place of `--model` for history-based selection. To approve one local escalation, add `--fallback-model lmstudio:SECOND_MODEL_ID` using an installed model you have tested on your machine. Auto mode only switches once and requires that choice again on resume if the switch is still pending. It cannot infer model strength from size alone. Low-memory mode keeps network tools off. Cloud research remains available separately with [explicit authorization](#optional-cloud-assistance).
+
+[Run the 100-case repository lab and eight-hour soak](docs/experiments/replay.md). These optional experiments require additional disk space and time. The repository lab uses Docker.
+
+### Monitor from another device
+
+In a second terminal in the same project, run `modai --panel` and open the private terminal link. The default is loopback only. For a phone or tablet on your private LAN, use the computer’s private IPv4 address and a TLS certificate trusted by the device for that address.
+
+```bash
+modai --panel --panel-host 192.168.1.20 --panel-port 8765 \
+  --panel-cert /path/to/certificate.pem --panel-key /path/to/private-key.pem
+```
+
+The link grants live control. Keep it private and reopen it after a page reload. The panel shows the current model turn and only allows pause or resume on a running auto-mode attempt. Pause takes effect at the next turn boundary. The deadline still runs while paused. Resume before closing the panel with Ctrl+C. Saved sessions use the terminal resume command above. No cloud account, public tunnel or GitHub Pages connection is needed.
+
+### Optional cloud assistance
+
+Configure a provider in the terminal with `/cloud setup`. Never paste the key into the website or task. Explicit hybrid mode keeps the writer local. Provider requests can incur charges.
+
+```bash
+modai --auto-mode --allow-write --mode orchestra --internet --allow-cloud \
+  --cloud-token-budget 10000 "Review the discount logic and fix prices.py"
+```
+
+## Gece modu ve yerel kodlama
+
+Terminalde proje klasörüne geçip `modai` yaz. **Model ve parametreler** menüsünden Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
 
 Yerelde MODAI hesabı, üyelik veya API anahtarı gerekmez. LM Studio veya Ollama ile kendi modelini kullanabilirsin. İstersen yerel kodlayıcıya bulut üzerinden araştırma desteği ekleyebilirsin. Web sitesi komutları tarayıcı içinde hazırlar. Görevler kendi bilgisayarındaki terminalde çalışır.
 
@@ -80,7 +132,9 @@ Varsayılan `file` önceki davranışı korur. `function` Python fonksiyonların
 ### Testten hata konumuna ve küçük aday yamaya
 
 ```bash
-modai --locate --trust-project-commands
+modai --locate --data-flow --trust-project-commands
+modai --knowledge-graph prices.py
+modai --panel
 modai --repair-search --search-budget 12 --allow-write --trust-project-commands
 ```
 

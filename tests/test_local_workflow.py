@@ -218,3 +218,22 @@ def test_visual_request_uses_schema_and_counts_unavailable_response(tmp_path):
     assert "blocking_changes" in request["format"]["required"]
     assert not request["stream"] and not request["tools"]
     assert len(request["messages"][-1]["images"]) == 2
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_auto_mode_only_hands_off_to_an_approved_local_model(tmp_path, monkeypatch, approved):
+    from modai.orchestration.durable import git
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    agent, client = agent_for(tmp_path, monkeypatch, [raw()] * 4, fallback_model="two" if approved else "")
+    root = tmp_path / "project"
+    git(root, "init", "-q")
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-qm", "start")
+    agent.auto_mode = agent.isolate = agent.protect_tests = True
+    agent.autonomous = 2
+    agent.run_task("Build note.md", write_allowed=True)
+    state = state_for(tmp_path)
+    assert state["status"] == "needs_attention"
+    assert state["model_plan"]["switched"] is approved
+    assert [c.kwargs["model"] for c in client.chat.call_args_list] == ["one", "one"] + (["two", "two"] if approved else [])
+    assert not git(root,"status","--porcelain")

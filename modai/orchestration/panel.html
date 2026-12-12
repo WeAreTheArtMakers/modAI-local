@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MODAI · Run control</title>
+<style>
+body{margin:8vh auto;padding:0 5vw;max-width:810px;background:#090c10;color:#eff5fa;font:16px/1.6 system-ui}
+header,article{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+b,button,small{font:600 15px monospace;color:#c0fb70}
+h1{font-size:clamp(35px,7vw,65px);letter-spacing:-.05em;margin-bottom:0}
+p{color:#afbfcc;margin-top:6px}
+article{background:#10161d;border:1px solid #303a42;padding:24px;border-radius:14px;margin-top:16px;overflow-wrap:anywhere}
+button{cursor:pointer;border:0;border-radius:9px;background:#c0fb70;color:#090c10;padding:14px 22px}
+</style>
+<header><b>❯ MODAI</b><small id="status" role="status"></small></header>
+<h1>Run control</h1>
+<p>Pause takes effect before the next model turn. The time limit keeps running. Keep this link private.</p>
+<main></main>
+<script>
+const token=location.hash.slice(1);
+history.replaceState(null,'','/');
+const main=document.querySelector('main'),statusLine=document.querySelector('#status');
+async function refresh(action='/jobs'){
+  try{
+    const response=await fetch(action,{method:action==='/jobs'?'GET':'POST',headers:{Authorization:'Bearer '+token}});
+    if(!response.ok)throw Error();
+    if(action!=='/jobs')return refresh();
+    const jobs=await response.json();
+    statusLine.textContent='● Connected';
+    main.textContent=jobs.length?'':'Waiting for an active auto-mode session in this project…';
+    for(const j of jobs){
+      const card=document.createElement('article'),body=document.createElement('div'),id=document.createElement('b'),control=document.createElement('button');
+      id.textContent=j.id;
+      const state=j.requested && j.status!=='paused'?'pause requested':j.status;
+      body.append(id,document.createElement('br'),'Turn '+j.turn+' · '+state+' · '+new Date(j.updated*1000).toLocaleTimeString());
+      control.textContent=j.requested?'Resume':'Pause';
+      control.onclick=()=>refresh((j.requested?'/resume/':'/pause/')+j.id);
+      card.append(body,control);main.append(card);
+    }
+  }catch{statusLine.textContent='Disconnected';main.textContent='Open the private link printed in your terminal.'}
+}
+refresh(); setInterval(()=>refresh(),3000);
+</script></html>

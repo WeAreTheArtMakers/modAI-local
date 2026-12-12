@@ -68,12 +68,22 @@ class Checkpoints:
         self._save()
 
     def verified(self, paths):
-        self.data = {"verified": sorted(paths), "pending": {}}
+        names = sorted(paths)
+        hashes = {name: digest(self._path(name).read_bytes()) for name in names}
+        self.data = {"verified": names, "hashes": hashes, "pending": {}}
         self._save()
 
     def restore(self):
         # Check every file before replacing any of them. No Git reset or directory removal.
         operations = []
+        for name, expected in self.data.get("hashes", {}).items():
+            if name in self.data["pending"]:
+                valid = self.data["pending"][name]["before"] == expected
+            else:
+                path = self._path(name)
+                valid = path.is_file() and digest(path.read_bytes()) == expected
+            if not valid:
+                raise ValueError(f"Rollback stopped: verified content changed in {name}")
         for name, record in self.data["pending"].items():
             path = self._path(name)
             if not path.is_file() or digest(path.read_bytes()) != record["after"]:
@@ -97,4 +107,7 @@ class Checkpoints:
             del self.data["pending"][name]
             self._save()
             restored.append(name)
+        for name, expected in self.data.get("hashes", {}).items():
+            if digest(self._path(name).read_bytes()) != expected:
+                raise ValueError(f"Restored content mismatch in {name}")
         return restored

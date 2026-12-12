@@ -189,3 +189,61 @@ def test_hybrid_auto_routes_only_with_explicit_permission(monkeypatch, project):
     assert orchestrator.main(flags) == 1
     assert orchestrator.main(["--internet", *flags]) == 0
     client.chat.assert_not_called()
+
+
+def test_recovery_stages_then_rechecks_and_never_edits_source(project):
+    import time
+
+    from modai.orchestration.recovery import search_stage, eligible
+    from modai.core.checkpoints import Checkpoints
+
+    source, runs = project
+    folder = runs / "one"
+    folder.mkdir()
+    state = dict(task="Fix prices.py", changed_paths=[], test_baseline=snapshot(source, "guarded"),
+                 fault_sites=[{"path":"prices.py"}], cycles_left=1, status="needs_attention",
+                 auto_mode=True, isolated=True, write_allowed=True)
+    checkout = isolated_copy(source, folder, state)
+    deadline = time.monotonic()+600
+    assert eligible(state,deadline)
+    assert not eligible(dict(state,parent_job={"key":1}),deadline)
+    assert not eligible(dict(state,status="paused"),deadline)
+    assert not eligible(state,0)
+    assert search_stage(source,checkout,runs,folder,state,"guarded",deadline)
+    assert state["changed_paths"]==["prices.py"]
+    assert "return x+y" in (checkout/"prices.py").read_text().splitlines()[1]
+    assert not git(source,"status","--porcelain")
+    assert not search_stage(source,checkout,runs,folder,state,"guarded",deadline)
+    assert Checkpoints(checkout,folder,"guarded").restore()==["prices.py"]
+    assert not git(checkout,"diff","HEAD")
+
+
+def test_history_links_do_not_record_private_details(project):
+    from modai.core.knowledge import Knowledge
+
+    source, runs = project
+    state = dict(changed_paths=["prices.py",".env"],fault_sites=[dict(path="prices.py",function="add")],
+                 decision_rules=["prices@2 confidential text"],test_baseline=snapshot(source,"guarded"),
+                 verification={"checks":[dict(name="pytest",verdict="FAIL",errors=["ValueError: secret"])]})
+    Knowledge(LongMemory(source,"guarded")).record("case",state,source,"guarded")
+    report=Knowledge(LongMemory(source,"guarded")).query("add prices.py")
+    text=json.dumps(report)
+    for expected in ("function:prices.py:add","decision:prices@2","error:ValueError","test:test_prices.py"):
+        assert expected in text
+    for hidden in ("secret","confidential",".env"):
+        assert hidden not in text
+
+
+def test_rollback_refuses_modified_verified_file(project):
+    from modai.core.checkpoints import Checkpoints
+
+    source, runs=project
+    journal=Checkpoints(source,runs,"guarded")
+    journal.verified(["prices.py"])
+    target=source/"other.py"
+    journal.before_write(target,b"pending")
+    target.write_bytes(b"pending")
+    (source/"prices.py").write_text("external")
+    with pytest.raises(ValueError, match="verified content"):
+        journal.restore()
+    assert target.read_bytes()==b"pending"

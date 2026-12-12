@@ -182,6 +182,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.recalled = ""
         self.privacy_profile = privacy_profile
         self.handoff_reason = ""
+        self.stall_handoff = False
+        self.control = None
         self._started_at = 0.0
         self._tool_calls = 0
         self._model_calls = 0
@@ -495,6 +497,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         )
         repair_count = 0
         stalled = 0
+        stall_warnings = 0
         last_progress = self._progress_hash("", {})
         completion_candidate = False
         report = None
@@ -550,6 +553,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             self._append(message)
 
         for turns in range(1, self.max_turns + 1):
+            if self.control:
+                self.control.boundary(turns, self.deadline, lambda: self.session.aborted)
             self._sync_skills()
             if self.deadline is not None and time.monotonic() >= self.deadline:
                 return self._result("paused", "Time budget reached. Resume from the saved session.", report, turns)
@@ -1028,6 +1033,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     self._messages.append(message)
                     self._append(message)
                     self.events.emit("no_progress", turns=stalled)
+                    stall_warnings += 1
+                    if self.stall_handoff and stall_warnings >= 2:
+                        self.handoff_reason = "no_progress"
+                        return self._result("needs_attention", "Repeated tool loop. Change strategy.", report, turns)
                     stalled = 0
 
                 continue  # back to top of turn loop

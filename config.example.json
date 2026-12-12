@@ -15,7 +15,7 @@
   "internet_enabled": true,
   "keep_alive": "5m",
   "think": false,
-  "language": "tr",
+  "language": "en",
   "cloud_enabled": false,
   "cloud_provider": "openai",
   "cloud_model": "",

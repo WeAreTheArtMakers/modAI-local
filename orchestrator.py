@@ -40,6 +40,7 @@ from artifact_writer import decode_artifacts
 from modai import __version__ as HARNESS_VERSION
 from modai.core.harness import CodingHarness
 from modai.core.checkpoints import Checkpoints
+from modai.core.knowledge import Knowledge
 from modai.core.context import ContextManager
 from modai.core.session import SessionStore
 from modai.models.lmstudio import LMStudioClient, PREFIX as LM_PREFIX
@@ -1484,7 +1485,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 ranked = ranked_models([m for m in available if m not in (review, fallback)], category, evidence)
                 if ranked:
                     primary = ranked[0]
-                    if not fallback and len(ranked) > 1:
+                    if not self.auto_mode and not fallback and len(ranked) > 1:
                         fallback = ranked[1]
                 if not quiet:
                     self.event("score", f"AUTO · {category} · {primary}" +
@@ -1577,7 +1578,16 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             while True:
                 if self.settings.model != state["model"]:
                     self.select_model(state["model"])
-                answer = self._execute_attempt(run_dir, state, resume, slot)
+                self.turn_control = None
+                if self.auto_mode:
+                    from modai.orchestration.panel import Control
+                    self.turn_control = Control(run_dir, source)
+                try:
+                    answer = self._execute_attempt(run_dir, state, resume, slot)
+                finally:
+                    if self.turn_control:
+                        self.turn_control.close()
+                        self.turn_control = None
                 retry = continuation(state, get_workspace(), self.deadline)
                 if retry:
                     state["cycles_left"] -= 1
@@ -1594,11 +1604,40 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     continue
                 reason = state.get("metrics", {}).get("handoff_reason")
                 checks = state.get("verification", {}).get("checks", [])
+                from modai.orchestration.recovery import eligible, search_stage
+                if self.auto_mode and eligible(state, self.deadline):
+                    if state.get("auto_rollback") and state["verification"].get("verdict") == "FAIL":
+                        answer = self._rollback_failed(run_dir, state, answer)
+                        advance(state.get("work_plan"), state["changed_paths"])
+                    if (self.settings.trust_project_commands and eligible(state, self.deadline)
+                            and reason in {"repair_limit", "turn_limit", "invalid_calls", "no_progress", "empty_replies"}):
+                        try:
+                            staged = search_stage(source, get_workspace(), RUNS, run_dir, state,
+                                                  self.settings.privacy_profile, self.deadline)
+                        except (ValueError, OSError, RuntimeError) as exc:
+                            if state.get("changed_paths"):
+                                raise
+                            staged = False
+                            state["search_stage"] = {"status": "skipped", "reason": redact(str(exc))[:150]}
+                        if staged:
+                            state["cycles_left"] -= 1
+                            state.update(status="running", phase="candidate_verification")
+                            SessionStore(run_dir).append_message({"role":"user", "content":
+                                "A candidate from bounded operator search passed replay in clean copies. "
+                                "Verify this change against the full task before finishing."})
+                            self._save_state(run_dir, state)
+                            self.event("score","REPAIR · candidate ready for full verification")
+                            resume = True
+                            continue
+                    if not reason and state.get("rollback",{}).get("failed_checks"):
+                        reason = "failed_validation"
                 if (state["status"] != "needs_attention" or not reason or not plan.get("fallback")
+                        or (self.auto_mode and (not eligible(state, self.deadline)
+                            or self.settings.fallback_model.strip() != plan["fallback"]))
                         or state.get("metrics", {}).get("orchestra_stages", {}).get("code") == "completed"
                         or plan["switched"] or state["model"] == plan["fallback"]
                         or any(c["name"] == "project_commands" and c["verdict"] == "FAIL" for c in checks)):
-                    if (state.get("auto_rollback") and state.get("write_allowed")
+                    if (state.get("auto_rollback") and not state.get("rollback", {}).get("error") and state.get("write_allowed")
                             and state["status"] == "needs_attention"
                             and state.get("verification", {}).get("verdict") == "FAIL"):
                         answer = self._rollback_failed(run_dir, state, answer)
@@ -1765,7 +1804,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             except (OSError, sqlite3.Error, ValueError) as exc:
                 self.event("warn", str(exc))
         harness.work_plan = state.get("work_plan", [])
+        harness.control = getattr(self, "turn_control", None)
         harness.deadline = self.deadline
+        harness.stall_handoff = bool(self.auto_mode and (state.get("fault_sites")
+            or (self.settings.fallback_model and not state.get("model_plan",{}).get("switched"))))
         if harness.archive:
             try:
                 book = Continuity(harness.archive, Path(state["workspace"]), self.settings.privacy_profile)
@@ -1789,6 +1831,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         except (OSError, RuntimeError, ValueError, httpx.HTTPError, KeyError, TypeError) as exc:
                             self.event("warn", f"Semantic search unavailable, using local history: {redact(str(exc))[:160]}")
                     hints = ["decision · " + r for r in state["decision_rules"][:3]]
+                    history = Knowledge(harness.archive).query(state["task"], limit=5)
+                    if history:
+                        hints.append("Historical links (recheck): " + " | ".join(
+                            f"{row['source']} {row['relation']} {row['target']}" for row in history)[:320])
                     for pattern in patterns(trust)[:2]:
                         fix = pattern["fixes"][0]["remedy"]
                         hints.append(f"Past example, verify before reuse · {pattern['symptom'][:80]} → {fix[:140]}")
@@ -1919,6 +1965,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             try:
                 if harness.coding_tools.experience:
                     harness.coding_tools.experience.record(run_dir.name, state, get_workspace())
+                Knowledge(harness.archive).record(run_dir.name, state, get_workspace(), self.settings.privacy_profile)
                 harness.archive.sync(run_dir, result.status == "completed" and result.verification.get("verdict") == "PASS")
             except (OSError, sqlite3.Error) as exc:
                 self.event("warn", str(exc))
@@ -3837,6 +3884,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--after", metavar="JOB", help="Üst görevin doğrulanmış yamasından devam et")
     parser.add_argument("--auto-mode", action="store_true", help="Uzun görevde izolasyon, planlama, bellek ve kontrollü yeniden deneme")
     parser.add_argument("--granularity", choices=["file","function","line"],default="file",help="Yama birleştirme düzeyi")
+    parser.add_argument("--panel", action="store_true", help="Start live project controls")
+    parser.add_argument("--panel-host", default="127.0.0.1")
+    parser.add_argument("--panel-port", type=int, default=8765)
+    parser.add_argument("--panel-cert")
+    parser.add_argument("--panel-key")
+    parser.add_argument("--knowledge-graph", nargs="?", const="", metavar="QUERY", help="Show local links from previous attempts")
     parser.add_argument("--data-flow",action="store_true",help="Trace local Python return and argument links in failing tests")
     parser.add_argument("--locate",action="store_true",help="Pytest hata konumlarını puanla")
     parser.add_argument("--repair-search",action="store_true",help="Hatalı satırlarda sınırlı aday üret ve test et")
@@ -4000,7 +4053,7 @@ def main(argv: list[str] | None = None) -> int:
             args.adaptive_resources = True
         if args.dynamic_load or args.low_memory:
             settings.dynamic_load = True
-        if args.auto_rollback:
+        if args.auto_rollback or args.auto_mode:
             settings.auto_rollback = True
         if args.low_memory:
             settings.internet_enabled = False
@@ -4098,9 +4151,16 @@ def main(argv: list[str] | None = None) -> int:
             if value is not None:
                 setattr(orchestrator.settings, name, value)
         orchestrator.settings.validate()
+        if args.panel:
+            from modai.orchestration.panel import serve
+            serve(RUNS.resolve(), get_workspace().resolve(), args)
+            return 0
         if args.resources:
             from modai.orchestration.telemetry import sample
             print(json.dumps(sample(orchestrator.resource_probe()),indent=2))
+        elif args.knowledge_graph is not None:
+            archive = LongMemory(get_workspace(), settings.privacy_profile)
+            print(json.dumps(Knowledge(archive).query(args.knowledge_graph), ensure_ascii=False, indent=2))
         elif args.maintain_memory:
             print(json.dumps(LongMemory(get_workspace(),settings.privacy_profile).maintain(),indent=2))
         elif args.locate or args.repair_search or args.data_flow:
@@ -4245,7 +4305,7 @@ def main(argv: list[str] | None = None) -> int:
                 'context_budget': state.get('context_budget'), 'peak_context': state.get('peak_context'),
                 'decision_rules': state.get('decision_rules'), 'memory_conflicts': state.get('memory_conflicts'),
                 'resources': state.get('resources', [])[-3:], 'fault_sites': state.get('fault_sites'), 'data_flow': state.get('data_flow'),
-                'inherited_paths': state.get('inherited_paths'), 'memory_care': state.get('memory_care'),
+                'inherited_paths': state.get('inherited_paths'), 'memory_care': state.get('memory_care'), 'search_stage': state.get('search_stage'),
                 'independent_review': state.get('independent'), 'protected_files': len(state.get('test_baseline', {})),
                 'strategy': state.get('strategy'),
                 'work_plan': state.get('work_plan'), 'semantic_hits': state.get('semantic_hits'),
