@@ -1,0 +1,8 @@
+diff --git a/prices.py b/prices.py
+index e633faf..a3fb760 100644
+--- a/prices.py
++++ b/prices.py
+@@ -1,2 +1,2 @@
+ def total(items):
+-    return sum(items[:2])
++    return sum(items)

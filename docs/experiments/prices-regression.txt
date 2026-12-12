@@ -1,0 +1,18 @@
+# Copy this file to the project root after reviewing it.
+import json
+from pathlib import Path
+import runpy
+
+target = runpy.run_path(str(Path(__file__).parent / 'prices.py'))['total']
+
+
+def test_regression_0():
+    assert json.dumps(target(*[[-1, 0, 1]])) == json.dumps(0)
+
+
+def test_regression_1():
+    assert json.dumps(target(*[[7, 2, -10, 5]])) == json.dumps(4)
+
+
+def test_regression_2():
+    assert json.dumps(target(*[[4, 4, 1, 4, -2]])) == json.dumps(11)

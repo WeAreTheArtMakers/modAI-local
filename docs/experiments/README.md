@@ -8,6 +8,59 @@ Model `google/gemma-4-e2b`, MLX 8 bit, LM Studio kataloğunda 5.919.250.702 bayt
 | [Geçmişten bilgi getirme](semantic.json) | Sözcük sorgusunda ilk sırada 5/100 | Nomic ilk sırada 100/100, Gemma yanıtı 100/100 | 10 mağaza × 10 soru kalıbı, sentetik İngilizce notlar |
 | [Gerçek hata sürümleri](upstream.json) | Serbest ifade 0/2 | Kısıtlı ikinci seçim 2/2, 10 davranış kontrolü geçti | Hatalı satır ve istenen davranış verildi |
 
+## Canlı gece modu denemesi
+
+12 Aralık 2026 tarihinde 16 GiB Apple Silicon bilgisayarda LM Studio ve `google/gemma-4-e2b` ile küçük bir Git projesi kullanıldı. Dört model turunda okuma, düzenleme, doğrulama ve sonuç aşamaları izlendi. Bu kısa işlev testi, sekiz saatlik kesintisiz çalışmayı ölçmez.
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Bağlam, eşzamanlı çıkarım | 6.144 token, tek istek |
+| Süre | 83,699 saniye |
+| Token | 9.727 giriş + 1.012 çıkış, tamamı yerel |
+| Hata ipucu | `prices.py`, satır 2, `total`, Ochiai 0,707107 |
+| Proje ve kabul kontrolleri | 2/2 pytest, 6/6 kabul örneği, korunan test dosyası değişmedi |
+| Tekrar | Temiz klonda iki test ve ek 500 kalemli negatif toplam kontrolü geçti |
+| Regresyon | 3 örnek eski sürümde başarısız oldu ve yamayla geçti |
+
+[Örnek yama](prices.patch) · [Üretilen regresyon testleri](prices-regression.txt)
+
+İlk sürümde `prices.py` sadece ilk iki kalemi topluyordu. Ajan tüm listeyi topladı. Testlerde boş sepet ve `[8, 4, -2]` için 10 bekleniyordu. Komutu yalnızca kendi deneme projenin temiz Git kökünde çalıştır.
+
+```bash
+modai --model lmstudio:google/gemma-4-e2b --auto-mode --low-memory \
+  --num-ctx 6144 --mode solo --max-hours 0.35 --cycles 2 \
+  --allow-write --trust-project-commands --acceptance prices.py:total --oracle sum \
+  "Fix prices.py total to sum every item, including negative discounts. Do not change tests. Verify."
+```
+
+Özgün proje temiz kaldı. Kullanıcı profilindeki iki isteğe bağlı beceri dosyası YAML üst bilgisi içermediğinden yüklenmedi. Yerleşik hata ayıklama becerisi kullanıldı. Denemede ücretli sağlayıcıya istek yapılmadı. Hibrit modun izinleri, sağlayıcı seçimi ve bütçe denetimi otomatik testlerle sınandı.
+
+## Yüz gerçek hata kaydında kör satır tahmini
+
+[Gemma 4 E2B sonuçları](bugs-100.json) · [BugsInPy veri sürümü](https://github.com/soarsmu/BugsInPy/tree/11c5f1eea954a42132cfd06bf257766a7963e0fd) · [Ölçüm kodu](../../scripts/benchmark_bugs.py)
+
+| Ölçüm | Sonuç |
+| --- | ---: |
+| Farklı proje / hata kaydı | 17 / 100 |
+| İlk değişen satırı doğru seçme | 45/100 |
+| Karşılaştırma için hep ortadaki satırı seçme | 41/100 |
+| Doğru konum ve özgün ilk düzeltme satırıyla tam metin eşleşmesi | 0/100 |
+| Yerel çağrı sayısı / aktif bağlam | 20 / 2.048 |
+| Raporlanan toplam token / çağrı süresi | 8.091 / 224,45 sn |
+
+**Yöntem.** Tek bir değişiklik bloğu içeren kısa Python yamaları seçildi. Yorum ve boş satırlar çıkarılarak 87 iki satırlık ve 13 üç satırlık değişiklik elde edildi. Her örnekte test adından bir ipucu ve değişiklik öncesinden üç kod satırı verildi. Pencere ilk değiştirilen satırı içeriyor, dolayısıyla problem alanı önceden daraltılmış durumda. Beklenen satır konumu ve düzeltme modele gösterilmedi. Gemma'dan konumu ve ilk yeni satırı tahmin etmesi istendi. Başta ve sonda boşluklar atıldıktan sonra tam metin karşılaştırıldı. Model çıktısı çalıştırılmadı. Raporda örnek kimlikleri, konumlar ve tahminlerin SHA-256 özetleri saklandı.
+
+**Yorum.** Konum seçimi basit karşılaştırmadan yalnızca dört örnek daha iyi. Bu örneklem genelleme için yetersiz. Farklı ama eşdeğer bir çözüm de tam eşleşme ölçümünde başarısız sayılır. Bu yüzden 0/100 değeri gerçek depoların testlerinden geçen yama oranını vermez. Bu deneyde 100 projenin test paketleri kurulup çalıştırılmadı. Gerçek bir onarımda önce `--locate` ile test izlerine bak, sonra desteklenen işleçler için `--repair-search` dene. Model önerisini bağımsız testlerle denetle.
+
+```bash
+mkdir -p memory/validation memory/benchmarks
+git clone https://github.com/soarsmu/BugsInPy.git memory/validation/BugsInPy
+git -C memory/validation/BugsInPy checkout --detach 11c5f1eea954a42132cfd06bf257766a7963e0fd
+.venv/bin/python scripts/benchmark_bugs.py --report memory/benchmarks/bugs-100.json
+```
+
+Kod, veri kümesindeki betikleri çalıştırmaz. Deney LM Studio üzerinden yerel çıkarım kullanır. Aynı rapor yoluyla devam eder.
+
 ## 10 milyon token ve gece modu
 
 [10 milyon token deneyinin ham sonuçları](semantic-10m.json) aynı 10 mağaza ve 10 soru şablonunu daha fazla ilgisiz kayıtla sınar. Aşağıdaki iki çalışmada aynı sorular ve politika değerleri kullanıldı. Bu sonuçlar bağımsız 200 soru olarak toplanamaz.

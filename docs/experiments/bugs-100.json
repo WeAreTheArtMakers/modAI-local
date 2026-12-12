@@ -1,0 +1,1020 @@
+{
+  "identity": {
+    "lab": "bugs-line-v1",
+    "model": "lmstudio:google/gemma-4-e2b",
+    "revision": "11c5f1eea954a42132cfd06bf257766a7963e0fd",
+    "context": 2048
+  },
+  "results": [
+    {
+      "id": "youtube-dl-18",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "3f22d6d875f4e1635c6b9f02ac6ef85c76fa33ca7a7593ea6bed1ef2c9997414"
+    },
+    {
+      "id": "black-9",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "luigi-25",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "81e96b53ef6b10d23617ec3286caaefa081820565aae60315ccab78733478d71"
+    },
+    {
+      "id": "pandas-59",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "3f22d6d875f4e1635c6b9f02ac6ef85c76fa33ca7a7593ea6bed1ef2c9997414"
+    },
+    {
+      "id": "luigi-18",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "pandas-88",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "1bd319467b878b8c602fed9d02511e012d892428b62327581aa7e71615b6dc43"
+    },
+    {
+      "id": "spacy-5",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "pandas-30",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "pandas-10",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "pandas-82",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "pandas-116",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "keras-14",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "black-21",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "youtube-dl-43",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "thefuck-5",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "youtube-dl-12",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "pandas-74",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "sanic-5",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "youtube-dl-15",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "pandas-150",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 3,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "pandas-122",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "black-3",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "scrapy-20",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 3,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "tqdm-8",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "luigi-7",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "keras-6",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "1bd319467b878b8c602fed9d02511e012d892428b62327581aa7e71615b6dc43"
+    },
+    {
+      "id": "tqdm-7",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "4a56c3e7a96d0e94d9e64daa344951e0cdf8fa7e20d60f641e8ec2a89d934305"
+    },
+    {
+      "id": "youtube-dl-3",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "78a0c29be9d433a25f4887c9923292a4bf4cf8d9f33fe9f93e8191bf114a2ae1"
+    },
+    {
+      "id": "PySnooper-3",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "ea8eb6183141227ac862936d1063b8906acdd978414607ca97a6b3c79e1eb58c"
+    },
+    {
+      "id": "scrapy-29",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "961c6a4654bb7b59a78e3413917afb89ea5887f528c8e98281f7772c2dc0bf54"
+    },
+    {
+      "id": "scrapy-11",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "httpie-4",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "luigi-28",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 3,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "scrapy-4",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "3f22d6d875f4e1635c6b9f02ac6ef85c76fa33ca7a7593ea6bed1ef2c9997414"
+    },
+    {
+      "id": "keras-17",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "thefuck-31",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "834ad4b851aa3ea9afe96e1ca3aeb39be2ef14bfcf3e791d9a6acb5aaebdd044"
+    },
+    {
+      "id": "pandas-152",
+      "changed_lines": 3,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "sanic-1",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "fastapi-5",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "3f22d6d875f4e1635c6b9f02ac6ef85c76fa33ca7a7593ea6bed1ef2c9997414"
+    },
+    {
+      "id": "matplotlib-7",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "pandas-78",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "834ad4b851aa3ea9afe96e1ca3aeb39be2ef14bfcf3e791d9a6acb5aaebdd044"
+    },
+    {
+      "id": "pandas-28",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "youtube-dl-26",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "spacy-4",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "3f22d6d875f4e1635c6b9f02ac6ef85c76fa33ca7a7593ea6bed1ef2c9997414"
+    },
+    {
+      "id": "tqdm-1",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "luigi-17",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "f1a38fbe3613c7a4f64899f71eb5fbf96bb2c1f566e46e778de317f0245290eb"
+    },
+    {
+      "id": "keras-38",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "93077dcb26c629d046c02945f7fabf577f348997bb32dbf2705840306d7f6cd2"
+    },
+    {
+      "id": "matplotlib-28",
+      "changed_lines": 3,
+      "expected": 2,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "48ee4755b449c30383587afba2371e2ffad3caaff58e58514fdfc6d1d5e3f0a3"
+    },
+    {
+      "id": "pandas-6",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "cd11127bc5a2f7ae12cab3be847ae1778043e11ed20f38e7bdc15f8ce3dd4c92"
+    },
+    {
+      "id": "matplotlib-3",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "329163b6d6e5b938360f5dd4e6831664fef2f90baf7894cd30d8fca1cb3618d4"
+    },
+    {
+      "id": "pandas-139",
+      "changed_lines": 3,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "tqdm-6",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "pandas-106",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 3,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "cookiecutter-3",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "spacy-6",
+      "changed_lines": 3,
+      "expected": 3,
+      "predicted": 3,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "pandas-141",
+      "changed_lines": 3,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "luigi-4",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "matplotlib-26",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "pandas-117",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "youtube-dl-8",
+      "changed_lines": 3,
+      "expected": 3,
+      "predicted": 3,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "cookiecutter-1",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "pandas-133",
+      "changed_lines": 3,
+      "expected": 1,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "pandas-61",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "aa78d1688d24e1d2fa9e854325d4adc7a9b35efd70bad5196ccf8d85b56b2d58"
+    },
+    {
+      "id": "keras-39",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "luigi-11",
+      "changed_lines": 3,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "keras-4",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "keras-7",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "scrapy-18",
+      "changed_lines": 3,
+      "expected": 3,
+      "predicted": 3,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "thefuck-7",
+      "changed_lines": 3,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "pandas-1",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "youtube-dl-36",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "834ad4b851aa3ea9afe96e1ca3aeb39be2ef14bfcf3e791d9a6acb5aaebdd044"
+    },
+    {
+      "id": "luigi-16",
+      "changed_lines": 3,
+      "expected": 1,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "tornado-14",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "thefuck-25",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "youtube-dl-13",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "pandas-69",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "matplotlib-27",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "luigi-10",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "ansible-15",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "ansible-3",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "pandas-48",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "pandas-35",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "matplotlib-24",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "luigi-19",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "luigi-13",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "thefuck-2",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "luigi-33",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 2,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "scrapy-13",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "3f22d6d875f4e1635c6b9f02ac6ef85c76fa33ca7a7593ea6bed1ef2c9997414"
+    },
+    {
+      "id": "thefuck-19",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "pandas-64",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "3f22d6d875f4e1635c6b9f02ac6ef85c76fa33ca7a7593ea6bed1ef2c9997414"
+    },
+    {
+      "id": "pandas-34",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 1,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "luigi-31",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "pandas-33",
+      "changed_lines": 3,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "pandas-76",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "558093d56c894f6f1c0081327fca31da662868870adf915ed557ed9c777271b6"
+    },
+    {
+      "id": "keras-13",
+      "changed_lines": 3,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "6f49b6b637befada84f2c57f8afb5f0cc53b2a35e970431fd4348ff58d6cf348"
+    },
+    {
+      "id": "tornado-11",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "pandas-89",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 2,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "48e0d1fa9385dc6a9d4bdd8f871c84ee3836c335a763932147ef153cf0c171ab"
+    },
+    {
+      "id": "luigi-22",
+      "changed_lines": 2,
+      "expected": 3,
+      "predicted": 3,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "c38fb6d382261cdfa5846d3d44c47fb4a3ffc427fd33d16704db35dd310250c1"
+    },
+    {
+      "id": "luigi-24",
+      "changed_lines": 2,
+      "expected": 1,
+      "predicted": 1,
+      "located": true,
+      "passed": false,
+      "prediction_sha256": "22074227d8462b39403011e0bc4c5e7a3f1ee1bae54ae2deb0943dece537f93f"
+    },
+    {
+      "id": "scrapy-37",
+      "changed_lines": 2,
+      "expected": 2,
+      "predicted": 3,
+      "located": false,
+      "passed": false,
+      "prediction_sha256": "81e96b53ef6b10d23617ec3286caaefa081820565aae60315ccab78733478d71"
+    }
+  ],
+  "batches": [
+    {
+      "seconds": 53.7,
+      "tokens": 418,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 8.4,
+      "tokens": 433,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 16.5,
+      "tokens": 410,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 12.8,
+      "tokens": 375,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 10.7,
+      "tokens": 436,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 15.32,
+      "tokens": 497,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 8.31,
+      "tokens": 428,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 8.03,
+      "tokens": 386,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 7.81,
+      "tokens": 440,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 8.07,
+      "tokens": 387,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 3.8,
+      "tokens": 358,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 7.47,
+      "tokens": 391,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 2.51,
+      "tokens": 407,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 3.43,
+      "tokens": 445,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 3.49,
+      "tokens": 412,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 9.02,
+      "tokens": 371,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 9.82,
+      "tokens": 372,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 15.6,
+      "tokens": 396,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 10.7,
+      "tokens": 335,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 8.97,
+      "tokens": 394,
+      "loaded_context": 2048
+    }
+  ],
+  "located": 45,
+  "passed": 0,
+  "milestones": {
+    "10": 0,
+    "25": 0,
+    "50": 0,
+    "100": 0
+  }
+}

@@ -64,6 +64,8 @@ modai --auto-mode --allow-write --resume RUN_ID
 
 `--resources` macOS üzerinde sistem belleğini, bellek baskısı göstergesini, takas kullanımını, gözlenen sayfa hareketini, süreç RSS ölçümlerini ve sistemin ısıl durumunu verir. RSS, Metal belleğini ve paylaşılan sayfaları kesin ölçmez. Desteklenmeyen ölçümler `null` kalır. Ciddi ısıl baskıda çıktı 768 token ile sınırlanır. Kritik durumda yeni çıkarım duraklatılır. Oturumlarda son 96 örnek saklanır.
 
+**Canlı deneme.** [Gemma 4 E2B ile örnek gece görevinde](docs/experiments/README.md#canlı-gece-modu-denemesi) ajan 83,7 saniyede fiyat hatasını düzeltti. İki proje testi, altı kabul örneği ve temiz klon kontrolü geçti. Bu kısa doğrulama bütün gece süren bir yük testi değildir.
+
 ### Aynı dosyadaki başarılı düzeltmeleri birleştirme
 
 ```bash
@@ -83,6 +85,8 @@ modai --repair-search --search-budget 12 --allow-write --trust-project-commands
 Temiz bir Python deposunda pytest çalışırken satır izleri toplanır. Ochiai puanı, başarısız testlerin sık, başarılıların seyrek çalıştırdığı satırları öne çıkarır. Puan bir ipucudur. Ayrı süreçler ve yerel uzantılar izlenmeyebilir. Arama, ilgili satırlarda belirli aritmetik işleçleri, karşılaştırmaları ve küçük tamsayıları değiştirerek adaylar üretir. Her aday temiz kopyada sınanır. Sonunda yeniden geçenler için yama kaydedilir. Bu iki komut model gerektirmez. `--auto-mode --trust-project-commands` uygun Python projelerinde şüpheli konumları kodlayıcıya da aktarır.
 
 **Yalnızca güvendiğin depolarda kullan.** Git kopyası çalışma ağacını ayırır. Proje testleri bilgisayarındaki normal yetkilerle çalışır ve kendi ağ isteklerini yapabilir. MODAI'nin yerel modu işletim sistemi düzeyinde bir sanal alan sağlamaz.
+
+**Gemma 4 E2B ölçümü.** [17 projedeki 100 gerçek hata kaydında](docs/experiments/README.md#yüz-gerçek-hata-kaydında-kör-satır-tahmini) modele yalnızca test adı ipucu ve üç eski satır verildi. İlk değiştirilen satırı 45 kez doğru seçti. Her zaman ortayı seçmek 41 kez doğru sonuç veriyordu. Özgün ilk düzeltme satırıyla birlikte tam eşleşme 0/100 kaldı. Bu bir metin tahmini deneyidir. Proje testleriyle doğrulanmış bir çözüm için tek başına kullanma.
 
 ### Görev bağımlılığı ve bellek bakımı
 
