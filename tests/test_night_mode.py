@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -19,86 +18,100 @@ from scripts.benchmark_bugs import score
 
 
 @pytest.fixture
-def project(tmp_path,monkeypatch):
+def project(tmp_path, monkeypatch):
     tmp_path = tmp_path.resolve()
-    monkeypatch.setattr(Path,"home",lambda:tmp_path)
-    source = tmp_path/"demo"
-    runs = tmp_path/"runs"
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    source = tmp_path / "demo"
+    runs = tmp_path / "runs"
     source.mkdir()
     runs.mkdir()
-    monkeypatch.setattr(orchestrator,"RUNS",runs)
-    git(source,"init","-q")
-    (source/"prices.py").write_text("def add(x,y):\n    return x-y\n\ndef less(x,y):\n    return x+y\n")
-    (source/"test_prices.py").write_text("from prices import add,less\ndef test_a(): assert add(5,3)==8\n"
-                                         "def test_b(): assert less(5,3)==2\ndef test_edge(): assert add(3,0)==3\n")
-    git(source,"add",".")
-    git(source,"-c","user.name=Test","-c","user.email=test@example.org","commit","-qm","example")
-    return source,runs
+    monkeypatch.setattr(orchestrator, "RUNS", runs)
+    git(source, "init", "-q")
+    (source / "prices.py").write_text("def add(x,y):\n    return x-y\n\ndef less(x,y):\n    return x+y\n")
+    (source / "test_prices.py").write_text(
+        "from prices import add,less\ndef test_a(): assert add(5,3)==8\n"
+        "def test_b(): assert less(5,3)==2\ndef test_edge(): assert add(3,0)==3\n"
+    )
+    git(source, "add", ".")
+    git(source, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "example")
+    return source, runs
 
 
-@pytest.mark.parametrize("mode",["function","line"])
-def test_two_repairs_in_one_file(project,mode):
-    source,runs = project
-    base = (source/"prices.py").read_text()
-    for key,old,new in [("a","x-y","x+y"),("b","x+y","x-y")]:
-        folder = runs/key
+@pytest.mark.parametrize("mode", ["function", "line"])
+def test_two_repairs_in_one_file(project, mode):
+    source, runs = project
+    base = (source / "prices.py").read_text()
+    for key, old, new in [("a", "x-y", "x+y"), ("b", "x+y", "x-y")]:
+        folder = runs / key
         folder.mkdir()
-        state = dict(engine="coding-harness",workspace=str(source),task="repair",status="needs_attention",
-                     test_baseline=snapshot(source,"guarded"),changed_paths=["prices.py"])
-        checkout = isolated_copy(source,folder,state)
-        (checkout/"prices.py").write_text(base.replace(old,new))
-        (folder/"state.json").write_text(json.dumps(state))
-    report = combine(source,runs,["a","b"],"guarded",mode=mode)
-    assert report["passed"] and len(report["selected"])==2
-    git(source,"apply","--check",report["patch"])
-    assert not git(source,"status","--porcelain")
+        state = dict(
+            engine="coding-harness",
+            workspace=str(source),
+            task="repair",
+            status="needs_attention",
+            test_baseline=snapshot(source, "guarded"),
+            changed_paths=["prices.py"],
+        )
+        checkout = isolated_copy(source, folder, state)
+        (checkout / "prices.py").write_text(base.replace(old, new))
+        (folder / "state.json").write_text(json.dumps(state))
+    report = combine(source, runs, ["a", "b"], "guarded", mode=mode)
+    assert report["passed"] and len(report["selected"]) == 2
+    git(source, "apply", "--check", report["patch"])
+    assert not git(source, "status", "--porcelain")
 
 
 def test_line_boundaries_and_conflicts():
     old = b"def f():\r\n    a=1\r\n    return a\r\n"
     new = b"def f():\r\n    a=2\r\n    return -a\r\n"
-    edits = split_edits("x.py",old,new,"line")
-    assert len(edits)==2 and render({"x.py":old},edits.values())["x.py"]==new
-    assert len(split_edits("x.py",old,new,"function"))==1
-    assert render({"x.py":old},[*edits.values(),Edit("x.py",1,3,b"bad")]) is None
-    assert render({"x.py":old},[Edit("x.py",1,3,b"bad")]) is None
+    edits = split_edits("x.py", old, new, "line")
+    assert len(edits) == 2 and render({"x.py": old}, edits.values())["x.py"] == new
+    assert len(split_edits("x.py", old, new, "function")) == 1
+    assert render({"x.py": old}, [*edits.values(), Edit("x.py", 1, 3, b"bad")]) is None
+    assert render({"x.py": old}, [Edit("x.py", 1, 3, b"bad")]) is None
 
 
 def test_ochiai_and_test_driven_search(project):
-    source,runs = project
-    report = diagnose(source,runs,"guarded",True)
-    assert report["passed"] and report["trace"]["failures"]==2
-    assert [(s["function"],s["line"]) for s in report["trace"]["sites"]]==[("less",5),("add",2)]
+    source, runs = project
+    report = diagnose(source, runs, "guarded", True)
+    assert report["passed"] and report["trace"]["failures"] == 2
+    assert [(s["function"], s["line"]) for s in report["trace"]["sites"]] == [("less", 5), ("add", 2)]
     assert report["trace"]["sites"][1]["score"] < 0.6
-    assert not git(source,"status","--porcelain")
-    git(source,"apply","--check",report["patch"])
+    assert not git(source, "status", "--porcelain")
+    git(source, "apply", "--check", report["patch"])
 
 
 def test_memory_keeps_originals_but_filters_outdated_conflicts(project):
-    source,runs = project
-    db = LongMemory(source,"guarded")
-    for i,value in enumerate(["cart@1 timeout 30","cart@2 timeout 20","cart@2 timeout 21","memo old","memo old"]):
-        folder = runs/str(i)
+    source, runs = project
+    db = LongMemory(source, "guarded")
+    for i, value in enumerate(
+        ["cart@1 timeout 30", "cart@2 timeout 20", "cart@2 timeout 21", "memo old", "memo old"]
+    ):
+        folder = runs / str(i)
         folder.mkdir()
-        (folder/"session.jsonl").write_text(json.dumps(dict(type="message",message=dict(role="user",content=value)))+"\n")
-        db.sync(folder,verified=True)
-    assert db.maintain()==dict(conflict=2,duplicate=1,superseded=1)
-    assert not db.search("cart") and len(db.search("memo"))==1
-    assert len(db.search("cart",include_incomplete=True))==3
-    folder = runs/"new"
+        (folder / "session.jsonl").write_text(
+            json.dumps(dict(type="message", message=dict(role="user", content=value))) + "\n"
+        )
+        db.sync(folder, verified=True)
+    assert db.maintain() == dict(conflict=2, duplicate=1, superseded=1)
+    assert not db.search("cart") and len(db.search("memo")) == 1
+    assert len(db.search("cart", include_incomplete=True)) == 3
+    folder = runs / "new"
     folder.mkdir()
-    (folder/"session.jsonl").write_text('{"type":"message","message":{"role":"user","content":"cart@3 timeout 15"}}\n')
-    db.sync(folder,verified=True)
-    assert [h["excerpt"] for h in db.search("cart")]==["cart@3 timeout 15"]
+    (folder / "session.jsonl").write_text(
+        '{"type":"message","message":{"role":"user","content":"cart@3 timeout 15"}}\n'
+    )
+    db.sync(folder, verified=True)
+    assert [h["excerpt"] for h in db.search("cart")] == ["cart@3 timeout 15"]
 
 
 def test_heat_pauses_without_calling_model(monkeypatch):
-    monkeypatch.setattr("modai.orchestration.telemetry.sample",lambda snap:dict(thermal="critical",time=0))
+    monkeypatch.setattr("modai.orchestration.telemetry.sample", lambda snap: dict(thermal="critical", time=0))
     state = {}
     runtime = Mock()
-    scheduler = LocalInferenceScheduler(runtime,probe=monitor(ResourceSnapshot,state))
-    with pytest.raises(InferencePaused,match="thermal"):
-        scheduler.generate([],[])
+    scheduler = LocalInferenceScheduler(runtime, probe=monitor(ResourceSnapshot, state))
+    with pytest.raises(InferencePaused, match="thermal"):
+        scheduler.generate([], [])
     runtime.generate.assert_not_called()
     assert scheduler.paused_reason and state["resources"]
 
@@ -106,33 +119,73 @@ def test_heat_pauses_without_calling_model(monkeypatch):
 def test_serious_heat_reduces_output():
     runtime = Mock()
     runtime.generate.return_value = ModelResponse(content="done")
-    scheduler = LocalInferenceScheduler(runtime,probe=lambda:ResourceSnapshot(thermal="serious"))
-    scheduler.generate([],[],max_output_tokens=4096)
-    assert runtime.generate.call_args.kwargs["max_output_tokens"]==768
+    scheduler = LocalInferenceScheduler(runtime, probe=lambda: ResourceSnapshot(thermal="serious"))
+    scheduler.generate([], [], max_output_tokens=4096)
+    assert runtime.generate.call_args.kwargs["max_output_tokens"] == 768
 
 
 def test_unknown_dependency_fails(project):
-    source,runs = project
-    queue = TaskQueue(source,"guarded",runs)
-    with pytest.raises(ValueError,match="earlier"):
-        queue.add("Fix prices.py",{},after="missing")
+    source, runs = project
+    queue = TaskQueue(source, "guarded", runs)
+    with pytest.raises(ValueError, match="earlier"):
+        queue.add("Fix prices.py", {}, after="missing")
 
 
 def test_blind_scoring_requires_location_and_exact_text():
-    row = (2,"demo-1","snippet",2,"return x+1")
-    assert score(row,"2|return x+1")["passed"]
-    assert not score(row,"1|return x+1")["passed"]
-    assert not score(row,"2|return x+2")["passed"]
+    row = (2, "demo-1", "snippet", 2, "return x+1")
+    assert score(row, "2|return x+1")["passed"]
+    assert not score(row, "1|return x+1")["passed"]
+    assert not score(row, "2|return x+2")["passed"]
 
 
-def test_auto_mode_is_local_and_scoped(monkeypatch,project):
-    source,_ = project
-    def run(agent,task,write_allowed,allow_cloud):
-        assert agent.auto_mode and agent.isolate and agent.protect_tests and agent.autonomous==3
+def test_auto_mode_is_local_and_scoped(monkeypatch, project):
+    source, _ = project
+
+    def run(agent, task, write_allowed, allow_cloud):
+        assert agent.auto_mode and agent.isolate and agent.protect_tests and agent.autonomous == 3
         assert agent.settings.long_memory and agent.adaptive and not agent.settings.internet_enabled
         assert write_allowed and not allow_cloud
         return "ok"
-    monkeypatch.setattr(orchestrator.Orchestrator,"run_task",run)
-    assert orchestrator.main(["--workspace",str(source),"--model","demo","--allow-write","--auto-mode","fix prices.py"])==0
-    assert orchestrator.main(["--auto-mode","fix prices.py"])==1
-    assert orchestrator.main(["--auto-mode","--allow-write","--low-memory","--allow-cloud","x"])==1
+
+    monkeypatch.setattr(orchestrator.Orchestrator, "run_task", run)
+    assert (
+        orchestrator.main(
+            ["--workspace", str(source), "--model", "demo", "--allow-write", "--auto-mode", "fix prices.py"]
+        )
+        == 0
+    )
+    assert orchestrator.main(["--auto-mode", "fix prices.py"]) == 1
+    assert orchestrator.main(["--auto-mode", "--allow-write", "--low-memory", "--allow-cloud", "x"]) == 1
+
+
+def test_hybrid_auto_routes_only_with_explicit_permission(monkeypatch, project):
+    from config import Settings
+
+    source, _ = project
+    monkeypatch.setattr(
+        orchestrator,
+        "load_settings",
+        lambda: Settings(
+            workspace=str(source),
+            model="demo",
+            cloud_enabled=True,
+            cloud_provider="openai",
+            cloud_model="demo-cloud",
+            internet_enabled=False,
+        ),
+    )
+    client = Mock()
+    monkeypatch.setattr(orchestrator, "CloudClient", lambda *a: client)
+
+    def run(agent, task, write_allowed, allow_cloud):
+        assert agent.hybrid_auto and agent.auto_mode and agent.cloud_client is client
+        assert agent.settings.internet_enabled and agent.settings.cloud_enabled
+        assert agent.settings.harness_mode == "orchestra" and agent.cloud_budget_handler is None
+        assert allow_cloud and write_allowed
+        return "ok"
+
+    monkeypatch.setattr(orchestrator.Orchestrator, "run_task", run)
+    flags = ["--auto-mode", "--allow-write", "--mode", "orchestra", "--allow-cloud", "research"]
+    assert orchestrator.main(flags) == 1
+    assert orchestrator.main(["--internet", *flags]) == 0
+    client.chat.assert_not_called()

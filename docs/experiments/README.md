@@ -8,6 +8,32 @@ Model `google/gemma-4-e2b`, MLX 8 bit, LM Studio kataloğunda 5.919.250.702 bayt
 | [Geçmişten bilgi getirme](semantic.json) | Sözcük sorgusunda ilk sırada 5/100 | Nomic ilk sırada 100/100, Gemma yanıtı 100/100 | 10 mağaza × 10 soru kalıbı, sentetik İngilizce notlar |
 | [Gerçek hata sürümleri](upstream.json) | Serbest ifade 0/2 | Kısıtlı ikinci seçim 2/2, 10 davranış kontrolü geçti | Hatalı satır ve istenen davranış verildi |
 
+## 10 milyon token ve gece modu
+
+[10 milyon token deneyinin ham sonuçları](semantic-10m.json) aynı 10 mağaza ve 10 soru şablonunu daha fazla ilgisiz kayıtla sınar. Aşağıdaki iki çalışmada aynı sorular ve politika değerleri kullanıldı. Bu sonuçlar bağımsız 200 soru olarak toplanamaz.
+
+| Ölçüm | İlk arşiv | Büyütülmüş arşiv |
+| --- | ---: | ---: |
+| Gemma tokenizer ile sayılan token | 1.001.740 | 10.001.833 |
+| SQLite dosyası | 6.160.384 bayt | 59.813.888 bayt |
+| Yerel Nomic ile ilk sırada doğru not | 100/100 | 100/100 |
+| Gemma 4 E2B ile doğru yanıt | 100/100 | 100/100 |
+| LM Studio aktif bağlamı | 2.048 | 2.048 |
+| Raporlanan Gemma token toplamı | 7.986 | 7.986 |
+| 20 çağrının toplam süresi | 317 sn | 1.072 sn |
+
+Her sorunun ait olduğu mağaza önceden biliniyor. Ön filtreleme sonunda 10 not kalıyor. Kodlayıcıya yalnızca üçü aktarılıyor. 10 milyon token bu deneyde disk üzerinde aranan sentetik veri miktarıdır. Modelin tek seferde okuduğu metni veya projenin tamamını hatırlama oranını belirtmez. Görev süreleri farklı sistem yüklerinde ölçüldü. Süre farkı tek başına dizin boyutuna bağlanamaz. Dizini oluşturma ve gömme işlemleri Gemma sürelerine dahil değildir.
+
+Aşağıdaki komut için LM Studio sunucusu, Gemma 4 E2B, Nomic v1.5, `lms` ve `tokenizers` gerekir. Yeni bir rapor yolu kullan. Kesinti olursa aynı komutu tekrarla.
+
+```bash
+mkdir -p memory/benchmarks
+.venv/bin/python -m pip install tokenizers
+.venv/bin/python scripts/benchmark_semantic.py --millions 10 \
+  --tokenizer "$HOME/.lmstudio/models/lmstudio-community/gemma-4-E2B-it-MLX-8bit/tokenizer.json" \
+  --report memory/benchmarks/semantic-10m.json
+```
+
 ## Tekrarlanabilir yama araması
 
 20 ayrı bozulma 100 farklı çift oluşturur. Aynı hata konumu farklı çiftlerde tekrar eder. [Kaydedilmiş Gemma önerileri](gemma-proposals.json) tüm çiftlerden ve önceki hedefli tekrardan havuzlanır. Her çift için 20 kontrol çalışır. Önceden sınanmış değerler 144 kez yeniden seçildi. Bunlar 100 bağımsız yeni görev veya yeni model çağrısı sayılmaz. Tamamlanamayan 37 senaryoda yama yayımlanmaz. Deneyi tam Git geçmişine sahip bir klonda çalıştır.

@@ -1,0 +1,2129 @@
+{
+  "identity": {
+    "lab": "paraphrases-10m-v1",
+    "embedding": "text-embedding-nomic-embed-text-v1.5",
+    "model": "lmstudio:google/gemma-4-e2b",
+    "context": 2048
+  },
+  "results": [
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store00",
+      "expected": 254,
+      "answer": 254,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store00",
+      "expected": 192,
+      "answer": 192,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store00",
+      "expected": 591,
+      "answer": 591,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store00",
+      "expected": 478,
+      "answer": 478,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store00",
+      "expected": 942,
+      "answer": 942,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store00",
+      "expected": 761,
+      "answer": 761,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store00",
+      "expected": 527,
+      "answer": 527,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store00",
+      "expected": 938,
+      "answer": 938,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store00",
+      "expected": 842,
+      "answer": 842,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store00",
+      "expected": 714,
+      "answer": 714,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store01",
+      "expected": 676,
+      "answer": 676,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store01",
+      "expected": 225,
+      "answer": 225,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store01",
+      "expected": 435,
+      "answer": 435,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store01",
+      "expected": 618,
+      "answer": 618,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store01",
+      "expected": 440,
+      "answer": 440,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store01",
+      "expected": 828,
+      "answer": 828,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store01",
+      "expected": 854,
+      "answer": 854,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store01",
+      "expected": 757,
+      "answer": 757,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store01",
+      "expected": 262,
+      "answer": 262,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store01",
+      "expected": 29,
+      "answer": 29,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store02",
+      "expected": 143,
+      "answer": 143,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store02",
+      "expected": 110,
+      "answer": 110,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store02",
+      "expected": 185,
+      "answer": 185,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store02",
+      "expected": 888,
+      "answer": 888,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store02",
+      "expected": 870,
+      "answer": 870,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store02",
+      "expected": 437,
+      "answer": 437,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store02",
+      "expected": 444,
+      "answer": 444,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store02",
+      "expected": 225,
+      "answer": 225,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store02",
+      "expected": 900,
+      "answer": 900,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store02",
+      "expected": 823,
+      "answer": 823,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store03",
+      "expected": 91,
+      "answer": 91,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store03",
+      "expected": 836,
+      "answer": 836,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store03",
+      "expected": 696,
+      "answer": 696,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store03",
+      "expected": 114,
+      "answer": 114,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store03",
+      "expected": 234,
+      "answer": 234,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store03",
+      "expected": 981,
+      "answer": 981,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store03",
+      "expected": 806,
+      "answer": 806,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store03",
+      "expected": 109,
+      "answer": 109,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store03",
+      "expected": 94,
+      "answer": 94,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store03",
+      "expected": 627,
+      "answer": 627,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store04",
+      "expected": 414,
+      "answer": 414,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store04",
+      "expected": 377,
+      "answer": 377,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store04",
+      "expected": 604,
+      "answer": 604,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store04",
+      "expected": 86,
+      "answer": 86,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store04",
+      "expected": 634,
+      "answer": 634,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store04",
+      "expected": 817,
+      "answer": 817,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store04",
+      "expected": 977,
+      "answer": 977,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store04",
+      "expected": 29,
+      "answer": 29,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store04",
+      "expected": 159,
+      "answer": 159,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store04",
+      "expected": 333,
+      "answer": 333,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store05",
+      "expected": 134,
+      "answer": 134,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store05",
+      "expected": 801,
+      "answer": 801,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store05",
+      "expected": 582,
+      "answer": 582,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store05",
+      "expected": 312,
+      "answer": 312,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store05",
+      "expected": 751,
+      "answer": 751,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store05",
+      "expected": 356,
+      "answer": 356,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store05",
+      "expected": 840,
+      "answer": 840,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store05",
+      "expected": 594,
+      "answer": 594,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store05",
+      "expected": 858,
+      "answer": 858,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store05",
+      "expected": 513,
+      "answer": 513,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store06",
+      "expected": 473,
+      "answer": 473,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store06",
+      "expected": 983,
+      "answer": 983,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store06",
+      "expected": 353,
+      "answer": 353,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store06",
+      "expected": 385,
+      "answer": 385,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store06",
+      "expected": 627,
+      "answer": 627,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store06",
+      "expected": 532,
+      "answer": 532,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store06",
+      "expected": 453,
+      "answer": 453,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store06",
+      "expected": 874,
+      "answer": 874,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store06",
+      "expected": 33,
+      "answer": 33,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store06",
+      "expected": 282,
+      "answer": 282,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store07",
+      "expected": 584,
+      "answer": 584,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store07",
+      "expected": 405,
+      "answer": 405,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store07",
+      "expected": 582,
+      "answer": 582,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store07",
+      "expected": 722,
+      "answer": 722,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store07",
+      "expected": 198,
+      "answer": 198,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store07",
+      "expected": 392,
+      "answer": 392,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store07",
+      "expected": 504,
+      "answer": 504,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store07",
+      "expected": 327,
+      "answer": 327,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store07",
+      "expected": 389,
+      "answer": 389,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store07",
+      "expected": 75,
+      "answer": 75,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store08",
+      "expected": 953,
+      "answer": 953,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store08",
+      "expected": 14,
+      "answer": 14,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store08",
+      "expected": 727,
+      "answer": 727,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store08",
+      "expected": 578,
+      "answer": 578,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store08",
+      "expected": 219,
+      "answer": 219,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store08",
+      "expected": 566,
+      "answer": 566,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store08",
+      "expected": 965,
+      "answer": 965,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store08",
+      "expected": 148,
+      "answer": 148,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store08",
+      "expected": 695,
+      "answer": 695,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store08",
+      "expected": 358,
+      "answer": 358,
+      "passed": true
+    },
+    {
+      "question": "When do we clear abandoned baskets?",
+      "store": "store09",
+      "expected": 431,
+      "answer": 431,
+      "passed": true
+    },
+    {
+      "question": "How long do we keep backups of SQL data?",
+      "store": "store09",
+      "expected": 463,
+      "answer": 463,
+      "passed": true
+    },
+    {
+      "question": "When will an idle user be signed out?",
+      "store": "store09",
+      "expected": 207,
+      "answer": 207,
+      "passed": true
+    },
+    {
+      "question": "When do we attempt another card charge?",
+      "store": "store09",
+      "expected": 782,
+      "answer": 782,
+      "passed": true
+    },
+    {
+      "question": "What is the deadline for sending back a parcel?",
+      "store": "store09",
+      "expected": 117,
+      "answer": 117,
+      "passed": true
+    },
+    {
+      "question": "When can I recover my account credentials?",
+      "store": "store09",
+      "expected": 523,
+      "answer": 523,
+      "passed": true
+    },
+    {
+      "question": "How long are privileged activity logs stored?",
+      "store": "store09",
+      "expected": 961,
+      "answer": 961,
+      "passed": true
+    },
+    {
+      "question": "When does a first-time subscriber start being billed?",
+      "store": "store09",
+      "expected": 692,
+      "answer": 692,
+      "passed": true
+    },
+    {
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "store": "store09",
+      "expected": 986,
+      "answer": 986,
+      "passed": true
+    },
+    {
+      "question": "When are cached photos purged?",
+      "store": "store09",
+      "expected": 606,
+      "answer": 606,
+      "passed": true
+    }
+  ],
+  "batches": [
+    {
+      "seconds": 94.13,
+      "tokens": 402,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 31.35,
+      "tokens": 400,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 103.4,
+      "tokens": 399,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 103.38,
+      "tokens": 397,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 79.31,
+      "tokens": 402,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 83.45,
+      "tokens": 399,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 69.97,
+      "tokens": 398,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 84.6,
+      "tokens": 396,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 33.4,
+      "tokens": 397,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 36.9,
+      "tokens": 397,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 38.32,
+      "tokens": 402,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 58.37,
+      "tokens": 400,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 67.81,
+      "tokens": 400,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 21.9,
+      "tokens": 397,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 72.48,
+      "tokens": 399,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 12.31,
+      "tokens": 399,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 34.51,
+      "tokens": 400,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 25.2,
+      "tokens": 400,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 10.39,
+      "tokens": 402,
+      "loaded_context": 2048
+    },
+    {
+      "seconds": 10.55,
+      "tokens": 400,
+      "loaded_context": 2048
+    }
+  ],
+  "archive": {
+    "tokens": 10001833,
+    "runs": 310,
+    "database_bytes": 59813888
+  },
+  "retrieval": [
+    {
+      "store": "store00",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 254,
+      "target": "store00 Expired shopping carts are deleted after 254 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 Expired shopping carts are deleted after 254 hours.",
+        "store00 A failed invoice payment is retried after 478 hours.",
+        "store00 Uploaded pictures are removed from temporary storage after 714 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 192,
+      "target": "store00 Database snapshots are retained for 192 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 Database snapshots are retained for 192 hours.",
+        "store00 The audit trail of administrator actions is archived for 527 hours.",
+        "store00 Uploaded pictures are removed from temporary storage after 714 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "When will an idle user be signed out?",
+      "expected": 591,
+      "target": "store00 An inactive login session is terminated after 591 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 An inactive login session is terminated after 591 hours.",
+        "store00 Uploaded pictures are removed from temporary storage after 714 hours.",
+        "store00 An unanswered customer service ticket is escalated after 842 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "When do we attempt another card charge?",
+      "expected": 478,
+      "target": "store00 A failed invoice payment is retried after 478 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 A failed invoice payment is retried after 478 hours.",
+        "store00 New customers get a free trial lasting 938 hours.",
+        "store00 An unanswered customer service ticket is escalated after 842 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 942,
+      "target": "store00 Packages may be returned within 942 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 Packages may be returned within 942 hours.",
+        "store00 A failed invoice payment is retried after 478 hours.",
+        "store00 The waiting period for resetting a forgotten password is 761 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "When can I recover my account credentials?",
+      "expected": 761,
+      "target": "store00 The waiting period for resetting a forgotten password is 761 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 The waiting period for resetting a forgotten password is 761 hours.",
+        "store00 An inactive login session is terminated after 591 hours.",
+        "store00 The audit trail of administrator actions is archived for 527 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 527,
+      "target": "store00 The audit trail of administrator actions is archived for 527 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 The audit trail of administrator actions is archived for 527 hours.",
+        "store00 An inactive login session is terminated after 591 hours.",
+        "store00 Database snapshots are retained for 192 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 938,
+      "target": "store00 New customers get a free trial lasting 938 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 New customers get a free trial lasting 938 hours.",
+        "store00 An unanswered customer service ticket is escalated after 842 hours.",
+        "store00 Uploaded pictures are removed from temporary storage after 714 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 842,
+      "target": "store00 An unanswered customer service ticket is escalated after 842 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 An unanswered customer service ticket is escalated after 842 hours.",
+        "store00 An inactive login session is terminated after 591 hours.",
+        "store00 A failed invoice payment is retried after 478 hours."
+      ]
+    },
+    {
+      "store": "store00",
+      "question": "When are cached photos purged?",
+      "expected": 714,
+      "target": "store00 Uploaded pictures are removed from temporary storage after 714 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store00 Uploaded pictures are removed from temporary storage after 714 hours.",
+        "store00 Database snapshots are retained for 192 hours.",
+        "store00 Expired shopping carts are deleted after 254 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 676,
+      "target": "store01 Expired shopping carts are deleted after 676 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 Expired shopping carts are deleted after 676 hours.",
+        "store01 A failed invoice payment is retried after 618 hours.",
+        "store01 Uploaded pictures are removed from temporary storage after 29 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 225,
+      "target": "store01 Database snapshots are retained for 225 hours.",
+      "lexical": true,
+      "rank": 1,
+      "excerpts": [
+        "store01 Database snapshots are retained for 225 hours.",
+        "store01 The audit trail of administrator actions is archived for 854 hours.",
+        "store01 Uploaded pictures are removed from temporary storage after 29 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "When will an idle user be signed out?",
+      "expected": 435,
+      "target": "store01 An inactive login session is terminated after 435 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 An inactive login session is terminated after 435 hours.",
+        "store01 An unanswered customer service ticket is escalated after 262 hours.",
+        "store01 Uploaded pictures are removed from temporary storage after 29 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "When do we attempt another card charge?",
+      "expected": 618,
+      "target": "store01 A failed invoice payment is retried after 618 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 A failed invoice payment is retried after 618 hours.",
+        "store01 New customers get a free trial lasting 757 hours.",
+        "store01 An unanswered customer service ticket is escalated after 262 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 440,
+      "target": "store01 Packages may be returned within 440 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 Packages may be returned within 440 hours.",
+        "store01 A failed invoice payment is retried after 618 hours.",
+        "store01 The waiting period for resetting a forgotten password is 828 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "When can I recover my account credentials?",
+      "expected": 828,
+      "target": "store01 The waiting period for resetting a forgotten password is 828 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 The waiting period for resetting a forgotten password is 828 hours.",
+        "store01 The audit trail of administrator actions is archived for 854 hours.",
+        "store01 An inactive login session is terminated after 435 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 854,
+      "target": "store01 The audit trail of administrator actions is archived for 854 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 The audit trail of administrator actions is archived for 854 hours.",
+        "store01 Database snapshots are retained for 225 hours.",
+        "store01 An inactive login session is terminated after 435 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 757,
+      "target": "store01 New customers get a free trial lasting 757 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 New customers get a free trial lasting 757 hours.",
+        "store01 An unanswered customer service ticket is escalated after 262 hours.",
+        "store01 A failed invoice payment is retried after 618 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 262,
+      "target": "store01 An unanswered customer service ticket is escalated after 262 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 An unanswered customer service ticket is escalated after 262 hours.",
+        "store01 An inactive login session is terminated after 435 hours.",
+        "store01 A failed invoice payment is retried after 618 hours."
+      ]
+    },
+    {
+      "store": "store01",
+      "question": "When are cached photos purged?",
+      "expected": 29,
+      "target": "store01 Uploaded pictures are removed from temporary storage after 29 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store01 Uploaded pictures are removed from temporary storage after 29 hours.",
+        "store01 Database snapshots are retained for 225 hours.",
+        "store01 Expired shopping carts are deleted after 676 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 143,
+      "target": "store02 Expired shopping carts are deleted after 143 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 Expired shopping carts are deleted after 143 hours.",
+        "store02 A failed invoice payment is retried after 888 hours.",
+        "store02 Uploaded pictures are removed from temporary storage after 823 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 110,
+      "target": "store02 Database snapshots are retained for 110 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 Database snapshots are retained for 110 hours.",
+        "store02 The audit trail of administrator actions is archived for 444 hours.",
+        "store02 Uploaded pictures are removed from temporary storage after 823 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "When will an idle user be signed out?",
+      "expected": 185,
+      "target": "store02 An inactive login session is terminated after 185 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 An inactive login session is terminated after 185 hours.",
+        "store02 An unanswered customer service ticket is escalated after 900 hours.",
+        "store02 Uploaded pictures are removed from temporary storage after 823 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "When do we attempt another card charge?",
+      "expected": 888,
+      "target": "store02 A failed invoice payment is retried after 888 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 A failed invoice payment is retried after 888 hours.",
+        "store02 An unanswered customer service ticket is escalated after 900 hours.",
+        "store02 New customers get a free trial lasting 225 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 870,
+      "target": "store02 Packages may be returned within 870 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 Packages may be returned within 870 hours.",
+        "store02 A failed invoice payment is retried after 888 hours.",
+        "store02 The waiting period for resetting a forgotten password is 437 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "When can I recover my account credentials?",
+      "expected": 437,
+      "target": "store02 The waiting period for resetting a forgotten password is 437 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 The waiting period for resetting a forgotten password is 437 hours.",
+        "store02 The audit trail of administrator actions is archived for 444 hours.",
+        "store02 An inactive login session is terminated after 185 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 444,
+      "target": "store02 The audit trail of administrator actions is archived for 444 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 The audit trail of administrator actions is archived for 444 hours.",
+        "store02 Database snapshots are retained for 110 hours.",
+        "store02 An inactive login session is terminated after 185 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 225,
+      "target": "store02 New customers get a free trial lasting 225 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 New customers get a free trial lasting 225 hours.",
+        "store02 An unanswered customer service ticket is escalated after 900 hours.",
+        "store02 A failed invoice payment is retried after 888 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 900,
+      "target": "store02 An unanswered customer service ticket is escalated after 900 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 An unanswered customer service ticket is escalated after 900 hours.",
+        "store02 A failed invoice payment is retried after 888 hours.",
+        "store02 An inactive login session is terminated after 185 hours."
+      ]
+    },
+    {
+      "store": "store02",
+      "question": "When are cached photos purged?",
+      "expected": 823,
+      "target": "store02 Uploaded pictures are removed from temporary storage after 823 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store02 Uploaded pictures are removed from temporary storage after 823 hours.",
+        "store02 Database snapshots are retained for 110 hours.",
+        "store02 Expired shopping carts are deleted after 143 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 91,
+      "target": "store03 Expired shopping carts are deleted after 91 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 Expired shopping carts are deleted after 91 hours.",
+        "store03 Uploaded pictures are removed from temporary storage after 627 hours.",
+        "store03 A failed invoice payment is retried after 114 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 836,
+      "target": "store03 Database snapshots are retained for 836 hours.",
+      "lexical": true,
+      "rank": 1,
+      "excerpts": [
+        "store03 Database snapshots are retained for 836 hours.",
+        "store03 The audit trail of administrator actions is archived for 806 hours.",
+        "store03 Uploaded pictures are removed from temporary storage after 627 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "When will an idle user be signed out?",
+      "expected": 696,
+      "target": "store03 An inactive login session is terminated after 696 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 An inactive login session is terminated after 696 hours.",
+        "store03 An unanswered customer service ticket is escalated after 94 hours.",
+        "store03 Uploaded pictures are removed from temporary storage after 627 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "When do we attempt another card charge?",
+      "expected": 114,
+      "target": "store03 A failed invoice payment is retried after 114 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 A failed invoice payment is retried after 114 hours.",
+        "store03 An unanswered customer service ticket is escalated after 94 hours.",
+        "store03 New customers get a free trial lasting 109 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 234,
+      "target": "store03 Packages may be returned within 234 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 Packages may be returned within 234 hours.",
+        "store03 A failed invoice payment is retried after 114 hours.",
+        "store03 The waiting period for resetting a forgotten password is 981 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "When can I recover my account credentials?",
+      "expected": 981,
+      "target": "store03 The waiting period for resetting a forgotten password is 981 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 The waiting period for resetting a forgotten password is 981 hours.",
+        "store03 An inactive login session is terminated after 696 hours.",
+        "store03 The audit trail of administrator actions is archived for 806 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 806,
+      "target": "store03 The audit trail of administrator actions is archived for 806 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 The audit trail of administrator actions is archived for 806 hours.",
+        "store03 Database snapshots are retained for 836 hours.",
+        "store03 An inactive login session is terminated after 696 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 109,
+      "target": "store03 New customers get a free trial lasting 109 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 New customers get a free trial lasting 109 hours.",
+        "store03 An unanswered customer service ticket is escalated after 94 hours.",
+        "store03 Uploaded pictures are removed from temporary storage after 627 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 94,
+      "target": "store03 An unanswered customer service ticket is escalated after 94 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 An unanswered customer service ticket is escalated after 94 hours.",
+        "store03 An inactive login session is terminated after 696 hours.",
+        "store03 A failed invoice payment is retried after 114 hours."
+      ]
+    },
+    {
+      "store": "store03",
+      "question": "When are cached photos purged?",
+      "expected": 627,
+      "target": "store03 Uploaded pictures are removed from temporary storage after 627 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store03 Uploaded pictures are removed from temporary storage after 627 hours.",
+        "store03 Database snapshots are retained for 836 hours.",
+        "store03 Expired shopping carts are deleted after 91 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 414,
+      "target": "store04 Expired shopping carts are deleted after 414 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 Expired shopping carts are deleted after 414 hours.",
+        "store04 Uploaded pictures are removed from temporary storage after 333 hours.",
+        "store04 A failed invoice payment is retried after 86 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 377,
+      "target": "store04 Database snapshots are retained for 377 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 Database snapshots are retained for 377 hours.",
+        "store04 The audit trail of administrator actions is archived for 977 hours.",
+        "store04 Uploaded pictures are removed from temporary storage after 333 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "When will an idle user be signed out?",
+      "expected": 604,
+      "target": "store04 An inactive login session is terminated after 604 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 An inactive login session is terminated after 604 hours.",
+        "store04 Uploaded pictures are removed from temporary storage after 333 hours.",
+        "store04 An unanswered customer service ticket is escalated after 159 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "When do we attempt another card charge?",
+      "expected": 86,
+      "target": "store04 A failed invoice payment is retried after 86 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 A failed invoice payment is retried after 86 hours.",
+        "store04 New customers get a free trial lasting 29 hours.",
+        "store04 An unanswered customer service ticket is escalated after 159 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 634,
+      "target": "store04 Packages may be returned within 634 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 Packages may be returned within 634 hours.",
+        "store04 A failed invoice payment is retried after 86 hours.",
+        "store04 The waiting period for resetting a forgotten password is 817 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "When can I recover my account credentials?",
+      "expected": 817,
+      "target": "store04 The waiting period for resetting a forgotten password is 817 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 The waiting period for resetting a forgotten password is 817 hours.",
+        "store04 An inactive login session is terminated after 604 hours.",
+        "store04 The audit trail of administrator actions is archived for 977 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 977,
+      "target": "store04 The audit trail of administrator actions is archived for 977 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 The audit trail of administrator actions is archived for 977 hours.",
+        "store04 Database snapshots are retained for 377 hours.",
+        "store04 An inactive login session is terminated after 604 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 29,
+      "target": "store04 New customers get a free trial lasting 29 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 New customers get a free trial lasting 29 hours.",
+        "store04 An unanswered customer service ticket is escalated after 159 hours.",
+        "store04 Uploaded pictures are removed from temporary storage after 333 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 159,
+      "target": "store04 An unanswered customer service ticket is escalated after 159 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 An unanswered customer service ticket is escalated after 159 hours.",
+        "store04 An inactive login session is terminated after 604 hours.",
+        "store04 A failed invoice payment is retried after 86 hours."
+      ]
+    },
+    {
+      "store": "store04",
+      "question": "When are cached photos purged?",
+      "expected": 333,
+      "target": "store04 Uploaded pictures are removed from temporary storage after 333 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store04 Uploaded pictures are removed from temporary storage after 333 hours.",
+        "store04 Database snapshots are retained for 377 hours.",
+        "store04 Expired shopping carts are deleted after 414 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 134,
+      "target": "store05 Expired shopping carts are deleted after 134 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 Expired shopping carts are deleted after 134 hours.",
+        "store05 Uploaded pictures are removed from temporary storage after 513 hours.",
+        "store05 A failed invoice payment is retried after 312 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 801,
+      "target": "store05 Database snapshots are retained for 801 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 Database snapshots are retained for 801 hours.",
+        "store05 The audit trail of administrator actions is archived for 840 hours.",
+        "store05 Uploaded pictures are removed from temporary storage after 513 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "When will an idle user be signed out?",
+      "expected": 582,
+      "target": "store05 An inactive login session is terminated after 582 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 An inactive login session is terminated after 582 hours.",
+        "store05 An unanswered customer service ticket is escalated after 858 hours.",
+        "store05 Uploaded pictures are removed from temporary storage after 513 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "When do we attempt another card charge?",
+      "expected": 312,
+      "target": "store05 A failed invoice payment is retried after 312 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 A failed invoice payment is retried after 312 hours.",
+        "store05 An unanswered customer service ticket is escalated after 858 hours.",
+        "store05 New customers get a free trial lasting 594 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 751,
+      "target": "store05 Packages may be returned within 751 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 Packages may be returned within 751 hours.",
+        "store05 A failed invoice payment is retried after 312 hours.",
+        "store05 The waiting period for resetting a forgotten password is 356 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "When can I recover my account credentials?",
+      "expected": 356,
+      "target": "store05 The waiting period for resetting a forgotten password is 356 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 The waiting period for resetting a forgotten password is 356 hours.",
+        "store05 The audit trail of administrator actions is archived for 840 hours.",
+        "store05 An inactive login session is terminated after 582 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 840,
+      "target": "store05 The audit trail of administrator actions is archived for 840 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 The audit trail of administrator actions is archived for 840 hours.",
+        "store05 Database snapshots are retained for 801 hours.",
+        "store05 An inactive login session is terminated after 582 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 594,
+      "target": "store05 New customers get a free trial lasting 594 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 New customers get a free trial lasting 594 hours.",
+        "store05 An unanswered customer service ticket is escalated after 858 hours.",
+        "store05 Uploaded pictures are removed from temporary storage after 513 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 858,
+      "target": "store05 An unanswered customer service ticket is escalated after 858 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 An unanswered customer service ticket is escalated after 858 hours.",
+        "store05 A failed invoice payment is retried after 312 hours.",
+        "store05 An inactive login session is terminated after 582 hours."
+      ]
+    },
+    {
+      "store": "store05",
+      "question": "When are cached photos purged?",
+      "expected": 513,
+      "target": "store05 Uploaded pictures are removed from temporary storage after 513 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store05 Uploaded pictures are removed from temporary storage after 513 hours.",
+        "store05 Database snapshots are retained for 801 hours.",
+        "store05 Expired shopping carts are deleted after 134 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 473,
+      "target": "store06 Expired shopping carts are deleted after 473 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 Expired shopping carts are deleted after 473 hours.",
+        "store06 Uploaded pictures are removed from temporary storage after 282 hours.",
+        "store06 A failed invoice payment is retried after 385 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 983,
+      "target": "store06 Database snapshots are retained for 983 hours.",
+      "lexical": true,
+      "rank": 1,
+      "excerpts": [
+        "store06 Database snapshots are retained for 983 hours.",
+        "store06 The audit trail of administrator actions is archived for 453 hours.",
+        "store06 Uploaded pictures are removed from temporary storage after 282 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "When will an idle user be signed out?",
+      "expected": 353,
+      "target": "store06 An inactive login session is terminated after 353 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 An inactive login session is terminated after 353 hours.",
+        "store06 An unanswered customer service ticket is escalated after 33 hours.",
+        "store06 Uploaded pictures are removed from temporary storage after 282 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "When do we attempt another card charge?",
+      "expected": 385,
+      "target": "store06 A failed invoice payment is retried after 385 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 A failed invoice payment is retried after 385 hours.",
+        "store06 An unanswered customer service ticket is escalated after 33 hours.",
+        "store06 New customers get a free trial lasting 874 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 627,
+      "target": "store06 Packages may be returned within 627 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 Packages may be returned within 627 hours.",
+        "store06 A failed invoice payment is retried after 385 hours.",
+        "store06 The waiting period for resetting a forgotten password is 532 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "When can I recover my account credentials?",
+      "expected": 532,
+      "target": "store06 The waiting period for resetting a forgotten password is 532 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 The waiting period for resetting a forgotten password is 532 hours.",
+        "store06 The audit trail of administrator actions is archived for 453 hours.",
+        "store06 An inactive login session is terminated after 353 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 453,
+      "target": "store06 The audit trail of administrator actions is archived for 453 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 The audit trail of administrator actions is archived for 453 hours.",
+        "store06 Database snapshots are retained for 983 hours.",
+        "store06 An inactive login session is terminated after 353 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 874,
+      "target": "store06 New customers get a free trial lasting 874 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 New customers get a free trial lasting 874 hours.",
+        "store06 An unanswered customer service ticket is escalated after 33 hours.",
+        "store06 Uploaded pictures are removed from temporary storage after 282 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 33,
+      "target": "store06 An unanswered customer service ticket is escalated after 33 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 An unanswered customer service ticket is escalated after 33 hours.",
+        "store06 An inactive login session is terminated after 353 hours.",
+        "store06 A failed invoice payment is retried after 385 hours."
+      ]
+    },
+    {
+      "store": "store06",
+      "question": "When are cached photos purged?",
+      "expected": 282,
+      "target": "store06 Uploaded pictures are removed from temporary storage after 282 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store06 Uploaded pictures are removed from temporary storage after 282 hours.",
+        "store06 Database snapshots are retained for 983 hours.",
+        "store06 Expired shopping carts are deleted after 473 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 584,
+      "target": "store07 Expired shopping carts are deleted after 584 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 Expired shopping carts are deleted after 584 hours.",
+        "store07 Uploaded pictures are removed from temporary storage after 75 hours.",
+        "store07 A failed invoice payment is retried after 722 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 405,
+      "target": "store07 Database snapshots are retained for 405 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 Database snapshots are retained for 405 hours.",
+        "store07 The audit trail of administrator actions is archived for 504 hours.",
+        "store07 Uploaded pictures are removed from temporary storage after 75 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "When will an idle user be signed out?",
+      "expected": 582,
+      "target": "store07 An inactive login session is terminated after 582 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 An inactive login session is terminated after 582 hours.",
+        "store07 An unanswered customer service ticket is escalated after 389 hours.",
+        "store07 Uploaded pictures are removed from temporary storage after 75 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "When do we attempt another card charge?",
+      "expected": 722,
+      "target": "store07 A failed invoice payment is retried after 722 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 A failed invoice payment is retried after 722 hours.",
+        "store07 An unanswered customer service ticket is escalated after 389 hours.",
+        "store07 New customers get a free trial lasting 327 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 198,
+      "target": "store07 Packages may be returned within 198 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 Packages may be returned within 198 hours.",
+        "store07 A failed invoice payment is retried after 722 hours.",
+        "store07 The waiting period for resetting a forgotten password is 392 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "When can I recover my account credentials?",
+      "expected": 392,
+      "target": "store07 The waiting period for resetting a forgotten password is 392 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 The waiting period for resetting a forgotten password is 392 hours.",
+        "store07 The audit trail of administrator actions is archived for 504 hours.",
+        "store07 An inactive login session is terminated after 582 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 504,
+      "target": "store07 The audit trail of administrator actions is archived for 504 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 The audit trail of administrator actions is archived for 504 hours.",
+        "store07 Database snapshots are retained for 405 hours.",
+        "store07 An inactive login session is terminated after 582 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 327,
+      "target": "store07 New customers get a free trial lasting 327 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 New customers get a free trial lasting 327 hours.",
+        "store07 An unanswered customer service ticket is escalated after 389 hours.",
+        "store07 Uploaded pictures are removed from temporary storage after 75 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 389,
+      "target": "store07 An unanswered customer service ticket is escalated after 389 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 An unanswered customer service ticket is escalated after 389 hours.",
+        "store07 An inactive login session is terminated after 582 hours.",
+        "store07 A failed invoice payment is retried after 722 hours."
+      ]
+    },
+    {
+      "store": "store07",
+      "question": "When are cached photos purged?",
+      "expected": 75,
+      "target": "store07 Uploaded pictures are removed from temporary storage after 75 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store07 Uploaded pictures are removed from temporary storage after 75 hours.",
+        "store07 Database snapshots are retained for 405 hours.",
+        "store07 The audit trail of administrator actions is archived for 504 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 953,
+      "target": "store08 Expired shopping carts are deleted after 953 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 Expired shopping carts are deleted after 953 hours.",
+        "store08 A failed invoice payment is retried after 578 hours.",
+        "store08 Uploaded pictures are removed from temporary storage after 358 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 14,
+      "target": "store08 Database snapshots are retained for 14 hours.",
+      "lexical": true,
+      "rank": 1,
+      "excerpts": [
+        "store08 Database snapshots are retained for 14 hours.",
+        "store08 The audit trail of administrator actions is archived for 965 hours.",
+        "store08 Uploaded pictures are removed from temporary storage after 358 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "When will an idle user be signed out?",
+      "expected": 727,
+      "target": "store08 An inactive login session is terminated after 727 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 An inactive login session is terminated after 727 hours.",
+        "store08 An unanswered customer service ticket is escalated after 695 hours.",
+        "store08 Uploaded pictures are removed from temporary storage after 358 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "When do we attempt another card charge?",
+      "expected": 578,
+      "target": "store08 A failed invoice payment is retried after 578 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 A failed invoice payment is retried after 578 hours.",
+        "store08 An unanswered customer service ticket is escalated after 695 hours.",
+        "store08 New customers get a free trial lasting 148 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 219,
+      "target": "store08 Packages may be returned within 219 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 Packages may be returned within 219 hours.",
+        "store08 A failed invoice payment is retried after 578 hours.",
+        "store08 The waiting period for resetting a forgotten password is 566 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "When can I recover my account credentials?",
+      "expected": 566,
+      "target": "store08 The waiting period for resetting a forgotten password is 566 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 The waiting period for resetting a forgotten password is 566 hours.",
+        "store08 The audit trail of administrator actions is archived for 965 hours.",
+        "store08 An inactive login session is terminated after 727 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 965,
+      "target": "store08 The audit trail of administrator actions is archived for 965 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 The audit trail of administrator actions is archived for 965 hours.",
+        "store08 Database snapshots are retained for 14 hours.",
+        "store08 An inactive login session is terminated after 727 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 148,
+      "target": "store08 New customers get a free trial lasting 148 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 New customers get a free trial lasting 148 hours.",
+        "store08 An unanswered customer service ticket is escalated after 695 hours.",
+        "store08 Uploaded pictures are removed from temporary storage after 358 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 695,
+      "target": "store08 An unanswered customer service ticket is escalated after 695 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 An unanswered customer service ticket is escalated after 695 hours.",
+        "store08 A failed invoice payment is retried after 578 hours.",
+        "store08 An inactive login session is terminated after 727 hours."
+      ]
+    },
+    {
+      "store": "store08",
+      "question": "When are cached photos purged?",
+      "expected": 358,
+      "target": "store08 Uploaded pictures are removed from temporary storage after 358 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store08 Uploaded pictures are removed from temporary storage after 358 hours.",
+        "store08 Database snapshots are retained for 14 hours.",
+        "store08 The audit trail of administrator actions is archived for 965 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "When do we clear abandoned baskets?",
+      "expected": 431,
+      "target": "store09 Expired shopping carts are deleted after 431 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 Expired shopping carts are deleted after 431 hours.",
+        "store09 Uploaded pictures are removed from temporary storage after 606 hours.",
+        "store09 A failed invoice payment is retried after 782 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "How long do we keep backups of SQL data?",
+      "expected": 463,
+      "target": "store09 Database snapshots are retained for 463 hours.",
+      "lexical": true,
+      "rank": 1,
+      "excerpts": [
+        "store09 Database snapshots are retained for 463 hours.",
+        "store09 The audit trail of administrator actions is archived for 961 hours.",
+        "store09 Uploaded pictures are removed from temporary storage after 606 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "When will an idle user be signed out?",
+      "expected": 207,
+      "target": "store09 An inactive login session is terminated after 207 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 An inactive login session is terminated after 207 hours.",
+        "store09 An unanswered customer service ticket is escalated after 986 hours.",
+        "store09 Uploaded pictures are removed from temporary storage after 606 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "When do we attempt another card charge?",
+      "expected": 782,
+      "target": "store09 A failed invoice payment is retried after 782 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 A failed invoice payment is retried after 782 hours.",
+        "store09 An unanswered customer service ticket is escalated after 986 hours.",
+        "store09 New customers get a free trial lasting 692 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "What is the deadline for sending back a parcel?",
+      "expected": 117,
+      "target": "store09 Packages may be returned within 117 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 Packages may be returned within 117 hours.",
+        "store09 A failed invoice payment is retried after 782 hours.",
+        "store09 The waiting period for resetting a forgotten password is 523 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "When can I recover my account credentials?",
+      "expected": 523,
+      "target": "store09 The waiting period for resetting a forgotten password is 523 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 The waiting period for resetting a forgotten password is 523 hours.",
+        "store09 The audit trail of administrator actions is archived for 961 hours.",
+        "store09 An inactive login session is terminated after 207 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "How long are privileged activity logs stored?",
+      "expected": 961,
+      "target": "store09 The audit trail of administrator actions is archived for 961 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 The audit trail of administrator actions is archived for 961 hours.",
+        "store09 Database snapshots are retained for 463 hours.",
+        "store09 An inactive login session is terminated after 207 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "When does a first-time subscriber start being billed?",
+      "expected": 692,
+      "target": "store09 New customers get a free trial lasting 692 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 New customers get a free trial lasting 692 hours.",
+        "store09 An unanswered customer service ticket is escalated after 986 hours.",
+        "store09 Uploaded pictures are removed from temporary storage after 606 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "When is an unresolved support request sent to a supervisor?",
+      "expected": 986,
+      "target": "store09 An unanswered customer service ticket is escalated after 986 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 An unanswered customer service ticket is escalated after 986 hours.",
+        "store09 An inactive login session is terminated after 207 hours.",
+        "store09 A failed invoice payment is retried after 782 hours."
+      ]
+    },
+    {
+      "store": "store09",
+      "question": "When are cached photos purged?",
+      "expected": 606,
+      "target": "store09 Uploaded pictures are removed from temporary storage after 606 hours.",
+      "lexical": false,
+      "rank": 1,
+      "excerpts": [
+        "store09 Uploaded pictures are removed from temporary storage after 606 hours.",
+        "store09 Database snapshots are retained for 463 hours.",
+        "store09 Expired shopping carts are deleted after 431 hours."
+      ]
+    }
+  ],
+  "top1": 100,
+  "top3": 100,
+  "lexical": 5,
+  "passed": 100,
+  "milestones": {
+    "10": 10,
+    "25": 25,
+    "50": 50,
+    "100": 100
+  }
+}

@@ -1,4 +1,5 @@
 """Independent edits anchored to the same original bytes. Never splice overlapping changes."""
+
 from __future__ import annotations
 
 import ast
@@ -16,9 +17,14 @@ class Edit:
 
 
 def scopes(data):
-    return sorted(((min([n.lineno] + [d.lineno for d in n.decorator_list])-1, n.end_lineno, n.name)
-                   for n in ast.walk(ast.parse(data)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))),
-                  key=lambda item: item[1]-item[0])
+    return sorted(
+        (
+            (min([n.lineno] + [d.lineno for d in n.decorator_list]) - 1, n.end_lineno, n.name)
+            for n in ast.walk(ast.parse(data))
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ),
+        key=lambda item: item[1] - item[0],
+    )
 
 
 def split_edits(path, before, after, mode):
@@ -31,21 +37,21 @@ def split_edits(path, before, after, mode):
         raise ValueError("Use file mode for large sources")
     functions = scopes(before) if mode == "function" else []
     parts = {}
-    for tag, i, j, k, l in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+    for tag, i, j, k, end in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
-        changes = [(i,j,k,l)]
-        if tag=="replace" and j-i==l-k:
-            changes = [(i+n,i+n+1,k+n,k+n+1) for n in range(j-i)]
-        for a,b,c,d in changes:
-            where = next(((x,y,s) for x,y,s in functions if x<=a<y and b<=y), (a,b,"line"))
-            parts.setdefault(where, []).append((a,b,new[c:d]))
+        changes = [(i, j, k, end)]
+        if tag == "replace" and j - i == end - k:
+            changes = [(i + n, i + n + 1, k + n, k + n + 1) for n in range(j - i)]
+        for a, b, c, d in changes:
+            where = next(((x, y, s) for x, y, s in functions if x <= a < y and b <= y), (a, b, "line"))
+            parts.setdefault(where, []).append((a, b, new[c:d]))
     result = {}
-    for (a,b,label), edits in parts.items():
+    for (a, b, label), edits in parts.items():
         block = old[a:b]
-        for i,j,text in reversed(edits):
-            block[i-a:j-a] = text
-        result[f"{path}:{label}@{a+1}-{b}"] = Edit(path, a,b,b"".join(block))
+        for i, j, text in reversed(edits):
+            block[i - a : j - a] = text
+        result[f"{path}:{label}@{a+1}-{b}"] = Edit(path, a, b, b"".join(block))
     return result
 
 
@@ -56,50 +62,66 @@ def render(original, edits):
     results = {}
     for path, hunks in grouped.items():
         lines = original[path].splitlines(True)
-        limit = len(lines)+1
-        for h in sorted(hunks,key=lambda h:(h.start,h.stop),reverse=True):
-            if h.stop>limit or h.start==limit:
+        limit = len(lines) + 1
+        for h in sorted(hunks, key=lambda h: (h.start, h.stop), reverse=True):
+            if h.stop > limit or h.start == limit:
                 return None
-            lines[h.start:h.stop] = [h.replacement]
+            lines[h.start : h.stop] = [h.replacement]
             limit = h.start
         result = b"".join(lines)
         try:
-            compile(result,path,"exec")
-        except (SyntaxError,ValueError,OverflowError,RecursionError):
+            compile(result, path, "exec")
+        except (SyntaxError, ValueError, OverflowError, RecursionError):
             return None
         results[path] = result
     return results
 
 
-OPS = {ast.Sub: ("-", ["+","*"]), ast.Add: ("+", ["-","*"]), ast.Mult: ("*", ["+","/"]),
-       ast.Div: ("/", ["//","*"]), ast.FloorDiv: ("//", ["/"]), ast.Lt: ("<", ["<=",">"]),
-       ast.LtE: ("<=", ["<",">="]), ast.Gt: (">", [">=","<"]), ast.GtE: (">=", [">","<="]),
-       ast.Eq: ("==", ["!="]), ast.NotEq: ("!=", ["=="])}
+OPS = {
+    ast.Sub: ("-", ["+", "*"]),
+    ast.Add: ("+", ["-", "*"]),
+    ast.Mult: ("*", ["+", "/"]),
+    ast.Div: ("/", ["//", "*"]),
+    ast.FloorDiv: ("//", ["/"]),
+    ast.Lt: ("<", ["<=", ">"]),
+    ast.LtE: ("<=", ["<", ">="]),
+    ast.Gt: (">", [">=", "<"]),
+    ast.GtE: (">=", [">", "<="]),
+    ast.Eq: ("==", ["!="]),
+    ast.NotEq: ("!=", ["=="]),
+}
 
 
 def mutations(path, data, lineno):
     """Only alter an operator or a small literal on an executed line, never evaluate model text."""
     lines = data.splitlines(True)
-    raw = lines[lineno-1]
+    raw = lines[lineno - 1]
     for node in ast.walk(ast.parse(data)):
         if getattr(node, "lineno", None) != lineno or node.end_lineno != lineno:
             continue
-        if isinstance(node, ast.Constant) and type(node.value) is int and 0<=node.value<10**6:
-            a,b = node.col_offset,node.end_col_offset
-            choices = [str(node.value+1),str(node.value-1)]
-        elif isinstance(node,(ast.BinOp,ast.Compare)):
-            if isinstance(node,ast.Compare) and len(node.ops)!=1:
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, int)
+            and not isinstance(node.value, bool)
+            and 0 <= node.value < 10**6
+        ):
+            a, b = node.col_offset, node.end_col_offset
+            choices = [str(node.value + 1), str(node.value - 1)]
+        elif isinstance(node, (ast.BinOp, ast.Compare)):
+            if isinstance(node, ast.Compare) and len(node.ops) != 1:
                 continue
-            op,right = (node.op,node.right) if isinstance(node,ast.BinOp) else (node.ops[0],node.comparators[0])
+            op, right = (
+                (node.op, node.right) if isinstance(node, ast.BinOp) else (node.ops[0], node.comparators[0])
+            )
             if type(op) not in OPS:
                 continue
-            symbol,choices = OPS[type(op)]
-            a,b = node.left.end_col_offset,right.col_offset
-            match = re.fullmatch(rb"[\s)]*("+re.escape(symbol.encode())+rb")[\s(]*", raw[a:b])
+            symbol, choices = OPS[type(op)]
+            a, b = node.left.end_col_offset, right.col_offset
+            match = re.fullmatch(rb"[\s)]*(" + re.escape(symbol.encode()) + rb")[\s(]*", raw[a:b])
             if not match:
                 continue
-            a,b = a+match.start(1),a+match.end(1)
+            a, b = a + match.start(1), a + match.end(1)
         else:
             continue
         for value in choices:
-            yield Edit(path,lineno-1,lineno,raw[:a]+value.encode()+raw[b:])
+            yield Edit(path, lineno - 1, lineno, raw[:a] + value.encode() + raw[b:])

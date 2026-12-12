@@ -157,7 +157,7 @@ Yukarıdaki `--acceptance` örneği gibi başarılı, izole ve test korumalı bi
 
 ### Son ölçümler
 
-16 GiB Apple Silicon sistemde, LM Studio ve Gemma 4 E2B ile çalışıldı. Yerel bellekteki 1.001.740 tokenlık sentetik arşivde, mağaza adına göre daraltılmış 100 sorunun 100'ü 2.048 tokenlık bağlamda doğru yanıtlandı. İki gerçek açık kaynak hatasında serbest ilk yanıtlar 0/2, seçeneklerle yapılan ikinci deneme 2/2 sonuç verdi. Eski Gemma önerilerinin çevrimdışı tekrarında 100 iki dosyalı senaryonun 63'ü tamamen, 34'ü kısmen düzeldi. [Yöntem, örnek veriler ve yeniden çalıştırma komutları](docs/experiments/README.md) ölçümlerin kapsamını açıklar.
+16 GiB Apple Silicon sistemde, LM Studio ve Gemma 4 E2B ile çalışıldı. 1.001.740 ve [10.001.833 tokenlık sentetik arşivlerde](docs/experiments/semantic-10m.json), mağaza adına göre daraltılmış aynı 100 sorunun tamamı 2.048 tokenlık bağlamda doğru yanıtlandı. İki gerçek açık kaynak hatasında serbest ilk yanıtlar 0/2, seçeneklerle yapılan ikinci deneme 2/2 sonuç verdi. Eski Gemma önerilerinin çevrimdışı tekrarında 100 iki dosyalı senaryonun 63'ü tamamen, 34'ü kısmen düzeldi. [Yöntem, örnek veriler ve yeniden çalıştırma komutları](docs/experiments/README.md) ölçümlerin kapsamını açıklar.
 
 ## Uzun projeler için yerel kullanım kılavuzu
 

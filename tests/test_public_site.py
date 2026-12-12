@@ -1,0 +1,43 @@
+"""Smoke-test the self-contained Pages build without external network access."""
+import shlex
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from orchestrator import build_parser
+
+
+def test_responsive_site_generates_cli_arguments_and_has_timed_chapters():
+    site = Path(__file__).resolve().parents[1] / "site"
+    assert (site / "modai.mp4").read_bytes()[4:8] == b"ftyp"
+    assert (site / "tr.vtt").read_text().startswith("WEBVTT")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(reduced_motion="reduce")
+        page.route("https://**", lambda route: route.abort())
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.goto((site / "index.html").as_uri())
+        assert page.locator("#chapters button").count() == 8
+        for width in (320, 390, 820, 1024, 1440):
+            page.set_viewport_size(dict(width=width, height=850))
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
+            if width <= 820:
+                page.click("#menu")
+                assert page.is_visible("nav")
+                page.click('nav a[href="#komut"]')
+                assert not page.is_visible("nav")
+        task = "Sepet'in toplamını düzelt. $(echo demo)"
+        for i in range(3):
+            page.locator("#builder .tabs button").nth(i).click()
+            page.fill("#task", task)
+            command = shlex.split(page.inner_text("#command"))
+            assert command[0] == "modai"
+            args = build_parser().parse_args(command[1:])
+            assert args.task == [task] and args.auto_mode and args.allow_write
+            assert args.allow_cloud == args.internet == (i == 2)
+            assert args.low_memory == (i == 0)
+        page.fill("#model", "--bad; $invalid")
+        assert page.locator('button[data-copy="command"]').is_disabled()
+        assert not errors
+        browser.close()

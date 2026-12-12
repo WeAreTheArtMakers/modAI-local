@@ -1,4 +1,5 @@
 """Explicit foreground FIFO with durable run IDs and one worker per project/profile."""
+
 from __future__ import annotations
 
 import fcntl
@@ -39,12 +40,18 @@ class TaskQueue:
             raise ValueError("Expected task")
         if not (self.root / ".git").exists():
             raise ValueError("Enqueue from the Git project root")
-        job = dict(id=f"{time.time_ns()}-{uuid4().hex[:8]}", status="pending",
-                   workspace=str(self.root), task=task, options=options,
-                   head=git(self.root, "rev-parse", "HEAD").decode().strip(), run=None)
+        job = dict(
+            id=f"{time.time_ns()}-{uuid4().hex[:8]}",
+            status="pending",
+            workspace=str(self.root),
+            task=task,
+            options=options,
+            head=git(self.root, "rev-parse", "HEAD").decode().strip(),
+            run=None,
+        )
         if after:
-            parent = next((item for item in self.jobs() if item["id"] == after),None)
-            if not parent or parent["head"]!=job["head"] or parent["status"]=="aborted":
+            parent = next((item for item in self.jobs() if item["id"] == after), None)
+            if not parent or parent["head"] != job["head"] or parent["status"] == "aborted":
                 raise ValueError("Expected a non-aborted earlier job at the same HEAD")
             job["after"] = after
         self.save(job)
@@ -61,6 +68,15 @@ class TaskQueue:
             raise ValueError("No matching unfinished task")
 
     def drain(self, agent, limit):
+        original_deadline = getattr(agent, "comparison_deadline", None)
+        try:
+            if getattr(agent, "auto_mode", False):
+                agent.comparison_deadline = time.monotonic() + agent.settings.max_hours * 3600
+            return self._drain(agent, limit)
+        finally:
+            agent.comparison_deadline = original_deadline
+
+    def _drain(self, agent, limit):
         if not agent.isolate or agent.settings.internet_enabled or agent.settings.cloud_enabled:
             raise ValueError("The queue requires offline isolated execution")
         requested_review = agent.independent
@@ -70,30 +86,31 @@ class TaskQueue:
             except BlockingIOError as exc:
                 raise ValueError("A queue worker is already active") from exc
             processed, finished = [], {}
-            start = time.monotonic()
-            if getattr(agent,"auto_mode",False):
-                agent.comparison_deadline = start + agent.settings.max_hours*3600
             for job in self.jobs():
                 if len(processed) >= limit:
                     break
-                if getattr(agent,"auto_mode",False) and time.monotonic() >= agent.comparison_deadline:
+                if getattr(agent, "auto_mode", False) and time.monotonic() >= agent.comparison_deadline:
                     raise ValueError("Queue time limit reached, pending jobs preserved")
-                if job["status"]=="completed":
+                if job["status"] == "completed":
                     finished[job["id"]] = job
                     continue
-                if job["status"]=="aborted":
+                if job["status"] == "aborted":
                     continue
                 if git(self.root, "rev-parse", "HEAD").decode().strip() != job["head"]:
-                    raise ValueError(f"HEAD changed for queued task {job['id']}. Review the queue before retrying.")
+                    raise ValueError(
+                        f"HEAD changed for queued task {job['id']}. Review the queue before retrying."
+                    )
                 agent.parent_job = None
                 if job.get("after"):
                     parent = finished.get(job["after"])
-                    if not parent or not parent.get("sha256") or parent["head"]!=job["head"]:
+                    if not parent or not parent.get("sha256") or parent["head"] != job["head"]:
                         raise ValueError("Dependency requires a completed job with a verified patch")
-                    agent.parent_job = dict(run=parent["run"],sha256=parent["sha256"])
+                    agent.parent_job = dict(run=parent["run"], sha256=parent["sha256"])
+
                 def bind(folder):
                     job.update(run=folder.name, status="running")
                     self.save(job)
+
                 agent.queue_bind = bind
                 agent.independent = requested_review or job["options"].get("independent", False)
                 try:
@@ -103,8 +120,14 @@ class TaskQueue:
                             raise ValueError("Invalid queued run")
                         folder = self.runs / run
                         state = json.loads((folder / "state.json").read_text())
-                        if (state.get("workspace") != job["workspace"] or state.get("task") != job["task"]
-                                or not state.get("isolated") or folder.is_symlink()):
+                        if (
+                            state.get("workspace") != job["workspace"]
+                            or state.get("task") != job["task"]
+                            or state.get("parent_job") != agent.parent_job
+                            or state.get("base_commit", job["head"]) != job["head"]
+                            or not state.get("isolated")
+                            or folder.is_symlink()
+                        ):
                             raise ValueError("Run does not match queue entry")
                         if state["status"] not in {"completed", "aborted"}:
                             agent.resume(run)
@@ -116,7 +139,7 @@ class TaskQueue:
                         agent.run_task(job["task"], write_allowed=True, allow_cloud=False)
                     state = json.loads((self.runs / job["run"] / "state.json").read_text())
                     job.update(status=state["status"], patch=state.get("patch"))
-                    if job["status"]=="completed":
+                    if job["status"] == "completed":
                         patch = self.runs / job["run"] / "changes.patch"
                         if state.get("patch") and patch.is_file() and not patch.is_symlink():
                             job["sha256"] = hashlib.sha256(patch.read_bytes()).hexdigest()

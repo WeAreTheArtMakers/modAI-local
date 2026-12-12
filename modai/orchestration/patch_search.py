@@ -1,4 +1,5 @@
 """Opt-in replay of trusted Python projects. Never modify the source workspace."""
+
 from __future__ import annotations
 
 import json
@@ -28,10 +29,15 @@ def load_run(source, runs, key):
     if path.resolve() != path or path.stat().st_size > 2_000_000:
         raise ValueError("Invalid run path")
     state = json.loads(path.read_text())
-    if (not isinstance(state, dict) or state.get("status") not in ("needs_attention", "completed")
-            or state.get("workspace") != str(source) or state.get("engine") != "coding-harness"
-            or state.get("base_commit") != git(source, "rev-parse", "HEAD").decode().strip()
-            or not state.get("task") or not isinstance(state.get("test_baseline"), dict)):
+    if (
+        not isinstance(state, dict)
+        or state.get("status") not in ("needs_attention", "completed")
+        or state.get("workspace") != str(source)
+        or state.get("engine") != "coding-harness"
+        or state.get("base_commit") != git(source, "rev-parse", "HEAD").decode().strip()
+        or not state.get("task")
+        or not isinstance(state.get("test_baseline"), dict)
+    ):
         raise ValueError("Expected a protected isolated run at this project's current HEAD")
     return folder, state
 
@@ -40,10 +46,26 @@ def suite(root, *names):
     result = root.parent / "cases.xml"
     result.unlink(missing_ok=True)
     try:
-        proc = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                               "--junitxml", str(result), *names], cwd=root, timeout=90,
-                              env={**os.environ, "PYTEST_ADDOPTS": "", "PYTHONPATH": ""},
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "--junitxml",
+                str(result),
+                *names,
+            ],
+            cwd=root,
+            timeout=90,
+            env={**os.environ, "PYTEST_ADDOPTS": "", "PYTHONPATH": ""},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         if proc.returncode not in (0, 1) or result.is_symlink() or result.stat().st_size > 8_000_000:
             return None
         passed, failed = set(), set()
@@ -73,27 +95,45 @@ def combine(source, runs, ids, profile, budget=12, mode="file"):
     variants, baseline, original = {}, None, {}
     for key in ids:
         folder, state = load_run(source, runs, key)
-        if baseline and any(state.get(k) != baseline.get(k) for k in ("task", "probes", "test_baseline", "base_commit")):
+        if baseline and any(
+            state.get(k) != baseline.get(k) for k in ("task", "probes", "test_baseline", "base_commit")
+        ):
             raise ValueError("Candidates need identical tasks and tests")
         baseline = state
+        if state.get("parent_job"):
+            raise ValueError("Search from the same clean baseline, without inherited queue patches")
         checkout = folder / "checkout"
-        if checkout.resolve() != checkout or git(checkout, "rev-parse", "HEAD").decode().strip() != state["base_commit"]:
+        if (
+            checkout.resolve() != checkout
+            or git(checkout, "rev-parse", "HEAD").decode().strip() != state["base_commit"]
+        ):
             raise ValueError("Candidate checkout changed")
         for name in state.get("changed_paths", []):
             path = checkout / name
-            if (Path(name).is_absolute() or ".." in Path(name).parts or ".git" in Path(name).parts
-                    or str(Path(name)) != name or path.resolve() != path or path.suffix != ".py"
-                    or name in state["test_baseline"] or sensitive_path(path, checkout, profile)
-                    or (source / name).resolve() != source / name or not (source / name).is_file()
-                    or not path.is_file() or path.stat().st_size > 500_000):
+            if (
+                Path(name).is_absolute()
+                or ".." in Path(name).parts
+                or ".git" in Path(name).parts
+                or str(Path(name)) != name
+                or path.resolve() != path
+                or path.suffix != ".py"
+                or name in state["test_baseline"]
+                or sensitive_path(path, checkout, profile)
+                or (source / name).resolve() != source / name
+                or not (source / name).is_file()
+                or not path.is_file()
+                or path.stat().st_size > 500_000
+            ):
                 raise ValueError("Only edits to tracked Python source files are supported")
             git(source, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
-            if (source/name).stat().st_size > 500000:
+            if (source / name).stat().st_size > 500000:
                 raise ValueError("Source too large")
-            original[name] = (source/name).read_bytes()
+            original[name] = (source / name).read_bytes()
             content = path.read_bytes()
             if content != original[name]:
                 for unit, edit in split_edits(name, original[name], content, mode).items():
+                    if len(variants) >= 24 and unit not in variants:
+                        raise ValueError("Too many edit groups, use file mode or split the task")
                     if edit not in variants.get(unit, {}).values():
                         variants.setdefault(unit, {})[key] = edit
     return evaluate(source, runs, profile, baseline, variants, original, budget, mode)
@@ -107,21 +147,23 @@ def diagnose(source, runs, profile, repair=False, budget=12):
         report = locate(root, profile)
         if git(root, "diff", "HEAD") or snapshot(root, profile) != state["test_baseline"]:
             raise ValueError("Tracing changed project files")
+    if not report["tests"]:
+        raise ValueError("No test calls were traced. Check skips and pytest settings")
     if not repair or not report["failures"]:
         return report
     variants, original = {}, {}
     for site in report["sites"]:
         name, line = site["path"], site["line"]
-        path = source/name
-        if path.resolve()!=path or not path.is_file() or path.stat().st_size>500000:
+        path = source / name
+        if path.resolve() != path or not path.is_file() or path.stat().st_size > 500000:
             continue
         git(source, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
         original[name] = path.read_bytes()
-        for i,edit in enumerate(mutations(name,original[name],line)):
-            variants.setdefault(f"{name}:{line}",{})[str(i)] = edit
+        for i, edit in enumerate(mutations(name, original[name], line)):
+            variants.setdefault(f"{name}:{line}", {})[str(i)] = edit
     if not variants:
-        return dict(report,passed=False,reason="No supported operator or integer edits")
-    return evaluate(source,runs,profile,state,variants,original,budget,"mutation",report)
+        return dict(report, passed=False, reason="No supported operator or integer edits")
+    return evaluate(source, runs, profile, state, variants, original, budget, "mutation", report)
 
 
 def evaluate(source, runs, profile, baseline, variants, original, budget, mode, trace=None):
@@ -131,13 +173,13 @@ def evaluate(source, runs, profile, baseline, variants, original, budget, mode, 
         nonlocal patch
         with tempfile.TemporaryDirectory() as tmp:
             root = fresh(source, tmp, baseline, profile)
-            files = render(original, [variants[k][v] for k,v in selection.items()])
+            files = render(original, [variants[k][v] for k, v in selection.items()])
             if files is None:
                 return None
             for name, content in files.items():
-                if (root/name).read_bytes() != original[name]:
+                if (root / name).read_bytes() != original[name]:
                     raise ValueError("Source changed")
-                (root/name).write_bytes(content)
+                (root / name).write_bytes(content)
             diff = git(root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
             tests = suite(root)
             if not tests:
@@ -146,10 +188,13 @@ def evaluate(source, runs, profile, baseline, variants, original, budget, mode, 
                 check = run_cases(root, baseline["probes"], profile, True)
                 if check.verdict != "PASS" and not check.details.get("failures"):
                     return None
-                tests = Evidence(tests.passed | ({"acceptance"} if check.verdict == "PASS" else set()),
-                                 tests.failed | ({"acceptance"} if check.verdict != "PASS" else set()))
-            if (snapshot(root, profile) != baseline["test_baseline"]
-                    or diff != git(root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")):
+                tests = Evidence(
+                    tests.passed | ({"acceptance"} if check.verdict == "PASS" else set()),
+                    tests.failed | ({"acceptance"} if check.verdict != "PASS" else set()),
+                )
+            if snapshot(root, profile) != baseline["test_baseline"] or diff != git(
+                root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"
+            ):
                 return None
             patch = diff
             return tests
@@ -158,7 +203,7 @@ def evaluate(source, runs, profile, baseline, variants, original, budget, mode, 
     data["granularity"] = mode
     if trace:
         data["trace"] = trace
-    runs.mkdir(parents=True,exist_ok=True)
+    runs.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="search-", dir=runs))
     data.update(base=baseline["base_commit"], report=str(folder / "search.json"))
     if data["passed"] and patch:
@@ -172,14 +217,23 @@ def regression(source, runs, key, profile):
     folder, state = load_run(source, runs, key)
     probes = state.get("probes")
     patch = folder / "changes.patch"
-    if (not probes or state.get("status") != "completed" or state["verification"]["verdict"] != "PASS"
-            or patch.resolve() != patch or not patch.is_file()):
+    if (
+        state.get("parent_job")
+        or not probes
+        or state.get("status") != "completed"
+        or state["verification"]["verdict"] != "PASS"
+        or patch.resolve() != patch
+        or not patch.is_file()
+    ):
         raise ValueError("Need a completed isolated acceptance run with a verified patch")
     _, symbol = validate_target(source, probes["target"], profile)
     name = probes["target"].rsplit(":", 1)[0]
     failed = state["initial_acceptance"]["details"]["failures"]
-    cases = [(c["args"], c["expected"]) for c in probes["cases"]
-             if any(all(f.get(k) == c[k] for k in ("args", "expected", "source")) for f in failed)]
+    cases = [
+        (c["args"], c["expected"])
+        for c in probes["cases"]
+        if any(all(f.get(k) == c[k] for k in ("args", "expected", "source")) for f in failed)
+    ]
     if not cases or not all(isinstance(a, list) and literal(a) and literal(v) for a, v in cases):
         raise ValueError("No reproducible literal acceptance failures")
     body = f"""# Copy this file to the project root after reviewing it.
@@ -198,12 +252,22 @@ target = runpy.run_path(str(Path(__file__).parent / {name!r}))[{symbol!r}]
             root = fresh(source, tmp, state, profile)
             if apply:
                 git(root, "apply", "--index", str(patch))
-            if (root / filename).exists() or (root / filename).is_symlink() or snapshot(root, profile) != state["test_baseline"]:
+            if (
+                (root / filename).exists()
+                or (root / filename).is_symlink()
+                or snapshot(root, profile) != state["test_baseline"]
+            ):
                 raise ValueError("Test collision or changed protected files")
             secure_atomic_text(root / filename, body)
             evidence.append(suite(root, filename))
     red, green = evidence
-    if not red or not green or len(red.failed) != len(cases[:16]) or green.failed or red.failed != green.passed:
+    if (
+        not red
+        or not green
+        or len(red.failed) != len(cases[:16])
+        or green.failed
+        or red.failed != green.passed
+    ):
         raise ValueError("Generated tests did not reproduce red then green")
     secure_atomic_text(folder / filename, body)
     return dict(tests=len(red.failed), before="FAIL", after="PASS", file=str(folder / filename))
