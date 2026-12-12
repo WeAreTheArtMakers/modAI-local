@@ -1,0 +1,181 @@
+{
+  "model": "lmstudio:google/gemma-4-e2b",
+  "batch": {
+    "seconds": 102.27,
+    "tokens": 132,
+    "loaded_context": 2048
+  },
+  "results": [
+    {
+      "repo": "itertools",
+      "commit": "0fcdde9cce8bfdc3ba5e84711a990a32b74564a4",
+      "answer": "all_unique is None",
+      "checks": 5,
+      "initial": [
+        0
+      ],
+      "trials": [
+        {
+          "selection": {
+            "expr": "<invalid>"
+          },
+          "valid": false,
+          "accepted": false,
+          "remaining": null
+        }
+      ],
+      "selected": {},
+      "remaining": [
+        0
+      ],
+      "stable": false,
+      "passed": false,
+      "retry": {
+        "repo": "itertools",
+        "commit": "0fcdde9cce8bfdc3ba5e84711a990a32b74564a4",
+        "answer": "key is not None",
+        "checks": 5,
+        "initial": [
+          0
+        ],
+        "trials": [
+          {
+            "selection": {
+              "expr": "key is not None"
+            },
+            "valid": true,
+            "accepted": true,
+            "remaining": []
+          }
+        ],
+        "selected": {
+          "expr": "key is not None"
+        },
+        "remaining": [],
+        "stable": true,
+        "passed": true,
+        "batch": {
+          "seconds": 71.84,
+          "tokens": 109,
+          "loaded_context": 2048
+        }
+      },
+      "bounded_search": {
+        "repo": "itertools",
+        "commit": "0fcdde9cce8bfdc3ba5e84711a990a32b74564a4",
+        "answer": "key is not None",
+        "checks": 5,
+        "initial": [
+          0
+        ],
+        "trials": [
+          {
+            "selection": {
+              "expr": "key is not None"
+            },
+            "valid": true,
+            "accepted": true,
+            "remaining": []
+          }
+        ],
+        "selected": {
+          "expr": "key is not None"
+        },
+        "remaining": [],
+        "stable": true,
+        "passed": true
+      }
+    },
+    {
+      "repo": "boltons",
+      "commit": "e00c10a809525027b8167fbb7ac233cfc25a01f5",
+      "answer": "itertools.chain(*others)",
+      "checks": 5,
+      "initial": [
+        0,
+        1,
+        4
+      ],
+      "trials": [
+        {
+          "selection": {
+            "expr": "<invalid>"
+          },
+          "valid": false,
+          "accepted": false,
+          "remaining": null
+        }
+      ],
+      "selected": {},
+      "remaining": [
+        0,
+        1,
+        4
+      ],
+      "stable": false,
+      "passed": false,
+      "retry": {
+        "repo": "boltons",
+        "commit": "e00c10a809525027b8167fbb7ac233cfc25a01f5",
+        "answer": "chain(*others)",
+        "checks": 5,
+        "initial": [
+          0,
+          1,
+          4
+        ],
+        "trials": [
+          {
+            "selection": {
+              "expr": "chain(*others)"
+            },
+            "valid": true,
+            "accepted": true,
+            "remaining": []
+          }
+        ],
+        "selected": {
+          "expr": "chain(*others)"
+        },
+        "remaining": [],
+        "stable": true,
+        "passed": true,
+        "batch": {
+          "seconds": 21.85,
+          "tokens": 102,
+          "loaded_context": 2048
+        }
+      },
+      "bounded_search": {
+        "repo": "boltons",
+        "commit": "e00c10a809525027b8167fbb7ac233cfc25a01f5",
+        "answer": "chain(*others)",
+        "checks": 5,
+        "initial": [
+          0,
+          1,
+          4
+        ],
+        "trials": [
+          {
+            "selection": {
+              "expr": "chain(*others)"
+            },
+            "valid": true,
+            "accepted": true,
+            "remaining": []
+          }
+        ],
+        "selected": {
+          "expr": "chain(*others)"
+        },
+        "remaining": [],
+        "stable": true,
+        "passed": true
+      }
+    }
+  ],
+  "passed": 0,
+  "after_retry": 2,
+  "after_search": 2
+}

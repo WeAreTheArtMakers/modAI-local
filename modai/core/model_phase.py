@@ -10,6 +10,7 @@ class ModelPhase:
     def _request_model(self, schemas: list[dict[str, Any]], turns: int,
                        report: Any, completion_candidate: bool) -> tuple[Any, Any, Any]:
         retry = 0
+        regenerate = False
         while True:
             self._model_calls += 1
             self.events.emit("model_started", turn=turns, attempt=retry + 1)
@@ -21,11 +22,32 @@ class ModelPhase:
                     gen_kw["max_output_tokens"] = self.budget["output"]
                 if self._reduced_context_retry and self._runtime_reduced_ctx:
                     gen_kw["_reduced_context"] = True
-                response = self.runtime.generate(
-                    self._prompt(schemas),
-                    schemas,
-                    **gen_kw,
-                )
+                prompt = self._prompt(schemas)
+                if regenerate:
+                    prompt = [*prompt, {"role": "user", "content":
+                              "The last request was invalid and discarded. Generate one small complete "
+                              "tool call from scratch. Use only the allowed schemas."}]
+                    gen_kw.update(think_override=False, stream_override=False)
+                recover = (schemas and getattr(self, "recover_tools", False)
+                           and not getattr(self, "_tool_recovery_used", False)
+                           and (not self.deadline or time.monotonic() < self.deadline))
+                try:
+                    response = self.runtime.generate(prompt, schemas, **gen_kw)
+                except ToolCompatibilityError as exc:
+                    if not recover or not hasattr(exc, "rejected"):
+                        raise
+                    rejected = exc.rejected
+                else:
+                    rejected = response if response.tool_calls and (
+                        response.truncated or any(c.argument_error for c in response.tool_calls)) else None
+                if recover and rejected is not None:
+                    self._record_usage(rejected)
+                    self._tool_recovery_used = regenerate = True
+                    self.events.emit("invalid_tool_regenerated", turn=turns)
+                    continue
+                if regenerate and (response.truncated or any(c.argument_error for c in response.tool_calls)):
+                    self._record_usage(response)
+                    raise ToolCompatibilityError("Regenerated tool response incomplete. No calls executed.")
                 self._reduced_context_retry = False
                 return response, report, None
             except Exception as exc:

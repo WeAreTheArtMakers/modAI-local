@@ -1,4 +1,4 @@
-# MODAI Local · Yerel Ajan Orkestrasyonu
+# MODAI — Local Coding & Agent Harness
 
 ```text
 ███╗   ███╗ ██████╗ ██████╗  █████╗ ██╗
@@ -10,13 +10,64 @@
               LOCAL CODING & AGENT HARNESS
 ```
 
+**One prompt. One persistent coder. An orchestra only when the work earns it.**
+
 Terminalde proje klasörüne geçip `modai` yaz. **Model ve parametreler** menüsünden Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
 
 MODAI turns a local Ollama or LM Studio model into a practical coding harness that inspects the real project, edits files atomically, runs deterministic quality gates, repairs current failures in the same session, and resumes from an append-only transcript. It is designed for Apple Silicon laptops, stays local by default, and keeps the older multi-agent orchestra behind an explicit compatibility mode.
 
 Version 5.3 keeps ordinary software tasks on the persistent **Code Virtuoso** path. Explicit Adaptive Orchestra adds useful read-only research and review around that same writer. Progress is measured by artifacts, passing gates, and verified fixes—not by how many agents spoke.
 
-[Product site](https://wearetheartmakers.github.io/modAI/) · [We Are The Art Makers](https://wearetheartmakers.com) · [Architecture](docs/HARNESS_ARCHITECTURE.md) · [4.x migration](docs/MIGRATION_FROM_ORCHESTRATOR.md)
+[GitHub](https://github.com/WeAreTheArtMakers/modAI-local) · [We Are The Art Makers](https://wearetheartmakers.com) · [Architecture](docs/HARNESS_ARCHITECTURE.md) · [4.x migration](docs/MIGRATION_FROM_ORCHESTRATOR.md)
+
+## MODAI Local · Yerel ajan orkestrasyonu
+
+**[Kurulum](#quick-start-on-macos)** · [Düşük bellekle çalışma](#uzun-projeler-için-yerel-kullanım-kılavuzu) · [Deneyler ve sınırlar](docs/experiments/README.md)
+
+### Önce sorunu daralt
+
+Güvendiğin bir Git projesinin kökünde aşağıdaki sırayla başla. LM Studio sunucusunu aç ve Gemma'yı indir. İlk iki komut model üretimi başlatmaz. Görevi küçük tutmak için bir dosya, bir beklenen davranış ve değişmemesi gereken bir kural ver.
+
+```bash
+modai --model lmstudio:google/gemma-4-e2b --num-ctx 6144 --estimate "Fix billing.py total"
+modai --patterns "billing.py"
+modai --model lmstudio:google/gemma-4-e2b --low-memory --num-ctx 6144 \
+  --isolate --protect-tests --allow-write --acceptance billing.py:total \
+  $'Fix billing.py total. Include discounts. Leave tests unchanged.\ntotal([5, -2]) == 3'
+modai --list-runs
+modai --inspect-run RUN_ID
+```
+
+* **Görev tahmini** aynı model ve görev türündeki son 12 uygun testli yerel kaydın medyan süresini ve token sayısını verir. Aynı dilde en az iki kayıt varsa onları kullanır. Kayıt yoksa iki değer de `null` kalır. RAM planı, LM Studio model dosyasının GiB boyutuna 1 GiB ve 4.096 bağlam tokenı başına 1 GiB ekleyen kaba bir tahmindir. Gerçek tepe bellek kullanımı donanım ve modele göre değişir.
+* **Hata örüntüleri** aynı hata ve dilde en az iki onarım gözlemi arar. Kaynak dosya özeti uyuşmayan veya doğrulanamayan önerileri eler. Uzun bellek açıkken en fazla iki örneği ajanla paylaşır. Geçmiş kod kendiliğinden uygulanmaz.
+* **Araç kurtarma** `--low-memory` içinde açıktır. Diğer profillerde `--recover-tools` kullan. Bozuk JSON veya kesilmiş araç yanıtı atılır. Ajan aynı izinlerle oturum çalıştırması başına bir kez yeni çağrı ister. Tekrar bozuk yanıt gelirse işlemi durdurup oturumu saklar.
+* **Anlamsal arama** için `modai --semantic --recall "billing.py indirim"` kullan. SQLite ile eşleşen en çok 32 doğrulanmış alıntıdaki sürüm çelişkileri elenir. Yerel `text-embedding-nomic-embed-text-v1.5` ilk üç alıntıyı sıralar. Aramaya dosya veya modül adı ekle. Ek model yüklenemiyorsa sözcük sonuçları korunur. Ham `hits` alanında eksik oturumlar da olabilir.
+
+### Kısmi yamaları testlerle birleştir
+
+İki denemeden biri toplamı, diğeri vergiyi düzelttiyse adayları dosya bazında birleştirmeyi dene. Depo temiz olmalı. İki ile sekiz aday aynı çalışma dizini, Git sürümü, görev metni, korunan testler ve kabul örnekleriyle üretilmiş olmalı. `--alternatives 2` ile bu adayları sırayla üretebilirsin. Komut çıktısındaki gerçek oturum kimliklerini `RUN_A` ve `RUN_B` yerine yaz.
+
+```bash
+modai --low-memory --model lmstudio:google/gemma-4-e2b --num-ctx 6144 \
+  --alternatives 2 --allow-write "Fix billing.py and tax.py. Preserve and run the tests."
+modai --search-patches RUN_A RUN_B --search-budget 12 --allow-write --trust-project-commands
+```
+
+1. MODAI önce temiz kopyada pytest hatalarını kaydeder. Mevcut, Git tarafından izlenen Python kaynak dosyaları desteklenir. Aynı dosyanın içindeki iki farklı değişiklik tek tek birleştirilmez.
+2. Her deneme temiz kopyada çalışır. Önceden geçen testler korunmalı, test kimlikleri aynı kalmalı ve en az bir hata çözülmelidir. Tekli adaylardan sonra ikili kombinasyonlar denenir. Varsayılan bütçe 12, üst sınır 64 denemedir. Başlangıç ve son doğrulama bu sayıya dahil değildir.
+3. Sonuç tekrar sınanır. Kısmi ilerleme `search.json` içinde kalır. Yalnızca tüm kontroller tekrar geçtiğinde `changes.patch` çıkar. Raporun verdiği yolu kullanarak `git apply --stat YAMA_YOLU` ve `git apply --check YAMA_YOLU` ile incele. Uygulama kararı sende kalır.
+
+### Kabul hatasını kalıcı regresyon testine dönüştür
+
+```bash
+modai --regression-tests RUN_ID --allow-write --trust-project-commands
+```
+
+Yukarıdaki `--acceptance` örneği gibi başarılı, izole ve test korumalı bir oturumu seç. MODAI, başlangıçta başarısız olan en fazla 16 örneği çıkarır. Her test eski kodda başarısız olup yama uygulandığında geçerse oturum klasörüne `test_modai_regression.py` kaydeder. İnceleyip projenin köküne ekleyebilirsin. Proje komutları ve aday kodları bilgisayarında çalışır. Geçici Git kopyası dosya değişikliklerini ayırır, işletim sistemi düzeyinde güvenlik sağlamaz. Sadece güvendiğin kodla kullan.
+
+### Son ölçümler
+
+16 GiB Apple Silicon sistemde, LM Studio ve Gemma 4 E2B ile çalışıldı. Yerel bellekteki 1.001.740 tokenlık sentetik arşivde, mağaza adına göre daraltılmış 100 sorunun 100'ü 2.048 tokenlık bağlamda doğru yanıtlandı. İki gerçek açık kaynak hatasında serbest ilk yanıtlar 0/2, seçeneklerle yapılan ikinci deneme 2/2 sonuç verdi. Eski Gemma önerilerinin çevrimdışı tekrarında 100 iki dosyalı senaryonun 63'ü tamamen, 34'ü kısmen düzeldi. [Yöntem, örnek veriler ve yeniden çalıştırma komutları](docs/experiments/README.md) ölçümlerin kapsamını açıklar.
 
 ## Uzun projeler için yerel kullanım kılavuzu
 
@@ -429,8 +480,8 @@ Bu tekrar üretilebilir deney, geçici bir projede 1–1.000 görev yürütür. 
 The default installer uses macOS, Python 3.10+, Ollama, and about 8 GB of free disk for the recommended M1 Pro model. For an LM Studio installation, use `./setup.sh --lmstudio` to skip Ollama setup and model downloads.
 
 ```bash
-git clone https://github.com/WeAreTheArtMakers/modAI.git
-cd modAI
+git clone https://github.com/WeAreTheArtMakers/modAI-local.git
+cd modAI-local
 ./setup.sh
 ```
 

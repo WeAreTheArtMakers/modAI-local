@@ -1,0 +1,5058 @@
+{
+  "results": [
+    {
+      "pair": [
+        2,
+        6
+      ],
+      "initial": [
+        2,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            16
+          ]
+        },
+        {
+          "selection": {
+            "16": "10"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            16
+          ]
+        },
+        {
+          "selection": {
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "16": "10",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            16
+          ]
+        },
+        {
+          "selection": {
+            "16": "40",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        }
+      ],
+      "selected": {
+        "16": "40"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": []
+    },
+    {
+      "pair": [
+        5,
+        8
+      ],
+      "initial": [
+        5,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "18": "5"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "18": "25"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": []
+    },
+    {
+      "pair": [
+        5,
+        5
+      ],
+      "initial": [
+        5,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            15
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "15": "35"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "5"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        9
+      ],
+      "initial": [
+        8,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            19
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "19": "7"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": []
+    },
+    {
+      "pair": [
+        8,
+        3
+      ],
+      "initial": [
+        8,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            13
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "13": "other"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "8"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        3
+      ],
+      "initial": [
+        7,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            13
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "13": "other"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        6
+      ],
+      "initial": [
+        7,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            16
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "16": "40"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "7",
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        9
+      ],
+      "initial": [
+        0,
+        1,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "19": "25"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "19": "7",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "19": "25",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            19
+          ]
+        }
+      ],
+      "selected": {
+        "19": "7"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        4
+      ],
+      "initial": [
+        0,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "0": "4096",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {},
+      "remaining": [
+        0,
+        12,
+        14
+      ],
+      "stable": false,
+      "passed": false,
+      "reused": []
+    },
+    {
+      "pair": [
+        2,
+        4
+      ],
+      "initial": [
+        2,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "2": "8192",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {},
+      "remaining": [
+        2,
+        12,
+        14
+      ],
+      "stable": false,
+      "passed": false,
+      "reused": []
+    },
+    {
+      "pair": [
+        0,
+        8
+      ],
+      "initial": [
+        0,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "18": "5"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "18": "25",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        },
+        {
+          "selection": {
+            "18": "5",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            18,
+            19
+          ]
+        }
+      ],
+      "selected": {
+        "18": "25"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        2
+      ],
+      "initial": [
+        6,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "12": "multi"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": []
+    },
+    {
+      "pair": [
+        2,
+        0
+      ],
+      "initial": [
+        2,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            10
+          ]
+        },
+        {
+          "selection": {
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "10": "repair",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        }
+      ],
+      "selected": {
+        "10": "repair"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": []
+    },
+    {
+      "pair": [
+        4,
+        3
+      ],
+      "initial": [
+        4,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            13
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "13": "other"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        1
+      ],
+      "initial": [
+        0,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            11
+          ]
+        },
+        {
+          "selection": {
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "11": "compat",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        }
+      ],
+      "selected": {
+        "11": "compat"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": []
+    },
+    {
+      "pair": [
+        3,
+        1
+      ],
+      "initial": [
+        3,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            11
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "11": "compat"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        0
+      ],
+      "initial": [
+        0,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            10
+          ]
+        },
+        {
+          "selection": {
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "10": "repair",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        }
+      ],
+      "selected": {
+        "10": "repair"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        5,
+        0
+      ],
+      "initial": [
+        5,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            10
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "10": "repair"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "5",
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        7
+      ],
+      "initial": [
+        0,
+        1,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            17
+          ]
+        },
+        {
+          "selection": {
+            "17": "1"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            16,
+            17
+          ]
+        },
+        {
+          "selection": {
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "17": "1",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            16,
+            17
+          ]
+        },
+        {
+          "selection": {
+            "17": "10",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        }
+      ],
+      "selected": {
+        "17": "10"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": []
+    },
+    {
+      "pair": [
+        6,
+        3
+      ],
+      "initial": [
+        6,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            13
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "13": "other"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "6",
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        3,
+        0
+      ],
+      "initial": [
+        3,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            10
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "10": "repair"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "3",
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        5,
+        9
+      ],
+      "initial": [
+        5,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            19
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "19": "7"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "5",
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        9
+      ],
+      "initial": [
+        4,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            19
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "19": "7"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "4",
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        5,
+        3
+      ],
+      "initial": [
+        5,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            13
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "13": "other"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "5",
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        1
+      ],
+      "initial": [
+        6,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            11
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "11": "compat"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "6",
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        2,
+        1
+      ],
+      "initial": [
+        2,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            11
+          ]
+        },
+        {
+          "selection": {
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "11": "compat",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        }
+      ],
+      "selected": {
+        "11": "compat"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        3,
+        5
+      ],
+      "initial": [
+        3,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            15
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "15": "35"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "3",
+        "15"
+      ]
+    },
+    {
+      "pair": [
+        5,
+        1
+      ],
+      "initial": [
+        5,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            11
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "11": "compat"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "5",
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        0
+      ],
+      "initial": [
+        7,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            10
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "10": "repair"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "7",
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        2
+      ],
+      "initial": [
+        9,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "12": "multi"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        5,
+        7
+      ],
+      "initial": [
+        5,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            17
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "17": "10"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "5",
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        2
+      ],
+      "initial": [
+        8,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "12": "multi"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "8",
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        1
+      ],
+      "initial": [
+        8,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            11
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "11": "compat"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "8",
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        9
+      ],
+      "initial": [
+        9,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            19
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "19": "7"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "9",
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        9
+      ],
+      "initial": [
+        0,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "19": "25"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "19": "7",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        },
+        {
+          "selection": {
+            "19": "25",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            19
+          ]
+        }
+      ],
+      "selected": {
+        "19": "7"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        1
+      ],
+      "initial": [
+        9,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            11
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "11": "compat"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "9",
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        0
+      ],
+      "initial": [
+        8,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            10
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "10": "repair"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "8",
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        2,
+        8
+      ],
+      "initial": [
+        2,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "18": "5"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "18": "25",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "18": "5",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            18,
+            19
+          ]
+        }
+      ],
+      "selected": {
+        "18": "25"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        6
+      ],
+      "initial": [
+        6,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            16
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "16": "40"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "6",
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        5
+      ],
+      "initial": [
+        6,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            15
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "15": "35"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "6",
+        "15"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        8
+      ],
+      "initial": [
+        8,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "18": "25"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "8",
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        1
+      ],
+      "initial": [
+        4,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            11
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "11": "compat"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "4",
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        7
+      ],
+      "initial": [
+        6,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            17
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "17": "10"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "6",
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        0
+      ],
+      "initial": [
+        0,
+        1,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            10
+          ]
+        },
+        {
+          "selection": {
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "10": "repair",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        }
+      ],
+      "selected": {
+        "10": "repair"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        5,
+        6
+      ],
+      "initial": [
+        5,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            16
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "16": "40"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "5",
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        6
+      ],
+      "initial": [
+        9,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            16
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "16": "40"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "9",
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        2
+      ],
+      "initial": [
+        4,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "12": "multi"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "4",
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        5,
+        4
+      ],
+      "initial": [
+        5,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {
+        "5": "1024"
+      },
+      "remaining": [
+        12,
+        14
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "5"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        5
+      ],
+      "initial": [
+        9,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            15
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "15": "35"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "9",
+        "15"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        0
+      ],
+      "initial": [
+        9,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            10
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "10": "repair"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "9",
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        9
+      ],
+      "initial": [
+        6,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            19
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "19": "7"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "6",
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        8
+      ],
+      "initial": [
+        0,
+        1,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "18": "5"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "18": "25",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "18": "5",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            18,
+            19
+          ]
+        }
+      ],
+      "selected": {
+        "18": "25"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        2,
+        7
+      ],
+      "initial": [
+        2,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            17
+          ]
+        },
+        {
+          "selection": {
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "17": "1"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            16,
+            17
+          ]
+        },
+        {
+          "selection": {
+            "17": "10",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "17": "1",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            16,
+            17
+          ]
+        }
+      ],
+      "selected": {
+        "17": "10"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        7
+      ],
+      "initial": [
+        7,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            17
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "17": "10"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "7",
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        6
+      ],
+      "initial": [
+        4,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            16
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "16": "40"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "4",
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        5
+      ],
+      "initial": [
+        4,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            15
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "15": "35"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "4",
+        "15"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        1
+      ],
+      "initial": [
+        7,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            11
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "11": "compat"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "7",
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        3
+      ],
+      "initial": [
+        9,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            13
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "13": "other"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "9",
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        3,
+        3
+      ],
+      "initial": [
+        3,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            13
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "13": "other"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "3",
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        2,
+        3
+      ],
+      "initial": [
+        2,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            13
+          ]
+        },
+        {
+          "selection": {
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "13": "other",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        }
+      ],
+      "selected": {
+        "13": "other"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        6
+      ],
+      "initial": [
+        0,
+        1,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            16
+          ]
+        },
+        {
+          "selection": {
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "16": "10"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            16
+          ]
+        },
+        {
+          "selection": {
+            "16": "40",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "16": "10",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            16
+          ]
+        }
+      ],
+      "selected": {
+        "16": "40"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        6
+      ],
+      "initial": [
+        0,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            16
+          ]
+        },
+        {
+          "selection": {
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "16": "10"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            16
+          ]
+        },
+        {
+          "selection": {
+            "16": "40",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        },
+        {
+          "selection": {
+            "16": "10",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            16
+          ]
+        }
+      ],
+      "selected": {
+        "16": "40"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        7
+      ],
+      "initial": [
+        8,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            17
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "17": "10"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "8",
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        3,
+        2
+      ],
+      "initial": [
+        3,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "12": "multi"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "3",
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        8
+      ],
+      "initial": [
+        9,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "18": "25"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "9",
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        4
+      ],
+      "initial": [
+        6,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {
+        "6": "typescript"
+      },
+      "remaining": [
+        12,
+        14
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "6"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        4
+      ],
+      "initial": [
+        0,
+        1,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "1": "2048",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {},
+      "remaining": [
+        0,
+        1,
+        12,
+        14
+      ],
+      "stable": false,
+      "passed": false,
+      "reused": []
+    },
+    {
+      "pair": [
+        3,
+        6
+      ],
+      "initial": [
+        3,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            16
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "16": "40"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "3",
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        8
+      ],
+      "initial": [
+        7,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "18": "25"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "7",
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        7
+      ],
+      "initial": [
+        9,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            17
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "9": "mixed",
+        "17": "10"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "9",
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        2,
+        2
+      ],
+      "initial": [
+        2,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "12": "multi",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        }
+      ],
+      "selected": {
+        "12": "multi"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        0
+      ],
+      "initial": [
+        6,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            10
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "10": "repair"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "6",
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        2
+      ],
+      "initial": [
+        0,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "12": "multi",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        }
+      ],
+      "selected": {
+        "12": "multi"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        4
+      ],
+      "initial": [
+        4,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {
+        "4": "768"
+      },
+      "remaining": [
+        12,
+        14
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "4"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        7
+      ],
+      "initial": [
+        4,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            17
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "17": "10"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "4",
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        5
+      ],
+      "initial": [
+        7,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            15
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "15": "35"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "7",
+        "15"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        1
+      ],
+      "initial": [
+        0,
+        1,
+        11
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            11
+          ]
+        },
+        {
+          "selection": {
+            "11": "compat"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "11": "compat",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        }
+      ],
+      "selected": {
+        "11": "compat"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "11"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        3
+      ],
+      "initial": [
+        0,
+        1,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            13
+          ]
+        },
+        {
+          "selection": {
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "13": "other",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        }
+      ],
+      "selected": {
+        "13": "other"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        4
+      ],
+      "initial": [
+        8,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {
+        "8": "rust"
+      },
+      "remaining": [
+        12,
+        14
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "8"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        5
+      ],
+      "initial": [
+        0,
+        1,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            15
+          ]
+        },
+        {
+          "selection": {
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "15": "35",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        }
+      ],
+      "selected": {
+        "15": "35"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "15"
+      ]
+    },
+    {
+      "pair": [
+        6,
+        8
+      ],
+      "initial": [
+        6,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "6": "typescript"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "6": "typescript",
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "6": "typescript",
+        "18": "25"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "6",
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        3,
+        7
+      ],
+      "initial": [
+        3,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            17
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "17": "10"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "3",
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        0
+      ],
+      "initial": [
+        4,
+        10
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            10
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "10": "repair"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "10": "repair"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "4",
+        "10"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        7
+      ],
+      "initial": [
+        0,
+        17
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            17
+          ]
+        },
+        {
+          "selection": {
+            "17": "10"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "17": "1"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            16,
+            17
+          ]
+        },
+        {
+          "selection": {
+            "17": "10",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        },
+        {
+          "selection": {
+            "17": "1",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            16,
+            17
+          ]
+        }
+      ],
+      "selected": {
+        "17": "10"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "17"
+      ]
+    },
+    {
+      "pair": [
+        4,
+        8
+      ],
+      "initial": [
+        4,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "4": "768"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "4": "768",
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "4": "768",
+        "18": "25"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "4",
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        3,
+        9
+      ],
+      "initial": [
+        3,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            19
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "19": "7"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "3",
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        5
+      ],
+      "initial": [
+        8,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            15
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "15": "35"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "8",
+        "15"
+      ]
+    },
+    {
+      "pair": [
+        8,
+        6
+      ],
+      "initial": [
+        8,
+        16
+      ],
+      "trials": [
+        {
+          "selection": {
+            "8": "rust"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            16
+          ]
+        },
+        {
+          "selection": {
+            "8": "rust",
+            "16": "40"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "8": "rust",
+        "16": "40"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "8",
+        "16"
+      ]
+    },
+    {
+      "pair": [
+        3,
+        8
+      ],
+      "initial": [
+        3,
+        18,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            18,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "18": "25"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "3": "6144",
+        "18": "25"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "3",
+        "18"
+      ]
+    },
+    {
+      "pair": [
+        2,
+        9
+      ],
+      "initial": [
+        2,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "19": "25"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            19
+          ]
+        },
+        {
+          "selection": {
+            "19": "7",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "19": "25",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            19
+          ]
+        }
+      ],
+      "selected": {
+        "19": "7"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        5,
+        2
+      ],
+      "initial": [
+        5,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "5": "1024"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "5": "1024",
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "5": "1024",
+        "12": "multi"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "5",
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        2,
+        5
+      ],
+      "initial": [
+        2,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            15
+          ]
+        },
+        {
+          "selection": {
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            2
+          ]
+        },
+        {
+          "selection": {
+            "15": "35",
+            "2": "8192"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2
+          ]
+        }
+      ],
+      "selected": {
+        "15": "35"
+      },
+      "remaining": [
+        2
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "15"
+      ]
+    },
+    {
+      "pair": [
+        3,
+        4
+      ],
+      "initial": [
+        3,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "3": "6144"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "3": "6144",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {
+        "3": "6144"
+      },
+      "remaining": [
+        12,
+        14
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "3"
+      ]
+    },
+    {
+      "pair": [
+        9,
+        4
+      ],
+      "initial": [
+        9,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "9": "mixed"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "9": "mixed",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {
+        "9": "mixed"
+      },
+      "remaining": [
+        12,
+        14
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "9"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        3
+      ],
+      "initial": [
+        0,
+        13
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            13
+          ]
+        },
+        {
+          "selection": {
+            "13": "other"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "13": "other",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        }
+      ],
+      "selected": {
+        "13": "other"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "13"
+      ]
+    },
+    {
+      "pair": [
+        1,
+        2
+      ],
+      "initial": [
+        0,
+        1,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1,
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0,
+            1
+          ]
+        },
+        {
+          "selection": {
+            "12": "multi",
+            "1": "2048"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            0,
+            1
+          ]
+        }
+      ],
+      "selected": {
+        "12": "multi"
+      },
+      "remaining": [
+        0,
+        1
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        2
+      ],
+      "initial": [
+        7,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "12": "multi"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "12": "multi"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "7",
+        "12"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        4
+      ],
+      "initial": [
+        7,
+        12,
+        14
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            12,
+            14
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "14": "2"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            12,
+            14
+          ]
+        }
+      ],
+      "selected": {
+        "7": "python"
+      },
+      "remaining": [
+        12,
+        14
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "7"
+      ]
+    },
+    {
+      "pair": [
+        7,
+        9
+      ],
+      "initial": [
+        7,
+        19
+      ],
+      "trials": [
+        {
+          "selection": {
+            "7": "python"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            19
+          ]
+        },
+        {
+          "selection": {
+            "7": "python",
+            "19": "7"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": []
+        }
+      ],
+      "selected": {
+        "7": "python",
+        "19": "7"
+      },
+      "remaining": [],
+      "stable": true,
+      "passed": true,
+      "reused": [
+        "7",
+        "19"
+      ]
+    },
+    {
+      "pair": [
+        0,
+        5
+      ],
+      "initial": [
+        0,
+        15
+      ],
+      "trials": [
+        {
+          "selection": {
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3,
+            15
+          ]
+        },
+        {
+          "selection": {
+            "15": "35"
+          },
+          "valid": true,
+          "accepted": true,
+          "remaining": [
+            0
+          ]
+        },
+        {
+          "selection": {
+            "15": "35",
+            "0": "4096"
+          },
+          "valid": true,
+          "accepted": false,
+          "remaining": [
+            2,
+            3
+          ]
+        }
+      ],
+      "selected": {
+        "15": "35"
+      },
+      "remaining": [
+        0
+      ],
+      "stable": true,
+      "passed": false,
+      "reused": [
+        "15"
+      ]
+    }
+  ],
+  "passed": 63,
+  "partial": 34,
+  "reused": 144,
+  "tested_sites": 16,
+  "input": {
+    "lab": "repo-v1",
+    "revision": "659d515a3ce6a68391f387662cc7f11845af3e40",
+    "model": "lmstudio:google/gemma-4-e2b",
+    "context": 4096
+  },
+  "budget": 12
+}

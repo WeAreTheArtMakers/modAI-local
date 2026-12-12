@@ -23,10 +23,17 @@ fi
 
 echo "==> Checking Python..."
 python_bin=""
-python_candidates=("${MOD_AGENT_PYTHON:-}" python3.13 python3.12 python3.11 python3.10 python3)
+managed_python=""
+if command -v uv >/dev/null 2>&1; then
+  managed_python="$(uv python find --managed-python 2>/dev/null || true)"
+fi
+python_candidates=("${MOD_AGENT_PYTHON:-}" .venv/bin/python "$managed_python" python3.13 python3.12 python3.11 python3.10 python3)
 for candidate in "${python_candidates[@]}"; do
   [[ -n "$candidate" ]] || continue
   command -v "$candidate" >/dev/null 2>&1 || continue
+  if [[ "$candidate" == .venv/bin/python ]] && ! "$candidate" -m pip --version >/dev/null 2>&1; then
+    continue
+  fi
   if "$candidate" -c 'import sys, ensurepip, venv, xml.parsers.expat; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
     python_bin="$(command -v "$candidate")"
     break
@@ -39,8 +46,16 @@ if [[ -z "$python_bin" ]]; then
 fi
 echo "    $($python_bin --version) ($python_bin)"
 
-echo "==> Creating Python virtual environment..."
-"$python_bin" -m venv --clear .venv
+if [[ "${python_bin:a}" != "$PWD/.venv/bin/python" ]]; then
+  if [[ -e .venv || -L .venv ]]; then
+    mkdir -p memory/backups
+    backup="$(mktemp -d memory/backups/venv.XXXXXXXX)"
+    mv .venv "$backup/venv"
+    echo "    Previous environment saved in $backup/venv"
+  fi
+  echo "==> Creating Python virtual environment..."
+  "$python_bin" -m venv .venv
+fi
 
 echo "==> Installing Python dependencies..."
 source .venv/bin/activate

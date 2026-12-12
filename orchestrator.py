@@ -61,6 +61,8 @@ from modai.quality.probes import ORACLES, compile_contract, challenge, run_cases
 from modai.quality.independent import snapshot as test_snapshot, finish_review
 from modai.core.work_plan import FILE, task_language, advance, work_plan, evidence as plan_evidence
 from modai.models.semantic import semantic_search
+from modai.core.insights import estimate, model_size, patterns
+from modai.core.conflicts import reconcile
 from modai.models.capabilities import capabilities, project_choices
 from modai.orchestration.durable import continuation, export_patch, isolated_copy
 from modai.ui.live import observe
@@ -1713,6 +1715,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             reference_context="\n\n".join(str(item.get("content", "")) for item in state.get("task_sources", []) if item.get("ok")),
             event=lambda item: self._harness_event(run_dir, state, item),
         )
+        harness.recover_tools = bool(self.low_memory or getattr(self, "recover_tools", False))
         harness.probes = state.get("probes")
         harness.independent = bool(state.get("independent") and state.get("write_allowed"))
         harness.coding_tools.protected = state.get("test_baseline")
@@ -1757,6 +1760,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         except (OSError, RuntimeError, ValueError, httpx.HTTPError, KeyError, TypeError) as exc:
                             self.event("warn", f"Semantic search unavailable, using local history: {redact(str(exc))[:160]}")
                     hints = ["decision · " + r for r in state["decision_rules"][:3]]
+                    for pattern in patterns(trust)[:2]:
+                        fix = pattern["fixes"][0]["remedy"]
+                        hints.append(f"Past example, verify before reuse · {pattern['symptom'][:80]} → {fix[:140]}")
                     if state["related_failures"]:
                         hints.append("Recurring failures · " + ", ".join(state["related_failures"])[:200])
                     if summary["conflicts"]:
@@ -3813,6 +3819,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--review-conflicts", action="store_true", help="Çelişkili notları yerel modelle incele")
     parser.add_argument("--dynamic-context", action="store_true", help="Görev için 2K, 4K veya 8K bağlam seç")
     parser.add_argument("--distill", action="store_true", help="Bellekteki tekrarları, çelişkileri ve güncel kararları göster")
+    parser.add_argument("--search-patches", nargs="+", metavar="RUN", help="İzole Python yamalarını pytest ile birleştir")
+    parser.add_argument("--search-budget", type=int, default=12, help="En fazla 1–64 yama denemesi")
+    parser.add_argument("--regression-tests", metavar="RUN", help="Kabul hatasından doğrulanmış pytest örneği çıkar")
+    parser.add_argument("--patterns", nargs="?", const="", metavar="QUERY", help="Tekrarlanan doğrulanmış onarım örüntüleri")
+    parser.add_argument("--estimate", metavar="TASK", help="Görev süresi, token ve RAM planı")
+    parser.add_argument("--recover-tools", action="store_true", help="Bozuk araç yanıtında bir kez yeniden üret")
     parser.add_argument("--alternatives", type=int, choices=(2, 3), help="Sırayla izole çözümler üret, yamaları yeniden test et")
     parser.add_argument("--decision", nargs=2, metavar=("KEY", "TEXT"), help="Sürümlü proje kararı kaydet")
     parser.add_argument("--affects", action="append", metavar="PATH", help="Kararın etkilediği dosya veya klasör")
@@ -4005,6 +4017,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         orchestrator.forced_skills = args.skill[:3]
         orchestrator.explicit_model = bool(args.model)
+        orchestrator.recover_tools = args.recover_tools
         orchestrator.low_memory = args.low_memory
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
         orchestrator.counterexamples = args.counterexamples
@@ -4028,7 +4041,26 @@ def main(argv: list[str] | None = None) -> int:
             if value is not None:
                 setattr(orchestrator.settings, name, value)
         orchestrator.settings.validate()
-        if args.enqueue or args.queue or args.queue_skip or args.queue_run is not None:
+        if args.search_patches or args.regression_tests:
+            from modai.orchestration.patch_search import combine, regression
+            if (args.task or args.read_only or not args.allow_write or not settings.trust_project_commands
+                    or (args.search_patches and args.regression_tests)):
+                raise ValueError("Use one replay action with --allow-write --trust-project-commands in a trusted repository")
+            root = get_workspace()
+            data = (combine(root, RUNS, args.search_patches, settings.privacy_profile, args.search_budget)
+                    if args.search_patches else regression(root, RUNS, args.regression_tests, settings.privacy_profile))
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+            return int(not data.get("passed", True))
+        elif args.estimate is not None:
+            plan = orchestrator._model_plan(args.estimate, True, quiet=True)
+            size = model_size(settings.lmstudio_host, plan["primary"])
+            print(json.dumps(estimate(get_workspace(), RUNS, plan, orchestrator.resource_probe(),
+                                      size, settings.context_size), ensure_ascii=False, indent=2))
+        elif args.patterns is not None:
+            archive = LongMemory(get_workspace(), settings.privacy_profile)
+            book = Continuity(archive, get_workspace(), settings.privacy_profile)
+            print(json.dumps(patterns(reliability_report(book, args.patterns)), ensure_ascii=False, indent=2))
+        elif args.enqueue or args.queue or args.queue_skip or args.queue_run is not None:
             queue = TaskQueue(get_workspace(), settings.privacy_profile, RUNS)
             if args.enqueue:
                 task = " ".join(args.task)
@@ -4111,8 +4143,16 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(project_graph(get_workspace(), args.graph, settings.privacy_profile), ensure_ascii=False, indent=2))
         elif args.recall is not None:
             archive = LongMemory(get_workspace(), settings.privacy_profile)
-            print(json.dumps({**archive.stats(), "hits": archive.search(args.recall, include_incomplete=True)},
-                             ensure_ascii=False, indent=2))
+            data = {**archive.stats(), "hits": archive.search(args.recall, include_incomplete=True)}
+            if args.semantic:
+                hits = reconcile(archive.search(args.recall, limit=32))
+                docs = {h["excerpt"]: h for h in reversed(hits)}
+                try:
+                    ranked = semantic_search(settings, args.recall, list(docs), ui.event)
+                    data["semantic"] = [dict(docs[h["text"]], score=h["score"]) for h in ranked]
+                except (OSError, RuntimeError, ValueError, httpx.HTTPError, KeyError, TypeError) as exc:
+                    data["semantic_warning"] = redact(str(exc))[:160]
+            print(json.dumps(data, ensure_ascii=False, indent=2))
         elif args.performance:
             print("\n".join(performance(get_workspace(), RUNS, orchestrator.resource_probe(), settings.language)))
         elif args.remember is not None:

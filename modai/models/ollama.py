@@ -187,7 +187,12 @@ class OllamaRuntime:
                          options=options, keep_alive=self.keep_alive, think=think)
         # Collect the whole compatibility response before classifying or emitting
         # it. A partial JSON object must never become a tool action.
-        response = self._classify(self._consume(raw), fallback=True, schemas=tools)
+        candidate = self._consume(raw)
+        try:
+            response = self._classify(candidate, fallback=True, schemas=tools)
+        except ToolCompatibilityError as exc:
+            exc.rejected = candidate
+            raise
         if on_text and response.content:
             on_text(response.content)
         return response
