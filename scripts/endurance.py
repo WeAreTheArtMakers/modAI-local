@@ -43,7 +43,16 @@ def trial(app, folder, model, index, timeout):
     (project / "test_prices.py").write_text(tests)
     git(project, "init", "-q")
     git(project, "add", ".")
-    git(project, "-c", "user.name=Lab", "-c", "user.email=lab@example.invalid", "commit", "-qm", "fixture")
+    git(
+        project,
+        "-c",
+        "user.name=Lab",
+        "-c",
+        "user.email=lab@example.invalid",
+        "commit",
+        "-qm",
+        "fixture",
+    )
     args = [
         sys.executable,
         "-u",
@@ -118,7 +127,9 @@ def trial(app, folder, model, index, timeout):
         return result
     root = isolated_copy(project, folder, {})
     git(root, "apply", "--index", str(patch))
-    if git(root, "diff", "--cached", "--name-only").decode().splitlines() != ["prices.py"]:
+    if git(root, "diff", "--cached", "--name-only").decode().splitlines() != [
+        "prices.py"
+    ]:
         return result
     with (root / "test_hidden.py").open("x") as f:
         f.write(
@@ -143,7 +154,7 @@ def trial(app, folder, model, index, timeout):
     return result
 
 
-def run(app, out, model, seconds, interval):
+def run(app, out, model, seconds, interval, *, previous=None):
     clock = time.monotonic
     started = clock()
     data = dict(
@@ -156,6 +167,36 @@ def run(app, out, model, seconds, interval):
         status="running",
     )
 
+    target = started
+    if previous is not None:
+        if data["revision"] != previous["revision"] or previous["model"] != model:
+            raise ValueError("Frozen app or model changed")
+        data = previous
+        data.setdefault("recoveries", []).append(
+            dict(at=now(), last_heartbeat=data["updated"])
+        )
+        data["status"] = "running"
+        # Exclude time since the last durable heartbeat. Never count downtime as testing.
+        started -= data["elapsed"]
+        trials = data["trials"]
+        if (out / f"trial-{len(trials):03d}").exists():
+            trials.append(
+                dict(
+                    index=len(trials),
+                    started=now(),
+                    resources=sample(mac_resource_snapshot()),
+                    passed=False,
+                    reason="interrupted before durable result",
+                    seconds=0,
+                )
+            )
+        if trials:
+            idle = (
+                datetime.fromisoformat(data["updated"])
+                - datetime.fromisoformat(trials[-1]["started"])
+            ).total_seconds()
+            target = clock() + max(15, interval - max(0, idle))
+
     def save():
         data.update(
             elapsed=round(clock() - started, 2),
@@ -165,28 +206,47 @@ def run(app, out, model, seconds, interval):
         secure_atomic_text(out / "report.json", json.dumps(data, indent=2))
 
     save()
-    target = started
     try:
         while clock() < started + seconds:
             left = started + seconds - clock()
             if clock() < target or left < 60:
-                time.sleep(max(0, min(60, left, target - clock() if clock() < target else left)))
+                time.sleep(
+                    max(
+                        0, min(60, left, target - clock() if clock() < target else left)
+                    )
+                )
                 save()
                 continue
             n = len(data["trials"])
             t = clock()
-            row = dict(index=n, started=now(), resources=sample(mac_resource_snapshot()))
+            row = dict(
+                index=n, started=now(), resources=sample(mac_resource_snapshot())
+            )
             try:
                 if row["resources"]["thermal"] == "critical":
                     row.update(passed=False, reason="thermal")
                 else:
-                    row.update(trial(app, out / f"trial-{n:03d}", model, n, min(900, left)))
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError) as exc:
+                    row.update(
+                        trial(app, out / f"trial-{n:03d}", model, n, min(900, left))
+                    )
+            except (
+                OSError,
+                ValueError,
+                RuntimeError,
+                subprocess.SubprocessError,
+                KeyError,
+            ) as exc:
                 row.update(passed=False, reason=type(exc).__name__)
             row["seconds"] = round(clock() - t, 2)
             data["trials"].append(row)
             save()
-            print(now(), n, row.get("passed"), row.get("reason", row.get("status")), flush=True)
+            print(
+                now(),
+                n,
+                row.get("passed"),
+                row.get("reason", row.get("status")),
+                flush=True,
+            )
             target = max(t + interval, clock() + 15)
         data["status"] = "finished"
     finally:
@@ -195,21 +255,79 @@ def run(app, out, model, seconds, interval):
         save()
 
 
+def supervise(out, pid, model):
+    import fcntl
+
+    if pid < 2:
+        raise ValueError("Expected an active process ID")
+    with (out / "supervisor.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        path = out / "report.json"
+        initial = json.loads(path.read_text())
+        if initial["model"] != model or not 0 < initial["duration_target"] <= 86400:
+            raise ValueError("Invalid endurance identity")
+        if not 60 <= initial["interval"] <= 3600:
+            raise ValueError("Invalid interval")
+        print(now(), "Monitoring existing endurance worker", pid, flush=True)
+        while True:
+            state = json.loads(path.read_text())
+            if state["status"] == "finished" or (out / "stop-supervisor").exists():
+                return
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(10)
+        # A final atomic save can race the process exit.
+        state = json.loads(path.read_text())
+        if state["status"] == "finished" or (out / "stop-supervisor").exists():
+            return
+        for key in ("started", "model", "duration_target", "revision", "interval"):
+            if initial[key] != state[key]:
+                raise ValueError("Unexpected report replacement")
+        print(now(), "Resuming from durable heartbeat", state["updated"], flush=True)
+        run(
+            out / "app",
+            out,
+            model,
+            state["duration_target"],
+            state["interval"],
+            previous=state,
+        )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--hours", type=float, default=8)
     parser.add_argument("--interval", type=int, default=600)
     parser.add_argument("--model", default="lmstudio:google/gemma-4-e2b")
+    parser.add_argument(
+        "--supervise-pid", type=int, help="Monitor and recover one existing worker"
+    )
     args = parser.parse_args()
     if (
         not 0.1 <= args.hours <= 24
         or not 60 <= args.interval <= 3600
         or not args.model.startswith("lmstudio:")
     ):
-        parser.error("Expected 0.1–24 hours, 60–3600 second spacing and a local LM Studio model")
+        parser.error(
+            "Expected 0.1–24 hours, 60–3600 second spacing and a local LM Studio model"
+        )
     out = args.output.resolve()
+    if args.supervise_pid is not None:
+        supervise(out, args.supervise_pid, args.model)
+        sys.exit(0)
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     source = Path(__file__).resolve().parents[1]
-    git(source, "clone", "--quiet", "--no-local", "--depth=1", "--", str(source), str(out / "app"))
+    git(
+        source,
+        "clone",
+        "--quiet",
+        "--no-local",
+        "--depth=1",
+        "--",
+        str(source),
+        str(out / "app"),
+    )
     run(out / "app", out, args.model, int(args.hours * 3600), args.interval)

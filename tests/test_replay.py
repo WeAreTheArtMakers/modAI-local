@@ -60,3 +60,76 @@ def test_structural_candidates_come_only_from_input(original, expected):
     assert expected in options
     assert len(options) <= 6
     assert original.strip() not in options
+
+
+def test_supervisor_recovers_without_reusing_an_interrupted_trial(
+    tmp_path, monkeypatch
+):
+    import json
+    from types import SimpleNamespace
+    from scripts import endurance
+
+    model = "lmstudio:fixture"
+    state = dict(
+        started=endurance.now(),
+        updated=endurance.now(),
+        status="running",
+        model=model,
+        revision="abc",
+        interval=60,
+        duration_target=360,
+        elapsed=230,
+        trials=[dict(index=0, started=endurance.now(), passed=True)],
+    )
+    (tmp_path / "trial-001").mkdir()
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps(state))
+    ticks = [0]
+    monkeypatch.setattr(
+        endurance,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: ticks[0],
+            sleep=lambda delay: ticks.__setitem__(0, ticks[0] + delay),
+        ),
+    )
+    monkeypatch.setattr(endurance, "git", lambda *args: b"abc")
+    monkeypatch.setattr(endurance, "mac_resource_snapshot", lambda: None)
+    monkeypatch.setattr(endurance, "sample", lambda _: {"thermal": "nominal"})
+    calls = []
+
+    def trial(app, folder, model, index, timeout):
+        calls.append(index)
+        return {"passed": True}
+
+    def gone(pid, sig):
+        assert sig == 0
+        raise ProcessLookupError()
+
+    monkeypatch.setattr(endurance, "trial", trial)
+    monkeypatch.setattr(endurance, "os", SimpleNamespace(kill=gone))
+    endurance.supervise(tmp_path, 98765, model)
+    final = json.loads(report.read_text())
+    assert calls == [2] and final["passed"] == 2
+    assert final["trials"][1]["passed"] is False
+    assert len(final["recoveries"]) == 1 and final["status"] == "finished"
+    assert ticks[0] == 130 and final["elapsed"] == 360
+    endurance.supervise(tmp_path, 98765, model)
+    assert calls == [2]
+
+
+def test_supervisor_respects_stop_file(tmp_path, monkeypatch):
+    import json
+    from scripts import endurance
+
+    model = "lmstudio:fixture"
+    (tmp_path / "stop-supervisor").touch()
+    (tmp_path / "report.json").write_text(
+        json.dumps(
+            dict(model=model, interval=60, duration_target=360, status="running")
+        )
+    )
+    monkeypatch.setattr(
+        endurance, "run", lambda *a, **kw: pytest.fail("should not restart")
+    )
+    endurance.supervise(tmp_path, 12345, model)

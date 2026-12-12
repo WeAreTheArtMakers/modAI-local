@@ -71,3 +71,21 @@ The follow-up keeps the first result. The marked pre-fix statement is parsed int
 ## Live panel smoke test
 
 On a 16 GiB Apple Silicon Mac, [a separate integration run](panel-smoke.json) used Gemma 4 E2B in LM Studio with a 6,144-token context. A 390 px Chromium window sent a pause during the first turn, observed a pause before turn two and resumed the same process. The trace connected the subtotal return to checkout. The patch removed the unwanted slice, passed the original tests, acceptance oracle and test-integrity checks, and passed `git apply --check` against the unchanged source. This run took 227.432 seconds and used 11,112 local tokens across multiple requests, with zero cloud tokens. Other local workloads were active. The panel was tested on loopback. The automated TLS test uses a temporary certificate, without exposing the machine on a LAN.
+
+## Recovering a local soak
+
+For a long test started by an editor, use a separate macOS Terminal session as a fallback. Find the Python PID for the running `scripts/endurance.py` process. Use the same trusted output folder and model as the original process.
+
+```bash
+pgrep -fl 'scripts/endurance.py'
+caffeinate -i .venv/bin/python -u scripts/endurance.py \
+  --output memory/validation/overnight --supervise-pid WORKER_PID
+```
+
+The supervisor waits without calling the model. If that process exits before completing the run, the supervisor checks the frozen revision and model, records the takeover in `recoveries` and continues from the last saved elapsed time. An unfinished trial counts as unsuccessful. A lock prevents two supervisors from taking over together. To disable takeover before intentionally stopping the worker, create `stop-supervisor` inside the output folder. This does not stop a worker already running. Keep the computer awake and LM Studio available. The supervisor is a local process and does not handle a reboot or sign-out.
+
+Read the current report from the project root without asking a model or using any cloud service.
+
+```bash
+.venv/bin/python -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["status"], r["passed"], "/", len(r["trials"]), "elapsed seconds", r["elapsed"], "recoveries", len(r.get("recoveries", [])))' memory/validation/overnight/report.json
+```
