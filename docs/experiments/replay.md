@@ -34,3 +34,31 @@ caffeinate -i .venv/bin/python scripts/endurance.py --output memory/validation/o
 ```
 
 Start from a committed checkout with LM Studio running. Use a new private output directory. The script freezes the application at local HEAD. It runs a solo, 6,144-token auto-mode task every ten minutes, varying the input and truncation width in a cart-total fixture. Each attempt starts in a new Git project. A pass requires local-only execution, the expected model, a clean source, successful verification, a patch confined to prices.py and a second replay including hidden inputs. Thermal skips and timeouts count as unsuccessful trials. See `report.json` for the timestamped progress. The clock includes idle time. Samples describe the host at task start and cannot establish peak memory, continuous inference, or reliability on a single eight-hour coding task.
+
+## Compatibility passes
+
+A blocked test is retried in project-specific images. The legacy Dockerfile uses the extended image built above. The `tools` target uses the repository's own mpl_toolkits package and relaxes historical escape-sequence warnings. The `markers` target supports the old pytest marker API. The `requests` target uses the legacy HTTP client. Networking stays disabled. No external services are contacted by the tests.
+
+```bash
+for target in compat tools markers requests nlp; do
+  docker build --platform linux/amd64 -f scripts/lab/Dockerfile.legacy \
+    --target "$target" -t "modai-replay:$target" scripts/lab
+done
+python scripts/replay_lab.py memory/validation/BugsInPy memory/validation/lab \
+  --image modai-replay:tools --only black-3 matplotlib-28 --retry
+docker build --platform linux/arm64 -f scripts/lab/Dockerfile.pandas \
+  -t modai-replay:pandas scripts/lab
+python scripts/replay_lab.py memory/validation/BugsInPy memory/validation/lab \
+  --image modai-replay:pandas --compile-pandas --only pandas-59 --retry
+```
+
+For the Python-only pandas changes, the native path builds extensions once per commit with a single compiler worker and a separate 900-second build timeout. A temporary tar file passes the binaries to two fresh offline containers. The host never imports those extensions. Each regression has the same 100-second test timeout as the other projects.
+
+## Bounded follow-up
+
+```bash
+python scripts/replay_lab.py memory/validation/BugsInPy memory/validation/lab \
+  --model lmstudio:google/gemma-4-e2b --rank-edits --only luigi-25 youtube-dl-18
+```
+
+The follow-up keeps the first result. The marked pre-fix statement is parsed into a syntax tree. The generator produces up to six options from operators, constants, slices, calls and small literal collections. If there is a choice, the model selects which candidate to try first. Single options need no model inference. The harness tests alternatives until a candidate passes twice or the options run out. No options counts as unsolved. This is a targeted, test-guided experiment with a known location. It does not measure autonomous bug discovery.

@@ -1,0 +1,6 @@
+FROM python:3.8-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends git gcc g++ libc6-dev && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir --only-binary=:all: numpy==1.19.5 Cython==0.29.37 \
+    setuptools==57.5.0 pytest==5.4.3 hypothesis==5.49.0 python-dateutil==2.8.2 pytz==2020.1 \
+    six==1.16.0 packaging==20.4 scipy==1.7.3
+ENV MODAI_NATIVE_PANDAS=1 CFLAGS="-O0 -g0" CXXFLAGS="-O0 -g0" SETUPTOOLS_USE_DISTUTILS=stdlib

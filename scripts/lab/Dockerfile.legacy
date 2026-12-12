@@ -1,0 +1,17 @@
+FROM modai-replay:extended AS compat
+RUN pip install --no-cache-dir 'setuptools==57.5.0' 'setuptools-scm==5.0.2' 'SQLAlchemy==1.3.17' \
+    'httpx==0.11.1' 'starlette==0.12.9' 'pytest==5.4.3' 'pytest-asyncio==0.12.0' \
+    'pytest-mock==2.0.0' 'pytest-cov==2.10.0'
+ENV SETUPTOOLS_USE_DISTUTILS=stdlib PYTEST_ADDOPTS="--assert=plain" SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0
+FROM compat AS markers
+RUN pip install --no-cache-dir pytest==3.10.1 pytest-mock==1.13.0 py==1.11.0
+ENV PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+FROM compat AS requests
+RUN pip install --no-cache-dir --no-deps requests==2.0.0
+ENV PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+FROM compat AS tools
+RUN pip install --no-cache-dir aiohttp-cors==0.7.0 && \
+    mv /usr/local/lib/python3.8/site-packages/mpl_toolkits /opt/wheel-mpl-toolkits
+ENV PYTEST_ADDOPTS="--assert=plain -W ignore:invalid"
+FROM compat AS nlp
+RUN pip install --only-binary=:all: --no-deps --no-cache-dir spacy==2.2.3 thinc==7.3.1

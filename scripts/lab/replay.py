@@ -32,6 +32,38 @@ def run(stage, tests):
             raise ValueError("Candidate line mismatch")
         lines[line] = candidate["after"] + "\n"
         path.write_text("".join(lines))
+    os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+    if stage == "build":
+        if not Path("pandas/_libs").is_dir():
+            raise ValueError("Expected a pandas source checkout")
+        sp.run(
+            [sys.executable, "setup.py", "build_ext", "--inplace", "-j", "1"],
+            check=True,
+            stdout=sys.stderr,
+        )
+        files = list(Path("pandas").rglob("*.so"))
+        if not files:
+            raise ValueError("No native artifacts")
+        with tarfile.open(mode="w|", fileobj=sys.stdout.buffer) as out:
+            for file in files:
+                out.add(file, recursive=False)
+        return
+    if os.environ.get("MODAI_NATIVE_PANDAS") == "1":
+        with tarfile.open("/native.tar") as native:
+            for member in native:
+                if (
+                    not member.isfile()
+                    or not member.name.startswith("pandas/")
+                    or not member.name.endswith(".so")
+                ):
+                    raise ValueError("Invalid native artifact")
+                native.extract(member, filter="data")
+    if (
+        os.environ.get("SETUPTOOLS_SCM_PRETEND_VERSION")
+        and Path("black.py").is_file()
+        and not Path("_black_version.py").exists()
+    ):
+        sp.run([sys.executable, "setup.py", "--version"], check=True)
     # Source from the upstream commit, native extensions from the lab wheels.
     for name, dest in (
         ("pandas", "pandas"),

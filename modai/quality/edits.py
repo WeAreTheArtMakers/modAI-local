@@ -93,7 +93,7 @@ OPS = {
 
 
 def mutations(path, data, lineno):
-    """Only alter an operator or a small literal on an executed line, never evaluate model text."""
+    """Never evaluate model text. Generate reversible edits on an executed line."""
     lines = data.splitlines(True)
     raw = lines[lineno - 1]
     for node in ast.walk(ast.parse(data)):
@@ -125,3 +125,56 @@ def mutations(path, data, lineno):
             continue
         for value in choices:
             yield Edit(path, lineno - 1, lineno, raw[:a] + value.encode() + raw[b:])
+
+    yield from structural_edits(path, data, lineno)
+
+
+def structural_edits(path, data, lineno):
+    """Generate small reversible changes at one executed statement."""
+    raw = data.splitlines(True)[lineno - 1]
+
+    def edit(start, end, replacement=b""):
+        return Edit(path, lineno - 1, lineno, raw[:start] + replacement + raw[end:])
+
+    for node in ast.walk(ast.parse(data)):
+        if getattr(node, "lineno", None) != lineno or node.end_lineno != lineno:
+            continue
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and not (node.args or node.keywords)
+        ):
+            yield edit(node.func.end_col_offset, node.end_col_offset)
+        elif isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
+            yield edit(node.value.end_col_offset, node.end_col_offset)
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            yield edit(node.col_offset, node.operand.col_offset)
+        elif (
+            isinstance(node, ast.Compare)
+            and len(node.ops) == 1
+            and isinstance(node.ops[0], (ast.Is, ast.IsNot))
+        ):
+            yield edit(
+                node.left.end_col_offset,
+                node.comparators[0].col_offset,
+                b" is not " if isinstance(node.ops[0], ast.Is) else b" is ",
+            )
+        elif (
+            isinstance(node, ast.Lambda)
+            and isinstance(node.body, ast.UnaryOp)
+            and isinstance(node.body.op, ast.Not)
+        ):
+            operand = node.body.operand
+            if isinstance(operand, (ast.Name, ast.Attribute)) and node.args.args:
+                args = ", ".join(a.arg for a in node.args.args)
+                yield edit(operand.end_col_offset, operand.end_col_offset, ("(" + args + ")").encode())
+        elif (
+            isinstance(node, (ast.Tuple, ast.List))
+            and 3 <= len(node.elts) <= 8
+            and all(isinstance(e, ast.Constant) for e in node.elts)
+        ):
+            for i, element in enumerate(node.elts):
+                if i:
+                    yield edit(node.elts[i - 1].end_col_offset, element.end_col_offset)
+                else:
+                    yield edit(element.col_offset, node.elts[i + 1].col_offset)
