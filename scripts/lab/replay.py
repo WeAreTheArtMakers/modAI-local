@@ -9,6 +9,60 @@ import tarfile
 from pathlib import Path
 
 
+def trace_tests(tests):
+    import runpy
+    import linecache
+
+    prefix = os.getcwd() + os.sep
+    paths = {}
+    hits = {}
+    active = set()
+
+    def observe(frame, event, arg):
+        code = frame.f_code
+        name = code.co_name
+        if event == "call":
+            file = code.co_filename
+            if file not in paths:
+                paths[file] = (
+                    file[len(prefix) :]
+                    if file.startswith(prefix) and file.endswith(".py")
+                    else ""
+                )
+            path = paths[file]
+            if not path:
+                return
+            if any(
+                p.startswith("test") or p.endswith("_test.py")
+                for p in path.lower().split("/")
+            ):
+                if name.startswith("test"):
+                    active.add(id(frame))
+                    return observe
+                return
+            if active and name != "<module>":
+                return observe
+        elif event == "return":
+            active.discard(id(frame))
+        elif event == "line" and active and id(frame) not in active:
+            key = (paths[code.co_filename], frame.f_lineno, name)
+            if len(hits) < 6000 or key in hits:
+                hits[key] = hits.get(key, 0) + 1
+
+    sys.argv = list(tests)
+    sys.settrace(observe)
+    try:
+        runpy.run_module(tests[0], run_name="__main__")
+    finally:
+        sys.settrace(None)
+        rows = []
+        for (path, line, name), count in hits.items():
+            text = linecache.getline(prefix + path, line).rstrip("\r\n")
+            if text and len(text) <= 220:
+                rows.append([path, line, name, count, text])
+        print("\nMODAI_TRACE=" + json.dumps(rows), flush=True)
+
+
 def run(stage, tests):
     with tarfile.open("/tree.tgz") as archive:
         if hasattr(tarfile, "data_filter"):
@@ -27,7 +81,7 @@ def run(stage, tests):
                         shutil.copyfileobj(src, out)
     (root,) = Path("tree").iterdir()
     os.chdir(root)
-    if stage in ("broken", "candidate"):
+    if stage in ("broken", "candidate", "discover"):
         sp.run(["git", "apply", "--reverse", "/bug.diff"], check=True)
     if stage == "candidate":
         candidate = json.loads(sys.argv[3])
@@ -108,6 +162,8 @@ def run(stage, tests):
             PYTHONIOENCODING="utf-8",
         )
     command = [sys.executable, "-B", "-m", *tests]
+    if stage == "discover":
+        command = [sys.executable, "-B", "/runner.py", "trace", json.dumps(tests)]
     if os.environ.get("MODAI_LOOPBACK_HTTP") == "1":
         # Provide only the GET endpoint expected by the historical HTTP client.
         # No outbound network, redirects, files, forwarded requests or host port.
@@ -139,4 +195,7 @@ def run(stage, tests):
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], json.loads(sys.argv[2]))
+    if sys.argv[1] == "trace":
+        trace_tests(json.loads(sys.argv[2]))
+    else:
+        run(sys.argv[1], json.loads(sys.argv[2]))

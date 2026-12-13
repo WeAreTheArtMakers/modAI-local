@@ -40,7 +40,7 @@ caffeinate -i modai --auto-mode --allow-write --trust-project-commands \
   "Fix total in prices.py to sum all items, including discounts. Preserve tests."
 ```
 
-Use the example oracle only for a function that should sum a list. Change the target or omit both acceptance flags for a different task. Leave the terminal open and the Mac awake. Eight hours is a ceiling. A completed task, safety stop or exhausted budget can end the session earlier. A running model call or check may finish after the limit.
+Use the example oracle only for a function that should sum a list. Change the target or omit both acceptance flags for a different task. For this foreground command, leave the terminal open and the Mac awake. See the background option below to close Terminal. Eight hours is a ceiling. A completed task, safety stop or exhausted budget can end the session earlier. A running model call or check may finish after the limit.
 
 | Tool | What to check |
 | --- | --- |
@@ -53,6 +53,46 @@ Use the example oracle only for a function that should sum a list. Change the ta
 Auto mode keeps a journal of managed writes. After failed checks it restores the last verified content or the original baseline. A hash mismatch stops restoration before overwriting an external edit. A pause preserves pending work. After a model stalls on an eligible Python repair, MODAI can try up to six small syntax-tree changes, including operator, integer, slice and call edits in fresh copies. This requires explicit project command trust, reproducible failures, a clean candidate baseline and remaining time. A replayed candidate goes back through the coding harness and its quality gates. The source project is never automatically patched.
 
 Use `--auto-model` in place of `--model` for history-based selection. To approve one local escalation, add `--fallback-model lmstudio:SECOND_MODEL_ID` using an installed model you have tested on your machine. Auto mode only switches once and requires that choice again on resume if the switch is still pending. It cannot infer model strength from size alone. Low-memory mode keeps network tools off. Cloud research remains available separately with [explicit authorization](#optional-cloud-assistance).
+
+### Run a bounded repair after closing Terminal
+
+On macOS, start in the project directory with a clean Git checkout. Start LM Studio's local server and download the model first. Use a repository whose test commands you trust. The task can run project code with your account's permissions. Keep secrets out of prompts and review logs locally.
+
+```bash
+modai --background --auto-mode --allow-write --trust-project-commands \
+  --model lmstudio:google/gemma-4-e2b --low-memory --num-ctx 4096 \
+  --mode solo --cycles 2 --max-hours 0.5 \
+  "Find the cause of failing Python tests. Fix production code and preserve tests."
+
+modai --jobs
+modai --inspect-run RUN_ID
+```
+
+The launcher returns a job ID. Run `modai --jobs` in the same project for status, log location and the **run ID** once the harness starts. Only a verified run can export a patch. Inspect the patch, run `git apply --check /path/to/changes.patch` and test it on a review branch. A submitted job may still fail. The per-user launchd job uses `caffeinate -i` and runs once while logged in. Keep the lid open and power connected. Logout, reboot, forced sleep or stopping the model server can interrupt it. After interruption, use the saved run ID with `--resume` and reauthorize trusted commands. The background launcher accepts local auto mode only. Foreground [optional cloud assistance](#optional-cloud-assistance) remains available.
+
+### Recover a tested version after a model stalls
+
+If a protected isolated Python run ends in `needs_attention` or `paused` after passing its explicit acceptance target, you can recover the verified version of that single file. Keep the same clean project and Git revision. This path requires a trusted test suite and uses no inference.
+
+```bash
+modai --recover-verified RUN_ID --allow-write --trust-project-commands
+```
+
+MODAI checks the saved hash, reproduces the failure, then replays the earlier candidate twice in clean copies with pytest and the original acceptance cases. A successful search writes a separate review patch. It leaves the project, the later attempted edit and the job status untouched. If no verified checkpoint exists, inspect the failure and try the bounded search below.
+
+### How failed repairs guide the next attempt
+
+- `modai --locate --data-flow --trust-project-commands` ranks executed Python lines and extracts small, literal input/output examples from failing pytest functions. Auto mode can use those examples as hints. No expected values are inferred from arbitrary code.
+- `modai --repair-search --search-budget 6 --allow-write --trust-project-commands` tests small edits on clean copies. Repeating a search skips identical known failures for seven days. The report lists skipped candidates and reasons. A different commit, protected test snapshot, acceptance contract or baseline results gives a fresh search. A failed single edit can still be tested in a pair. Timeouts and blocked tests stay eligible.
+- A recovered multi-file candidate is checked as a group. The journal stores original bytes before applying it in the isolated checkout. Write errors trigger rollback. Resume checks interrupted writes. An external edit stops automatic restoration for review.
+- For a small single-file repair with an explicit acceptance target, low-memory solo auto mode can ask the model once whether any work remains after pytest, acceptance and test integrity pass. A completion decision still goes through final verification. A missing or unclear decision leaves normal coding enabled.
+- Adaptive local runs reduce the context cap at attempt boundaries and space calls by up to four seconds under pressure. Two healthy readings lift the throttle. Severe pressure can still pause work. The active model's allocated window may be larger than the prompt budget.
+
+On a 16 GiB M1 Pro, the 4,096-token Gemma 4 E2B search repaired **2 of 10** historical faults in each of two rounds without a supplied line. Round two skipped all 27 known failed edits. An extra targeted retry fixed one further case. In two separate cart jobs, Gemma made a passing edit but did not finish autonomously. Both earlier patches were recovered and independently retested with `--recover-verified`. In 1,110,174 tokens of real Git history, 10 of 12 English questions returned the expected commit among the first five excerpts. Start with a short, bounded run and extend it only when tests show progress.
+
+[Measured repairs, retrieval and limitations](docs/experiments/autonomous.md) · [Git history queries](docs/experiments/git-history.json)
+
+**Türkçe kısa kullanım** · Temiz ve güvendiğiniz proje klasöründe yukarıdaki komutu çalıştırın. Görevi Türkçe yazabilirsiniz. Terminali kapattıktan sonra aynı klasörde `modai --jobs` ile durumu kontrol edin. `modai --inspect-run RUN_ID` ile test kanıtlarını inceleyin. Başarısız yamalar tekrar denenmeden önce geçmiş sonuçlar kontrol edilir. Mac oturumunu açık tutun. Önce 30 dakikalık bir sınır ve iki ek deneme kullanın. Süreyi yalnızca ilerleme varsa uzatın.
 
 ### What ran overnight
 

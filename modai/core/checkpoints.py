@@ -67,6 +67,39 @@ class Checkpoints:
         pending[name]["after"] = digest(data)
         self._save()
 
+    def apply_group(self, changes, originals):
+        """Stage existing tracked files as one recoverable, unverified batch."""
+        if self.data["pending"] or not changes or changes.keys() != originals.keys():
+            raise ValueError("Need a clean checkpoint and matching original files")
+        self.data["applying"] = True
+        try:
+            for name, content in changes.items():
+                path = self._path(name)
+                if path.read_bytes() != originals[name]:
+                    raise ValueError(f"External change detected: {name}")
+                self.before_write(path, content)
+                if self.data["pending"][name]["before"] != digest(originals[name]):
+                    raise ValueError(f"External change detected: {name}")
+            for name, content in changes.items():
+                path = self._path(name)
+                if path.read_bytes() != originals[name]:
+                    raise ValueError(f"External change detected: {name}")
+                replace_bytes(path, content, self.data["pending"][name]["mode"])
+            if any(self._path(k).read_bytes() != v for k, v in changes.items()):
+                raise ValueError("Group verification failed")
+            self.data["group"] = list(changes)
+            del self.data["applying"]
+            self._save()
+        except BaseException:
+            self.data["applying"] = True
+            self.restore()
+            raise
+
+    def recover_group(self):
+        if self.data.get("applying"):
+            return self.restore()
+        return []
+
     def verified(self, paths):
         names = sorted(paths)
         hashes = {name: digest(self._path(name).read_bytes()) for name in names}
@@ -86,7 +119,10 @@ class Checkpoints:
                 raise ValueError(f"Rollback stopped: verified content changed in {name}")
         for name, record in self.data["pending"].items():
             path = self._path(name)
-            if not path.is_file() or digest(path.read_bytes()) != record["after"]:
+            current = digest(path.read_bytes()) if path.is_file() else None
+            if self.data.get("applying") and current and current == record["before"]:
+                continue
+            if current != record["after"]:
                 raise ValueError(f"Rollback stopped: external edit or missing file {name}")
             prior = record["before"]
             if prior is not None:
@@ -110,4 +146,9 @@ class Checkpoints:
         for name, expected in self.data.get("hashes", {}).items():
             if digest(self._path(name).read_bytes()) != expected:
                 raise ValueError(f"Restored content mismatch in {name}")
+        if self.data.pop("applying", False):
+            self.data["pending"] = {}
+            self._save()
+        if self.data.pop("group", None):
+            self._save()
         return restored

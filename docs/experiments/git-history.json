@@ -1,0 +1,137 @@
+{
+  "head": "8f50d4b8d727f61610731c8696e255c7a387ee2a",
+  "commits": 64,
+  "tokens": 1110174,
+  "keywords": {
+    "top1": 12,
+    "top5": 12,
+    "queries": [
+      {
+        "expected": "70722a2",
+        "query": "release orchestration engine",
+        "rank": 1
+      },
+      {
+        "expected": "be2dbf6",
+        "query": "cited research claims",
+        "rank": 1
+      },
+      {
+        "expected": "14bc78c",
+        "query": "stale edit targets",
+        "rank": 1
+      },
+      {
+        "expected": "3592c29",
+        "query": "single slot histories",
+        "rank": 1
+      },
+      {
+        "expected": "db743cb",
+        "query": "decision impact budgets",
+        "rank": 1
+      },
+      {
+        "expected": "659d515",
+        "query": "local counterexamples",
+        "rank": 1
+      },
+      {
+        "expected": "1798ca7",
+        "query": "revision conflicts recall",
+        "rank": 1
+      },
+      {
+        "expected": "25dea8f",
+        "query": "partial repairs truncated tool calls",
+        "rank": 1
+      },
+      {
+        "expected": "4b756db",
+        "query": "Turkish terminal guides",
+        "rank": 1
+      },
+      {
+        "expected": "54b564c",
+        "query": "private live controls",
+        "rank": 1
+      },
+      {
+        "expected": "720a115",
+        "query": "lost parent process",
+        "rank": 1
+      },
+      {
+        "expected": "8f50d4b",
+        "query": "eight hour soak independent replays",
+        "rank": 1
+      }
+    ]
+  },
+  "questions": {
+    "top1": 5,
+    "top5": 10,
+    "queries": [
+      {
+        "expected": "70722a2",
+        "query": "Which change introduced the MODAI 4.0 multi-agent engine?",
+        "rank": 3
+      },
+      {
+        "expected": "be2dbf6",
+        "query": "Where did we start requiring citations for claims?",
+        "rank": null
+      },
+      {
+        "expected": "14bc78c",
+        "query": "What happens if a target changed after reading the file?",
+        "rank": null
+      },
+      {
+        "expected": "3592c29",
+        "query": "How do we avoid keeping several LM Studio models loaded?",
+        "rank": 4
+      },
+      {
+        "expected": "db743cb",
+        "query": "Which files are affected by a revised decision?",
+        "rank": 1
+      },
+      {
+        "expected": "659d515",
+        "query": "How are edge cases generated to challenge a passing example?",
+        "rank": 1
+      },
+      {
+        "expected": "1798ca7",
+        "query": "What if two incompatible notes have the same revision?",
+        "rank": 5
+      },
+      {
+        "expected": "25dea8f",
+        "query": "Can we combine isolated patches from different runs?",
+        "rank": 2
+      },
+      {
+        "expected": "4b756db",
+        "query": "Where is the narrated Turkish video?",
+        "rank": 3
+      },
+      {
+        "expected": "54b564c",
+        "query": "When did web panel controls become available?",
+        "rank": 1
+      },
+      {
+        "expected": "720a115",
+        "query": "Can the endurance run survive losing its supervisor?",
+        "rank": 1
+      },
+      {
+        "expected": "8f50d4b",
+        "query": "How many shopping cart repairs passed hidden inputs overnight?",
+        "rank": 1
+      }
+    ]
+  }
+}

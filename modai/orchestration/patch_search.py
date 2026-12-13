@@ -12,17 +12,18 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from modai.core.checkpoints import replace_bytes
+from modai.core.checkpoints import digest, replace_bytes
 from modai.orchestration.durable import git, isolated_copy
 from modai.quality.independent import snapshot
 from modai.quality.edits import mutations, render, split_edits
 from modai.quality.locations import locate
+from modai.quality.failure_memory import FailureMemory, fingerprint
 from modai.quality.probes import literal, run_cases, validate_target
 from modai.quality.search import Evidence, search
 from modai.security import sensitive_path, secure_atomic_text
 
 
-def load_run(source, runs, key):
+def load_run(source, runs, key, *, checkpoint=False):
     if not re.fullmatch(r"[\w.-]{1,160}", key) or key in (".", ".."):
         raise ValueError("Expected a run ID")
     folder = runs.resolve() / key
@@ -32,7 +33,12 @@ def load_run(source, runs, key):
     state = json.loads(path.read_text())
     if (
         not isinstance(state, dict)
-        or state.get("status") not in ("needs_attention", "completed")
+        or state.get("status")
+        not in (
+            ("needs_attention", "paused")
+            if checkpoint
+            else ("needs_attention", "completed")
+        )
         or state.get("workspace") != str(source)
         or state.get("engine") != "coding-harness"
         or state.get("base_commit") != git(source, "rev-parse", "HEAD").decode().strip()
@@ -99,12 +105,49 @@ def fresh(source, tmp, state, profile):
     return root
 
 
-def combine(source, runs, ids, profile, budget=12, mode="file"):
-    if not 2 <= len(ids) <= 8 or len(set(ids)) != len(ids):
+def checkpoint_source(folder, state, target):
+    """Read the last green version even if a later, unverified edit replaced it."""
+    manifest = folder / "checkpoints" / "pending.json"
+    if (
+        manifest.resolve() != manifest
+        or not manifest.is_file()
+        or manifest.stat().st_size > 1_000_000
+    ):
+        raise ValueError("Invalid checkpoint journal")
+    saved = json.loads(manifest.read_text())
+    name = target.relative_to(folder / "checkout").as_posix()
+    expected = saved.get("hashes", {}).get(name, "")
+    if (
+        saved.get("applying")
+        or saved.get("verified") != [name]
+        or not re.fullmatch("[0-9a-f]{64}", expected)
+        or state.get("changed_paths") != [name]
+        or not state.get("isolated")
+        or state.get("status") not in ("needs_attention", "paused")
+        or not state.get("probes")
+        or state["probes"]["target"].rsplit(":", 1)[0] != name
+    ):
+        raise ValueError(
+            "Need an interrupted single-file acceptance repair with a verified checkpoint"
+        )
+    backup = manifest.parent / expected
+    for path in (target, backup):
+        if path.resolve() == path and path.is_file() and path.stat().st_size <= 500000:
+            content = path.read_bytes()
+            if digest(content) == expected:
+                return content
+    raise ValueError("Verified checkpoint content missing or changed")
+
+
+def combine(source, runs, ids, profile, budget=12, mode="file", *, checkpoint=False):
+    if checkpoint:
+        if len(ids) != 1 or mode != "file":
+            raise ValueError("Recover one verified file at a time")
+    elif not 2 <= len(ids) <= 8 or len(set(ids)) != len(ids):
         raise ValueError("Specify 2–8 distinct isolated run IDs")
     variants, baseline, original = {}, None, {}
     for key in ids:
-        folder, state = load_run(source, runs, key)
+        folder, state = load_run(source, runs, key, checkpoint=checkpoint)
         if baseline and any(
             state.get(k) != baseline.get(k)
             for k in ("task", "probes", "test_baseline", "base_commit")
@@ -147,7 +190,11 @@ def combine(source, runs, ids, profile, budget=12, mode="file"):
             if (source / name).stat().st_size > 500000:
                 raise ValueError("Source too large")
             original[name] = (source / name).read_bytes()
-            content = path.read_bytes()
+            content = (
+                checkpoint_source(folder, state, path)
+                if checkpoint
+                else path.read_bytes()
+            )
             if content != original[name]:
                 for unit, edit in split_edits(
                     name, original[name], content, mode
@@ -267,7 +314,36 @@ def evaluate(
             patch = diff
             return tests
 
-    data = search(variants, assess, budget)
+    def memory(evidence):
+        book = FailureMemory(
+            runs,
+            str(source),
+            profile,
+            baseline["base_commit"],
+            baseline["test_baseline"],
+            baseline.get("probes"),
+            sorted(evidence.passed),
+            sorted(evidence.failed),
+            sys.version,
+            sys.executable,
+        )
+        known = book.known()
+        # Include every selected edit. A rejected single may still work in a pair.
+        ids = {
+            (k, v): fingerprint(e.path, e.start, e.stop, e.replacement)
+            for k, group in variants.items()
+            for v, e in group.items()
+        }
+
+        def key(proposal):
+            return fingerprint(sorted(ids[item] for item in proposal.items()))
+
+        return (
+            lambda p: known.get(key(p)),
+            lambda p, reason: book.record(key(p), reason),
+        )
+
+    data = search(variants, assess, budget, memory=memory)
     data["granularity"] = mode
     if trace:
         data["trace"] = trace

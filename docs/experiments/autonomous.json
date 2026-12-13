@@ -1,0 +1,1102 @@
+{
+  "first": {
+    "model": "lmstudio:google/gemma-4-e2b",
+    "budget": 4,
+    "results": [
+      {
+        "id": "luigi-25",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "ee4903f7144b74ec95c816ff2d157f0ce8459dc59f007f04211b3b4125f43d30",
+            "verdict": "blocked"
+          },
+          {
+            "digest": "7ecde5a4a925b1248b5f8c532382a450b0140e89d4beae0d1d57515a1b030860",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 48,
+        "options": 8,
+        "skipped": 0,
+        "model": {
+          "seconds": 26.61,
+          "tokens": 689,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "luigi/contrib/redshift.py",
+        "line": 166,
+        "elapsed_seconds": 42.63
+      },
+      {
+        "id": "luigi-18",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "db2e728b538bf0afea916552c4ef00c05a8a090da3d8cbf173d212a126bf336b",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 333,
+        "options": 24,
+        "skipped": 0,
+        "model": {
+          "seconds": 6.9,
+          "tokens": 851,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "luigi/scheduler.py",
+        "line": 450,
+        "elapsed_seconds": 31.48
+      },
+      {
+        "id": "youtube-dl-12",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "09f6f13484ced883a9664916aba3eb109867c4b0e024c0cbfd146da8c614e38f",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "SyntaxError"
+          },
+          {
+            "digest": "a65bb83169cc4e333d2ceac0393219b05949fca32e7d92d67f1854c9c31f6237",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "SyntaxError"
+          },
+          {
+            "digest": "b0e250ce5a0c869b5f0f525ad3b5cac9202fa73734baad29f0ee9b4d27d0ab37",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "SyntaxError"
+          },
+          {
+            "digest": "0d50a0accf3224b573fea14f7798443708b7bcc965fb04614b70c33e247d062f",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "youtube_dl.utils.ExtractorError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 365,
+        "options": 24,
+        "skipped": 0,
+        "model": {
+          "seconds": 18.95,
+          "tokens": 798,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 44.83
+      },
+      {
+        "id": "youtube-dl-18",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "85623ce9192de27b70ff58b821e47c504e96877a48c582e2ce1f96866b877260",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "8f1d811a5281afeafb9ff22a2177cfa243beec67e73099da789ff4f3fa5c8e03",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "test-failed"
+          },
+          {
+            "digest": "3d5d86df753aa16a6deec6f2c21262e6e05479397a01dd282d6b48fdec2ac7e0",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "9f6a030f4b00a890f39be298e6cb88eb7b6652f04124f0fa2b3ce1e9e715bba4",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "KeyError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 380,
+        "options": 24,
+        "skipped": 0,
+        "model": {
+          "seconds": 11.18,
+          "tokens": 743,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 33.37
+      },
+      {
+        "id": "youtube-dl-43",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "bacb2e4be851282878062d65300aefb0858db71b9494943b52fd186d94ea70c7",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "8aba0d8b035a6d91f8bc162c727cdbab1001d3c0a1893552df0fae0a2944aae5",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "IndexError"
+          },
+          {
+            "digest": "3ef5328d4f442fee718d5f54a96cd496f547cfde16e78d3c367f768ec3b55193",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "AttributeError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 4,
+        "options": 3,
+        "skipped": 0,
+        "model": {
+          "seconds": 11.29,
+          "tokens": 303,
+          "loaded_context": 4096
+        },
+        "choice": 2,
+        "elapsed_seconds": 28.81
+      },
+      {
+        "id": "sanic-5",
+        "passed": false,
+        "attempts": [],
+        "baseline": "fail",
+        "sites": 0,
+        "options": 0,
+        "skipped": 0,
+        "elapsed_seconds": 8.96
+      },
+      {
+        "id": "youtube-dl-15",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "44925af80bfbce485728249afe0b9ec52f8c728e3d00630acfa4b3114eefbf43",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "ae6be1b7084d2a84df62a64c62e35565a29058f0c762f6e6943d42b5e42fbe77",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "2ffd9effbf14ba6764711f3c9f3e689e735bcfcb1f9fccd4f9bb24c0fa8474b6",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "f520808158c00196e535c238f1d3516e8c3d8d34d0241ff1a25a346402d5847d",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "AssertionError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 28,
+        "options": 14,
+        "skipped": 0,
+        "model": {
+          "seconds": 22.39,
+          "tokens": 1080,
+          "loaded_context": 4096
+        },
+        "choice": 9,
+        "elapsed_seconds": 45.62
+      },
+      {
+        "id": "tqdm-8",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "9a25d3d58ada2e3abab8ba2500e337d94b3b5c6b491dd392308253d962eed5f7",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "TypeError"
+          },
+          {
+            "digest": "639a974671c17ae25a188868f2657a341178447b8a8bc11b642404ead03206c0",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "dc7ff53804763eb9b1fe53ab874aa45a4db05d3653a1ba61ebddc70ce226ff17",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "TypeError"
+          },
+          {
+            "digest": "a0a21829aca39961c021e7a328ff991c17fd6169a5568485796dd342cf56494f",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 78,
+        "options": 24,
+        "skipped": 0,
+        "model": {
+          "seconds": 25.49,
+          "tokens": 954,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 49.77
+      },
+      {
+        "id": "tqdm-7",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "50308137af6eb7afb6712335c69ac62c10bef3185e456c38fc3f3b4278a8cf91",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "test-failed"
+          },
+          {
+            "digest": "ff7b16a756c539f1da456f6f54e24adf1d19f764a43ea3958ccae9b332ee35cc",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "test-failed"
+          },
+          {
+            "digest": "332bb4040a1548a5c601494db0dfc644258d882f829438c5597661aa5c38e93f",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "test-failed"
+          },
+          {
+            "digest": "15eee976920409dbd8c32b837dca433b913a7dc2da40f26837c94e5fec1d44f4",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "test-failed"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 45,
+        "options": 24,
+        "skipped": 0,
+        "model": {
+          "seconds": 10.73,
+          "tokens": 1404,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 30.28
+      },
+      {
+        "id": "youtube-dl-3",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "83c96a56166824713de6977db4486d63cc47d0a6e1a4cb74b3e3ccc2ae39b0aa",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "114c53fcd4e6c8dcabdf10cdbb379fe8ca1d6be758a73e038f46f05c8336f992",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "25be855d5323f86729b4a7c6e9251e2e2ee626edbe19e6973afb67c7cae809f9",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "847c188e91531c2f427118a58bea292ebfae020d7aa8334bb0438c59862f29e9",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 21,
+        "options": 12,
+        "skipped": 0,
+        "model": {
+          "seconds": 11.15,
+          "tokens": 622,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 29.04
+      }
+    ],
+    "metrics": {
+      "cases": 10,
+      "passed": 2,
+      "case_seconds": 344.79,
+      "calls": 9,
+      "tokens": 7444,
+      "skipped": 0,
+      "attempts": {
+        "blocked": 1,
+        "pass": 2,
+        "fail": 27
+      }
+    }
+  },
+  "retry": {
+    "model": "lmstudio:google/gemma-4-e2b",
+    "budget": 4,
+    "results": [
+      {
+        "id": "luigi-25",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "ee4903f7144b74ec95c816ff2d157f0ce8459dc59f007f04211b3b4125f43d30",
+            "verdict": "blocked"
+          },
+          {
+            "digest": "7ecde5a4a925b1248b5f8c532382a450b0140e89d4beae0d1d57515a1b030860",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 48,
+        "options": 8,
+        "skipped": 0,
+        "model": {
+          "seconds": 19.65,
+          "tokens": 689,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "luigi/contrib/redshift.py",
+        "line": 166,
+        "elapsed_seconds": 30.8
+      },
+      {
+        "id": "luigi-18",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "db2e728b538bf0afea916552c4ef00c05a8a090da3d8cbf173d212a126bf336b",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 333,
+        "options": 24,
+        "skipped": 0,
+        "model": {
+          "seconds": 4.48,
+          "tokens": 851,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "luigi/scheduler.py",
+        "line": 450,
+        "elapsed_seconds": 17.78
+      },
+      {
+        "id": "youtube-dl-12",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "3908c2601fed507aa07a039b833ac2211c1caa9673eaaf920dafacc8e2d0c2cb",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "ValueError"
+          },
+          {
+            "digest": "de3d2e4fb465671a1686272c7cabc29e116f1e2a7623e68ffa10d26a8dcda8b6",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "youtube_dl.utils.ExtractorError"
+          },
+          {
+            "digest": "e5d9a52fdf9f76e30abb028716467aaee36637ed468461d4aa66b441ca3f14da",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "youtube_dl.utils.ExtractorError"
+          },
+          {
+            "digest": "85462f6f11b56b03c4a30cee597b8a1fdfbf8f9890ccd5d7a2fc58b0ae5bd6ec",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "KeyError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 365,
+        "options": 24,
+        "skipped": 4,
+        "model": {
+          "seconds": 3.41,
+          "tokens": 833,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 18.4
+      },
+      {
+        "id": "youtube-dl-18",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "c9e3dac1e0da9bf7f34c1341b68e848b256681a2de8ab23583eec7337199827d",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "test-failed"
+          },
+          {
+            "digest": "a65a6618b1e1b07e31758bfbd645b6e35240374eb641832d486113fbdb86f828",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "test-failed"
+          },
+          {
+            "digest": "9ffaaf5509318f039df11c386992be53c66bb4ec0424615d27d902bce0c9a00a",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "IndexError"
+          },
+          {
+            "digest": "c1258f18ed3f3ee606cfbd764c58a7372e2abb5558ed51772e6c000b43e4382d",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 380,
+        "options": 24,
+        "skipped": 4,
+        "model": {
+          "seconds": 5.93,
+          "tokens": 770,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 31.54
+      },
+      {
+        "id": "youtube-dl-43",
+        "passed": false,
+        "attempts": [],
+        "baseline": "fail",
+        "sites": 4,
+        "options": 3,
+        "skipped": 3,
+        "elapsed_seconds": 4.22
+      },
+      {
+        "id": "sanic-5",
+        "passed": false,
+        "attempts": [],
+        "baseline": "fail",
+        "sites": 0,
+        "options": 0,
+        "skipped": 0,
+        "elapsed_seconds": 6.39
+      },
+      {
+        "id": "youtube-dl-15",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "bb7fc27940a7041677a8c345c73144b3b7f40b73009b286b44ca2c1a93630cf5",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "1bc442b95343556208a6dcd6e1103355224ed4c5867ecddac8d97b8ce5062524",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "22b0dfeb663c58e501455496d314ed468889e4fc62293ca2b0af3ec3ac08895a",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "174ef46d83670dd4877145b246a8949ddb7c486bea1ab8f36bf9a4edaf5a95c3",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 28,
+        "options": 14,
+        "skipped": 4,
+        "model": {
+          "seconds": 18.38,
+          "tokens": 945,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 47.28
+      },
+      {
+        "id": "tqdm-8",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "07f34e20898ff9d9100fb58de890015af0ff03bded7e5240810654de399e998a",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "TypeError"
+          },
+          {
+            "digest": "07676a818de37b1fe5bbe33177802e4dd9a637acd291ef43860731fe2b8a2c00",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "5ecaa58f5c42cb6117791f9af232364f2a8e37245d7083346f6d1bff16fb1cd7",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "TypeError"
+          },
+          {
+            "digest": "698af2c4bc441bb15f0ffb149cfcc7c44cf0e62ea18a26fe63f4377e27982922",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "TypeError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 78,
+        "options": 24,
+        "skipped": 4,
+        "model": {
+          "seconds": 11.53,
+          "tokens": 929,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 27.49
+      },
+      {
+        "id": "tqdm-7",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "30857d5b87864d7c55a874602f603fb6597bd1828a744c96c440d3e372f7e0b3",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "tqdm._tqdm.TqdmKeyError"
+          },
+          {
+            "digest": "a7a1ef4ccd0a8444982e8e4b04d223f30d057eff7b8d3a2192c9c68aa4ff074d",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "tqdm._tqdm.TqdmKeyError"
+          },
+          {
+            "digest": "f684f80223a165e36ed7c6983044258824096d2400bda317f89639606eaa8dbc",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "tqdm._tqdm.TqdmKeyError"
+          },
+          {
+            "digest": "1f9538501117174a769b4d8a4f2e815003d7baa4315cb4b0b11f03063f5fa7c7",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "TypeError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 45,
+        "options": 24,
+        "skipped": 4,
+        "model": {
+          "seconds": 4.59,
+          "tokens": 1404,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 25.72
+      },
+      {
+        "id": "youtube-dl-3",
+        "passed": false,
+        "attempts": [
+          {
+            "digest": "fbf5e7391adedadb903366162f38d66a7bb92353f425ef57877041dd540dafcc",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "2dad6f0b2d01f0876892498853a61ac06ea6c7fa0ff225af2192fef6c344c1ab",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "IndexError"
+          },
+          {
+            "digest": "bafdbf89e696b3b91238491c8ab76d32c3c6d5a03fd3c42cc28e845408899f56",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "test-failed"
+          },
+          {
+            "digest": "3c58d22a92dcd6848537c42177043ec8df82d4105f0ecaf3ca5c5442a46dcbf8",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 21,
+        "options": 12,
+        "skipped": 4,
+        "model": {
+          "seconds": 8.13,
+          "tokens": 595,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "elapsed_seconds": 25.23
+      }
+    ],
+    "metrics": {
+      "cases": 10,
+      "passed": 2,
+      "case_seconds": 234.85,
+      "calls": 8,
+      "tokens": 7016,
+      "skipped": 27,
+      "attempts": {
+        "blocked": 1,
+        "pass": 2,
+        "fail": 24
+      }
+    }
+  },
+  "targeted": {
+    "model": "lmstudio:google/gemma-4-e2b",
+    "budget": 4,
+    "results": [
+      {
+        "id": "youtube-dl-12",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "4e26551e05e437f543bebb69100a6cd5d8f4040a42b4773c7255e9a876cb5bc6",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "KeyError"
+          },
+          {
+            "digest": "1af3d6591e8ee5b4d2014145651e90ad2c8a56afc2a880e7502828cbaeed300c",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "KeyError"
+          },
+          {
+            "digest": "2d151a56697797ae9389eb345af8578ced84637f70d0d63dc94e7d14525fffb8",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "KeyError"
+          },
+          {
+            "digest": "249373b4a8d3f6129381c7aee0fea36dfa8fd57282a22c0634ae5d81dddec06f",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 365,
+        "options": 24,
+        "skipped": 8,
+        "model": {
+          "seconds": 65.39,
+          "tokens": 775,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "youtube_dl/YoutubeDL.py",
+        "line": 1081,
+        "elapsed_seconds": 108.68
+      }
+    ],
+    "metrics": {
+      "cases": 1,
+      "passed": 1,
+      "case_seconds": 108.68,
+      "calls": 1,
+      "tokens": 775,
+      "skipped": 8,
+      "attempts": {
+        "fail": 3,
+        "pass": 1
+      }
+    }
+  },
+  "background_before": {
+    "status": "needs_attention",
+    "test_examples": [
+      "total([10, 3, -1]) == 12"
+    ],
+    "fault_sites": [
+      {
+        "path": "prices.py",
+        "line": 2,
+        "function": "total",
+        "failed": 1,
+        "passed": 1,
+        "score": 0.707107
+      }
+    ],
+    "peak_context": 2886,
+    "model": "lmstudio:google/gemma-4-e2b",
+    "elapsed_seconds": 532.937,
+    "changed_paths": [
+      "prices.py"
+    ],
+    "resource_policy": {
+      "healthy": 2,
+      "cap": null,
+      "delay": 0,
+      "level": 0
+    },
+    "usage": {
+      "input_tokens": 28882,
+      "output_tokens": 5484,
+      "total_tokens": 34366,
+      "local_tokens": 34366,
+      "cloud_tokens": 0,
+      "cloud_input_tokens": 0,
+      "cloud_output_tokens": 0
+    },
+    "resources": [
+      {
+        "time": 1797138255,
+        "free_percent": 37,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15959127490,
+        "swapout_pages_per_second": null,
+        "thermal": "nominal",
+        "process_rss_bytes": 21839872,
+        "backend_rss_bytes": 386056192
+      },
+      {
+        "time": 1797138280,
+        "free_percent": 22,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15819467653,
+        "swapout_pages_per_second": 0,
+        "thermal": "nominal",
+        "process_rss_bytes": 25296896,
+        "backend_rss_bytes": 173326336
+      },
+      {
+        "time": 1797138294,
+        "free_percent": 24,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15798695362,
+        "swapout_pages_per_second": 0,
+        "thermal": "nominal",
+        "process_rss_bytes": 26099712,
+        "backend_rss_bytes": 157581312
+      },
+      {
+        "time": 1797138309,
+        "free_percent": 22,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15530333306,
+        "swapout_pages_per_second": 3611,
+        "thermal": "nominal",
+        "process_rss_bytes": 26361856,
+        "backend_rss_bytes": 159268864
+      },
+      {
+        "time": 1797138329,
+        "free_percent": 22,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15571154370,
+        "swapout_pages_per_second": 3836,
+        "thermal": "nominal",
+        "process_rss_bytes": 15630336,
+        "backend_rss_bytes": 110411776
+      },
+      {
+        "time": 1797138375,
+        "free_percent": 20,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15302918144,
+        "swapout_pages_per_second": 23140,
+        "thermal": "nominal",
+        "process_rss_bytes": 26083328,
+        "backend_rss_bytes": 148291584
+      },
+      {
+        "time": 1797138433,
+        "free_percent": 19,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15666574786,
+        "swapout_pages_per_second": 1956,
+        "thermal": "nominal",
+        "process_rss_bytes": 16678912,
+        "backend_rss_bytes": 123797504
+      },
+      {
+        "time": 1797138493,
+        "free_percent": 35,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16138570301,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 27852800,
+        "backend_rss_bytes": 124715008
+      },
+      {
+        "time": 1797138564,
+        "free_percent": 34,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16981950464,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 26017792,
+        "backend_rss_bytes": 157974528
+      },
+      {
+        "time": 1797138614,
+        "free_percent": 53,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16223693701,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 26132480,
+        "backend_rss_bytes": 132464640
+      },
+      {
+        "time": 1797138682,
+        "free_percent": 34,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17670801981,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 26460160,
+        "backend_rss_bytes": 123060224
+      }
+    ],
+    "job_status": "needs_attention",
+    "verified": "MISSING",
+    "clean": true,
+    "recovery": {
+      "verified_twice": true,
+      "clean_patch_check": true,
+      "hidden_passed": 2,
+      "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+    }
+  },
+  "background_after": {
+    "status": "paused",
+    "test_examples": [
+      "total([10, 3, -1]) == 12"
+    ],
+    "fault_sites": [
+      {
+        "path": "prices.py",
+        "line": 2,
+        "function": "total",
+        "failed": 1,
+        "passed": 1,
+        "score": 0.707107
+      }
+    ],
+    "peak_context": 2881,
+    "model": "lmstudio:google/gemma-4-e2b",
+    "elapsed_seconds": 605.247,
+    "changed_paths": [
+      "prices.py"
+    ],
+    "resource_policy": {
+      "healthy": 2,
+      "cap": null,
+      "delay": 0,
+      "level": 0
+    },
+    "usage": {
+      "input_tokens": 31320,
+      "output_tokens": 4756,
+      "total_tokens": 36076,
+      "local_tokens": 36076,
+      "cloud_tokens": 0,
+      "cloud_input_tokens": 0,
+      "cloud_output_tokens": 0
+    },
+    "resources": [
+      {
+        "time": 1797138912,
+        "free_percent": 34,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17685083586,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 17809408,
+        "backend_rss_bytes": 313851904
+      },
+      {
+        "time": 1797138951,
+        "free_percent": 24,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17280207421,
+        "swapout_pages_per_second": 0,
+        "thermal": "fair",
+        "process_rss_bytes": 21856256,
+        "backend_rss_bytes": 166920192
+      },
+      {
+        "time": 1797138974,
+        "free_percent": 19,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17376477184,
+        "swapout_pages_per_second": 16996,
+        "thermal": "fair",
+        "process_rss_bytes": 13451264,
+        "backend_rss_bytes": 131104768
+      },
+      {
+        "time": 1797139002,
+        "free_percent": 33,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17817602621,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 26148864,
+        "backend_rss_bytes": 154845184
+      },
+      {
+        "time": 1797139044,
+        "free_percent": 18,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17638359040,
+        "swapout_pages_per_second": 13884,
+        "thermal": "fair",
+        "process_rss_bytes": 12763136,
+        "backend_rss_bytes": 116637696
+      },
+      {
+        "time": 1797139091,
+        "free_percent": 49,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17311402557,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 23003136,
+        "backend_rss_bytes": 151584768
+      },
+      {
+        "time": 1797139137,
+        "free_percent": 20,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17221287936,
+        "swapout_pages_per_second": 44,
+        "thermal": "fair",
+        "process_rss_bytes": 22953984,
+        "backend_rss_bytes": 163381248
+      },
+      {
+        "time": 1797139180,
+        "free_percent": 34,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17637373378,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 25247744,
+        "backend_rss_bytes": 173047808
+      },
+      {
+        "time": 1797139211,
+        "free_percent": 20,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17075410042,
+        "swapout_pages_per_second": 5716,
+        "thermal": "fair",
+        "process_rss_bytes": 18137088,
+        "backend_rss_bytes": 164347904
+      },
+      {
+        "time": 1797139275,
+        "free_percent": 21,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 17017402818,
+        "swapout_pages_per_second": 7896,
+        "thermal": "fair",
+        "process_rss_bytes": 12664832,
+        "backend_rss_bytes": 131203072
+      },
+      {
+        "time": 1797139322,
+        "free_percent": 19,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16197416386,
+        "swapout_pages_per_second": 22636,
+        "thermal": "fair",
+        "process_rss_bytes": 22216704,
+        "backend_rss_bytes": 161349632
+      },
+      {
+        "time": 1797139361,
+        "free_percent": 20,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15851847680,
+        "swapout_pages_per_second": 10624,
+        "thermal": "fair",
+        "process_rss_bytes": 23396352,
+        "backend_rss_bytes": 149225472
+      },
+      {
+        "time": 1797139397,
+        "free_percent": 42,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16306143232,
+        "swapout_pages_per_second": null,
+        "thermal": null,
+        "process_rss_bytes": 23150592,
+        "backend_rss_bytes": 157368320
+      },
+      {
+        "time": 1797139425,
+        "free_percent": 48,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 15983506882,
+        "swapout_pages_per_second": null,
+        "thermal": "fair",
+        "process_rss_bytes": 23035904,
+        "backend_rss_bytes": 146882560
+      }
+    ],
+    "job_status": "needs_attention",
+    "verified": "MISSING",
+    "clean": true,
+    "recovery": {
+      "verified_twice": true,
+      "clean_patch_check": true,
+      "hidden_passed": 2,
+      "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+    }
+  }
+}

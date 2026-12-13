@@ -15,13 +15,15 @@ class Evidence:
         return self.passed | self.failed
 
 
-def search(groups, assess, budget=12):
+def search(groups, assess, budget=12, *, memory=None):
     """Keep a partial only if it fixes a test without losing any prior pass."""
     if not 1 <= budget <= 64 or not 1 <= len(groups) <= 24:
         raise ValueError("Expected 1–24 edit groups and 1–64 trial runs")
     baseline = assess({})
     if not baseline or not baseline.failed or baseline.failed & baseline.passed:
         raise ValueError("Need reproducible failures on the clean baseline")
+    known, remember = memory(baseline) if memory else (None, None)
+    skipped = []
     best, accepted, seen, history = {}, baseline, set(), []
     choices = {k: list(dict.fromkeys(values))[:8] for k, values in groups.items()}
     if any(not values for values in choices.values()):
@@ -33,11 +35,18 @@ def search(groups, assess, budget=12):
         if signature in seen or len(history) >= budget or not accepted.failed:
             return False
         seen.add(signature)
+        if known and (reason := known(proposal)):
+            skipped.append(dict(selection=proposal, reason=reason))
+            return False
         result = assess(proposal)
         valid = bool(result and result.tests == baseline.tests and not result.passed & result.failed)
         improves = valid and accepted.failed > result.failed
         history.append(dict(selection=proposal, valid=valid, accepted=improves,
                             remaining=sorted(result.failed) if valid else None))
+        if valid and remember and not result.failed < baseline.failed:
+            reason = "unchanged" if baseline.failed == result.failed else "regression"
+            remember(proposal, reason)
+            history[-1]["reason"] = reason
         if improves:
             best, accepted = proposal, result
         return improves
@@ -56,6 +65,6 @@ def search(groups, assess, budget=12):
                 break
     replay = assess(best) if best else None
     stable = bool(replay and replay == accepted)
-    return dict(initial=sorted(baseline.failed), trials=history, selected=best if stable else {},
+    return dict(skipped=skipped, initial=sorted(baseline.failed), trials=history, selected=best if stable else {},
                 remaining=sorted(accepted.failed if stable else baseline.failed),
                 stable=stable, passed=stable and not accepted.failed)

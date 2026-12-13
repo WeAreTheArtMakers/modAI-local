@@ -102,8 +102,10 @@ class LocalInferenceScheduler:
     def __init__(self, runtime: ModelRuntime, *, max_waiters: int = 8,
                  wait_timeout: float = 720.0,
                  probe: Callable[[], ResourceSnapshot] = mac_resource_snapshot,
-                 minimum_free_percent: int = 12, prepare: Callable[[], None] | None = None) -> None:
+                 minimum_free_percent: int = 12, pace: dict | None = None, prepare: Callable[[], None] | None = None) -> None:
         self.prepare = prepare
+        self.pace = pace
+        self.last_call = None
         self.runtime = runtime
         self.provider = runtime.provider
         self.client = getattr(runtime, "client", None)
@@ -198,6 +200,12 @@ class LocalInferenceScheduler:
                     self._condition.wait_for(lambda: self._cancelled, timeout=2 ** (attempt + 1))
                     if self._cancelled:
                         raise InferencePaused("local inference was cancelled")
+            if self.pace and self.last_call is not None:
+                remaining = self.pace.get("delay", 0) - (time.monotonic() - self.last_call)
+                if remaining > 0:
+                    with self._condition:
+                        if self._condition.wait_for(lambda: self._cancelled, timeout=remaining):
+                            raise InferencePaused("local inference was cancelled")
             kwargs = {"on_text": on_text, "max_output_tokens": max_output_tokens}
             if self._reduced_context:
                 kwargs["_reduced_context"] = _reduced_context
@@ -213,6 +221,7 @@ class LocalInferenceScheduler:
             return self.runtime.generate(messages, tools, **kwargs)
         finally:
             with self._condition:
+                self.last_call = time.monotonic()
                 self._active = False
                 self._owner = None
                 self._condition.notify_all()

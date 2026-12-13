@@ -5,7 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from modai.core.checkpoints import Checkpoints, replace_bytes
+from modai.core.checkpoints import Checkpoints
 from modai.core.decisions import test_file
 from modai.core.work_plan import FILE
 from modai.orchestration.durable import git, isolated_copy
@@ -63,7 +63,11 @@ def search_stage(source, checkout, runs, run_dir, state, profile, deadline):
         probes=state.get("probes"),
         targets=allowed,
     )
-    stage.update(status="no_match", trials=len(report.get("trials", [])))
+    stage.update(
+        status="no_match",
+        trials=len(report.get("trials", [])),
+        known_failures_skipped=len(report.get("skipped", [])),
+    )
     if (
         not report.get("passed")
         or not report.get("patch")
@@ -101,11 +105,10 @@ def search_stage(source, checkout, runs, run_dir, state, profile, deadline):
         ):
             raise ValueError("Unexpected candidate scope or modified target")
         journal = Checkpoints(checkout, run_dir, profile)
-        for name in files:
-            path = checkout / name
-            content = (tree / name).read_bytes()
-            journal.before_write(path, content)
-            replace_bytes(path, content, path.stat().st_mode)
-            state.setdefault("changed_paths", []).append(name)
+        journal.apply_group(
+            {name: (tree / name).read_bytes() for name in files},
+            {name: git(checkout, "show", "HEAD:" + name) for name in files},
+        )
+        state.setdefault("changed_paths", []).extend(files)
         stage.update(status="candidate", paths=files)
         return True

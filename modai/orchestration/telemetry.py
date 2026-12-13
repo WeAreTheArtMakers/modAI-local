@@ -52,6 +52,7 @@ def sample(snapshot):
 
 def monitor(probe, state):
     from dataclasses import replace
+    from modai.core.budget import adapt_resources
     from modai.orchestration.scheduler import InferencePaused
 
     def measured():
@@ -65,7 +66,8 @@ def monitor(probe, state):
             raise InferencePaused("thermal pressure: critical")
         if heat == "serious":
             # Keep true memory readings in the log. Signal throttle to the scheduler.
-            return replace(snapshot, thermal=heat)
+            snapshot = replace(snapshot, thermal=heat)
+        adapt_resources(snapshot, state)
         return snapshot
 
     return measured

@@ -1,5 +1,7 @@
 # MODAI Local · 12–13 Aralık 2026 deney raporu
 
+[Otonom depo onarımı, başarısız yama belleği ve 1,11 milyon tokenlık Git geçmişi](autonomous.md)
+
 ## Sekiz saatlik yerel dayanıklılık ölçümü
 
 12 Aralık 23.32.16 ile 13 Aralık 07.32.16 arasında İstanbul saatiyle çalıştı. [Ham sonuç dosyası](soak-8h.json) UTC zamanlarını içeriyor. Kaynak uygulama sürümü `fe9fae6` idi. Yeni özelliklerin ayrı [canlı panel testi](panel-smoke.json) ve otomatik testleri bu süreye dahil edilmedi.

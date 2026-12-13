@@ -1368,8 +1368,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             self.event('ok' if data.get('verdict') == 'PASS' else 'warn',
                        f"VISUAL {data.get('verdict')} · {data.get('score', data.get('reason', ''))}")
         elif event.kind == "no_progress":
-            self.event("warn", self.t("İlerleme koruması somut dosya değişikliği istedi",
-                                      "No-progress guard requested a concrete file change"))
+            self.event("warn", self.t("İlerleme durdu. Ajan bir sonraki adımı yeniden değerlendiriyor.",
+                                      "Repeated actions detected. Reassessing the next step."))
         elif event.kind == "context_compacted":
             self.event("detail", self.t("Bağlam güvenle sıkıştırıldı", "Context compacted safely"))
         elif event.kind == "redundant_tool_batch_rejected":
@@ -1502,6 +1502,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 "project_results": {m: [sum(rows), len(rows)] for m, rows in evidence.items()}}
 
     def _execute_harness(self, run_dir: Path, state: dict[str, Any], resume: bool) -> str:
+        if getattr(self, "on_run", None):
+            self.on_run(run_dir.name)
         plan = state.get("model_plan", {})
         original = self.settings.model
         source = get_workspace()
@@ -1549,6 +1551,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         try:
             if state.get("isolated"):
                 self.change_workspace(isolated_copy(source, run_dir, state))
+                if resume and state.get("auto_rollback"):
+                    journal = Checkpoints(get_workspace(), run_dir, self.settings.privacy_profile)
+                    if journal.data.get("applying"):
+                        state["interrupted_group"] = journal.recover_group()
+                        state.pop("search_stage", None)
+                    elif set(journal.data.get("group", [])) - set(state.get("changed_paths", [])):
+                        # Files landed before the run state was durably updated.
+                        state["interrupted_group"] = journal.restore()
+                        state.pop("search_stage", None)
                 self._save_state(run_dir, state)
                 self.event("score", f"ISOLATED · {get_workspace()}")
             if state.get("protect_tests") and "test_baseline" not in state:
@@ -1568,6 +1579,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         trace = diagnose(source,RUNS,self.settings.privacy_profile,data_flow=True)
                         state["data_flow"] = trace.get("data_flow", [])[:6]
                         state["fault_sites"] = trace["sites"][:5]
+                        state["test_examples"] = trace.get("examples", [])
                     except (ValueError,RuntimeError,OSError) as exc:
                         self.event("warn",f"Optional trace skipped · {redact(str(exc))[:120]}")
             if state.get("dynamic_load"):
@@ -1725,7 +1737,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if warning:
                 self.event("warn", warning)
         if adaptive:
-            context_size = load_context(context_size, snapshot)
+            from modai.core.budget import adapt_resources
+            policy = adapt_resources(snapshot, state)
+            context_size = min(load_context(context_size, snapshot), policy["cap"] or context_size)
         if state.get("dynamic_context"):
             context_size = task_context(context_size, snapshot, write=state.get("write_allowed", False),
                                         files=len(set(FILE.findall(state["task"]))), task_chars=len(state["task"]),
@@ -1745,7 +1759,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 def prepare():
                     slot.activate(model_runtime.client, model_runtime.model, context_size)
             return LocalInferenceScheduler(model_runtime, wait_timeout=self.settings.model_timeout_seconds,
-                                           probe=probe, prepare=prepare)
+                                           probe=probe, prepare=prepare,
+                                           pace=state.get("resource_policy") if adaptive else None)
 
         runtime = scheduled(local_runtime) if orchestra or slot or self.autonomous or adaptive else local_runtime
         delegate_runtime = runtime
@@ -1806,6 +1821,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         harness.work_plan = state.get("work_plan", [])
         harness.control = getattr(self, "turn_control", None)
         harness.deadline = self.deadline
+        harness.confirm_repair = bool(self.auto_mode and state.get("low_memory") and not orchestra)
         harness.stall_handoff = bool(self.auto_mode and (state.get("fault_sites")
             or (self.settings.fallback_model and not state.get("model_plan",{}).get("switched"))))
         if harness.archive:
@@ -1850,6 +1866,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         harness.project_memory = "\n".join(hints)[:1050] + "\n" + harness.project_memory[:740]
             except (ValueError, OSError, sqlite3.Error) as exc:
                 self.event("warn", str(exc))
+        if state.get("test_examples"):
+            examples = " | ".join(state["test_examples"])[:360]
+            harness.project_memory = "Examples from failing tests (verify): " + examples + "\n" + harness.project_memory
         if state.get("impact_preview"):
             impact = state["impact_preview"]
             harness.project_memory = ("Static impact estimate · " + json.dumps(
@@ -3884,6 +3903,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--after", metavar="JOB", help="Üst görevin doğrulanmış yamasından devam et")
     parser.add_argument("--auto-mode", action="store_true", help="Uzun görevde izolasyon, planlama, bellek ve kontrollü yeniden deneme")
     parser.add_argument("--granularity", choices=["file","function","line"],default="file",help="Yama birleştirme düzeyi")
+    parser.add_argument("--background", action="store_true", help="Submit a local auto-mode job to macOS launchd")
+    parser.add_argument("--jobs", action="store_true", help="Show background jobs for this workspace")
     parser.add_argument("--panel", action="store_true", help="Start live project controls")
     parser.add_argument("--panel-host", default="127.0.0.1")
     parser.add_argument("--panel-port", type=int, default=8765)
@@ -3909,6 +3930,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--review-conflicts", action="store_true", help="Çelişkili notları yerel modelle incele")
     parser.add_argument("--dynamic-context", action="store_true", help="Görev için 2K, 4K veya 8K bağlam seç")
     parser.add_argument("--distill", action="store_true", help="Bellekteki tekrarları, çelişkileri ve güncel kararları göster")
+    parser.add_argument("--recover-verified", metavar="RUN", help="Replay a verified single-file checkpoint after a stalled acceptance run")
     parser.add_argument("--search-patches", nargs="+", metavar="RUN", help="İzole Python yamalarını pytest ile birleştir")
     parser.add_argument("--search-budget", type=int, default=12, help="En fazla 1–64 yama denemesi")
     parser.add_argument("--regression-tests", metavar="RUN", help="Kabul hatasından doğrulanmış pytest örneği çıkar")
@@ -3999,9 +4021,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def main(argv: list[str] | None = None, *, on_run=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     try:
+        if args.background:
+            from modai.orchestration.background import validate_options
+            validate_options(args, parser.parse_args([]))
         settings = load_settings()
         if args.internet:
             settings.internet_enabled = True
@@ -4116,6 +4143,29 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(SkillRegistry(Path(settings.workspace), trust_project=settings.trust_project_skills).report(), indent=2))
             return 0
         settings.validate()
+        if args.background or args.jobs:
+            from modai.orchestration.background import jobs, submit
+            base = RUNS.parent / "jobs"
+            workspace = Path(settings.workspace).resolve()
+            if args.jobs:
+                if args.background or args.task:
+                    raise ValueError("Use --jobs separately")
+                result = jobs(base, workspace)
+            else:
+                if (not args.auto_mode or args.allow_cloud or args.internet or not args.workspace
+                        or argv.count("--background") != 1 or args.task == ["doctor"]):
+                    raise ValueError("Use --background --auto-mode --allow-write for a local project task")
+                child = argv.copy()
+                child.remove("--background")
+                if "--workspace" in child:
+                    child[child.index("--workspace") + 1] = str(workspace)
+                elif any(a.startswith("--workspace=") for a in child):
+                    child = ["--workspace=" + str(workspace) if a.startswith("--workspace=") else a for a in child]
+                else:
+                    raise ValueError("Use the full --workspace option")
+                result = submit(base, workspace, child)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
         ui = TerminalUI(not args.no_color, settings.language)
         ui.expanded = args.verbose
         orchestrator = Orchestrator(
@@ -4123,6 +4173,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         orchestrator.forced_skills = args.skill[:3]
         orchestrator.explicit_model = bool(args.model)
+        orchestrator.on_run = on_run
         orchestrator.auto_mode = args.auto_mode
         orchestrator.hybrid_auto = args.auto_mode and args.allow_cloud
         if args.auto_mode:
@@ -4170,14 +4221,18 @@ def main(argv: list[str] | None = None) -> int:
             result = diagnose(get_workspace(),RUNS,settings.privacy_profile,args.repair_search,args.search_budget,data_flow=args.data_flow)
             print(json.dumps(result,indent=2,ensure_ascii=False))
             return int(not result.get("passed",True))
-        elif args.search_patches or args.regression_tests:
+        elif args.search_patches or args.regression_tests or args.recover_verified:
             from modai.orchestration.patch_search import combine, regression
             if (args.task or args.read_only or not args.allow_write or not settings.trust_project_commands
-                    or (args.search_patches and args.regression_tests)):
+                    or sum(bool(x) for x in (args.search_patches, args.regression_tests, args.recover_verified)) != 1):
                 raise ValueError("Use one replay action with --allow-write --trust-project-commands in a trusted repository")
             root = get_workspace()
-            data = (combine(root, RUNS, args.search_patches, settings.privacy_profile, args.search_budget, args.granularity)
-                    if args.search_patches else regression(root, RUNS, args.regression_tests, settings.privacy_profile))
+            if args.recover_verified:
+                data = combine(root, RUNS, [args.recover_verified], settings.privacy_profile, 1, checkpoint=True)
+            elif args.search_patches:
+                data = combine(root, RUNS, args.search_patches, settings.privacy_profile, args.search_budget, args.granularity)
+            else:
+                data = regression(root, RUNS, args.regression_tests, settings.privacy_profile)
             print(json.dumps(data, ensure_ascii=False, indent=2))
             return int(not data.get("passed", True))
         elif args.estimate is not None:
@@ -4304,7 +4359,7 @@ def main(argv: list[str] | None = None) -> int:
                 'impact_preview': state.get('impact_preview'), 'reduced_failure': state.get('reduced_failure'),
                 'context_budget': state.get('context_budget'), 'peak_context': state.get('peak_context'),
                 'decision_rules': state.get('decision_rules'), 'memory_conflicts': state.get('memory_conflicts'),
-                'resources': state.get('resources', [])[-3:], 'fault_sites': state.get('fault_sites'), 'data_flow': state.get('data_flow'),
+                'resources': state.get('resources', [])[-3:], 'resource_policy': state.get('resource_policy'), 'test_examples': state.get('test_examples'), 'fault_sites': state.get('fault_sites'), 'data_flow': state.get('data_flow'),
                 'inherited_paths': state.get('inherited_paths'), 'memory_care': state.get('memory_care'), 'search_stage': state.get('search_stage'),
                 'independent_review': state.get('independent'), 'protected_files': len(state.get('test_baseline', {})),
                 'strategy': state.get('strategy'),

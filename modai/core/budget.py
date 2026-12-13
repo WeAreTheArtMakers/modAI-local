@@ -39,3 +39,23 @@ def task_context(cap, snapshot, *, write, files, task_chars, previous=0, review=
         if n <= min(cap, desired):
             return n
     return cap
+
+
+def adapt_resources(snapshot, state):
+    """Latch pressure until two consecutive healthy samples. Context changes at attempt boundaries."""
+    policy = state.setdefault("resource_policy", {})
+    free, rate = snapshot.free_percent, snapshot.swapout_pages_per_second or 0
+    heat = getattr(snapshot, "thermal", None)
+    if heat == "serious" or (free is not None and (free < 18 or (free < 30 and rate >= 32))):
+        policy.update(level=2, healthy=0)
+    elif free is not None and free < 27:
+        policy.update(level=max(1, policy.get("level", 0)), healthy=0)
+    elif free is not None and free >= 30 and rate < 16:
+        policy["healthy"] = min(2, policy.get("healthy", 0) + 1)
+        if policy["healthy"] == 2:
+            policy["level"] = 0
+    else:
+        policy["healthy"] = 0
+    level = policy.get("level", 0)
+    policy.update(cap=(None, 6144, 4096)[level], delay=(0, 1, 4)[level])
+    return policy

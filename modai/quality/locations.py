@@ -8,6 +8,7 @@ from pathlib import Path
 
 from modai.core.decisions import test_file
 from modai.quality.edits import scopes
+from modai.quality.contracts import infer
 from modai.security import sensitive_path
 
 
@@ -90,6 +91,7 @@ def locate(root, profile, data_flow=False):
         tests=len(records),
         failures=sum(r[1] for r in records),
         sites=rank(records, root, profile),
+        examples=infer(records, root, profile),
     )
     if data_flow:
         allowed = {row["path"] for row in report["sites"]}

@@ -177,6 +177,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.budget = {}
         self.last_latency = 0
         self.probes = None
+        self.confirm_repair = False
         self.independent = False
         self.deadline = None
         self.recalled = ""
@@ -552,6 +553,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             self._messages.append(message)
             self._append(message)
 
+        confirm_next = False
+        confirmation_used = False
         for turns in range(1, self.max_turns + 1):
             if self.control:
                 self.control.boundary(turns, self.deadline, lambda: self.session.aborted)
@@ -563,6 +566,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
 
             steering_items = self.session.take_steering()
             if steering_items:
+                confirmation_used = True
                 report = None
                 self._verification_cache = None
                 repair_count = 0
@@ -641,6 +645,15 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 if response:
                     recovered_constants = True
                     _repair_mode = True
+            if confirm_next and not confirmation_used and not resume and not _repair_mode:
+                from .repair_decision import decide
+                confirmation_used = True
+                try:
+                    response = decide(self, self._verification_cache[2])
+                except (RuntimeError, TypeError, ValueError, OSError) as exc:
+                    return self._timeout_result(exc, report, turns)
+                if response is None and self.deadline and time.monotonic() >= self.deadline:
+                    return self._result("paused", "Time budget reached. Resume from the saved session.", report, turns)
             if response is None:
                 response, report, early_result = self._request_model(
                     _active_schemas, turns, report, completion_candidate)
@@ -899,6 +912,11 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     last_tool_name = call.name
                     last_args = dict(call.arguments) if isinstance(call.arguments, dict) else {}
 
+                confirm_next = bool(
+                    self.confirm_repair and repair_request and self.probes and last_tool_name == "verify"
+                    and ok and getattr(self, "_verification_cache", None)
+                    and self._verification_cache[2].verdict == "PASS"
+                )
                 if invalid_limit_reached:
                     self.handoff_reason = "invalid_calls"
                     report = self._verify()
@@ -1013,7 +1031,13 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     last_progress = current_progress
 
                 if stalled >= 2:
-                    if existing:
+                    if self.coding_tools.mutated_paths:
+                        nudge_content = (
+                            "NO-PROGRESS GUARD: changes already exist. Stop repeated inspections. "
+                            "If all requirements are met, return a brief final answer now. "
+                            "Only change code again for a specific unmet requirement or failing check."
+                        )
+                    elif existing:
                         nudge_content = edit_hint
                     elif self.coding_tools.policy.capabilities.write:
                         nudge_content = (
@@ -1049,6 +1073,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             if report.verdict == "PASS":
                 follow_up = self.session.take_follow_up()
                 if follow_up:
+                    confirmation_used = True
                     self._verification_cache = None
                     report = None
                     repair_count = 0

@@ -82,6 +82,14 @@ def parse_tests(script):
     return [engine, "-q", *(["-o", "addopts="] if engine == "pytest" else []), *tests]
 
 
+def split_trace(raw):
+    before, marker, rest = raw.partition("\nMODAI_TRACE=")
+    if not marker:
+        return raw, []
+    data, _, after = rest.partition("\n")
+    return before + "\n" + after, json.loads(data)
+
+
 def classify(code, log):
     if code == 0 and re.search(r"\d+ skipped|skipped=|xfailed", log):
         return "skipped"
@@ -173,6 +181,10 @@ def execute(args, key, bug, tree, tests, stage, image, candidate=None, native=No
         return "timeout"
     with log.open("rb") as handle:
         handle.seek(max(0, log.stat().st_size - 300000))
+        if stage == "discover":
+            handle.seek(0)
+            output, _ = split_trace(handle.read(8_000_000).decode(errors="replace"))
+            return classify(proc.returncode, output)
         return classify(proc.returncode, handle.read().decode(errors="replace"))
 
 
