@@ -253,9 +253,20 @@ class ToolRegistry:
         if cache_key:
             cached = self.evidence.get(cache_key)
             if cached is not None:
-                return {'cached': True, 'path': cached.get('path'),
-                        'summary': 'Unchanged evidence already read in this session. Reuse previous result.',
-                        'content': str(cached.get('content', ''))[:200]}
+                preview = {'cached': True, 'path': cached.get('path'),
+                           'summary': 'Unchanged evidence already read in this session. Reuse previous result.',
+                           'content': str(cached.get('content', ''))[:200]}
+                if name == "read":
+                    # Do not present a cut line as an exact edit anchor.
+                    clipped = len(cached["content"]) > 200
+                    if clipped:
+                        preview["content"] = preview["content"].rpartition("\n")[0]
+                    start = cached["start_line"]
+                    preview.update(start_line=start,
+                                   end_line=start + len(preview["content"].splitlines()) - 1,
+                                   total_lines=cached["total_lines"],
+                                   truncated=clipped or cached["truncated"])
+                return preview
         if name == "delegate":
             if not callable(self.delegate):
                 raise RuntimeError("delegate runtime is unavailable")
@@ -326,7 +337,11 @@ class ToolRegistry:
         return result
 
     @staticmethod
-    def model_result(result: dict[str, Any], limit: int = 8_000) -> str:
+    def model_result(result: dict[str, Any], limit: int = 8_000, *, tool_name: str = "") -> str:
+        if ALIASES.get(tool_name, tool_name) == "read" and "content" in result:
+            # Keep line coordinates as metadata while giving the writer exact source text.
+            source_lines = [line.partition(" | ")[2] for line in result["content"].split("\n")]
+            result = {**result, "content": "\n".join(source_lines)}
         value = json.dumps(redact_data(result), ensure_ascii=False, separators=(",", ":"))
         if len(value) <= limit:
             return value

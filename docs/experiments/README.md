@@ -1,5 +1,7 @@
 # MODAI Local · 12–13 Aralık 2026 deney raporu
 
+[MODAI depo denetimi ve 4.096 token bağlamda kesilen çağrıların kurtarılması](self-audit.md)
+
 [Doğrulanmış görev tamamlama, zincirleme onarım ve Gemma 4 E2B ölçümleri](completion.md)
 
 [Otonom depo onarımı, başarısız yama belleği ve 1,11 milyon tokenlık Git geçmişi](autonomous.md)

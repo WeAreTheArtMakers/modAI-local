@@ -901,7 +901,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         self._duplicate_reads += 1
 
                     model_content = self.registry.model_result(
-                        result, limit=max(256, batch_output_remaining)
+                        result, limit=max(256, batch_output_remaining), tool_name=call.name
                     )
                     batch_output_remaining = max(0, batch_output_remaining - len(model_content))
                     if batch_output_remaining == 0:

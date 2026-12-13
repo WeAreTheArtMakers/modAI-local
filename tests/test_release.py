@@ -1,3 +1,4 @@
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -153,22 +154,27 @@ def test_cloud_adapters(provider, monkeypatch):
         client.chat(messages=[dict(role="user", content="-----BEGIN PRIVATE KEY-----")])
 
 
-@pytest.mark.parametrize("cloud", [False, True])
-def test_writer_and_advisors(repo, monkeypatch, cloud):
-    monkeypatch.setattr(providers, "api_key_for", lambda provider: "dummy")
+@pytest.mark.parametrize("provider", [None, "openai", "anthropic", "google", "groq"])
+def test_writer_and_advisors(repo, monkeypatch, provider):
+    credential = "fixture-only-credential"
+    monkeypatch.setattr(providers, "api_key_for", lambda provider: credential)
     monkeypatch.setattr(
         orchestrator,
         "load_settings",
         lambda: Settings(
             workspace=str(repo),
-            cloud_enabled=cloud,
-            cloud_provider="openai",
+            cloud_enabled=provider is not None,
+            cloud_provider=provider or "openai",
             cloud_model="demo",
         ),
     )
     calls = []
 
-    def request(self, url, payload, headers):
+    def request(req, timeout):
+        assert req.get_method() == "POST" and timeout > 0
+        payload = json.loads(req.data)
+        assert credential not in req.full_url and credential not in str(payload)
+        assert any(credential in value for _, value in req.header_items())
         calls.append(payload)
         if len(calls) <= 3:
             assert "items[:1]" not in str(payload)
@@ -185,9 +191,29 @@ def test_writer_and_advisors(repo, monkeypatch, cloud):
             )
         else:
             text = "Done."
-        return {"output_text": text, "usage": {"input_tokens": 20, "output_tokens": 5}}
+        usage = dict(input_tokens=20, output_tokens=5)
+        replies = dict(
+            openai=dict(
+                status="completed",
+                output=[dict(content=[dict(type="output_text", text=text)])],
+                usage=usage,
+            ),
+            anthropic=dict(
+                stop_reason="end_turn", content=[dict(type="text", text=text)], usage=usage
+            ),
+            google=dict(
+                candidates=[dict(finishReason="STOP", content=dict(parts=[dict(text=text)]))],
+                usageMetadata=dict(promptTokenCount=20, candidatesTokenCount=5),
+            ),
+            groq=dict(
+                choices=[dict(finish_reason="stop", message=dict(content=text))],
+                usage=dict(prompt_tokens=20, completion_tokens=5),
+            ),
+        )
+        return io.BytesIO(json.dumps(replies[provider]).encode())
 
-    monkeypatch.setattr(providers.CloudClient, "_request", request)
+    # Exercise request serialization and provider decoding without sending data.
+    monkeypatch.setattr(providers, "urlopen", request)
     rc = orchestrator.main(
         [
             "--workspace",
@@ -208,7 +234,7 @@ def test_writer_and_advisors(repo, monkeypatch, cloud):
             "Fix prices.py",
         ]
     )
-    if not cloud:
+    if provider is None:
         assert rc != 0 and not calls
         return
     assert rc == 0

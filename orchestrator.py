@@ -3989,6 +3989,7 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="MODAI persistent local coding and agent harness")
     parser.add_argument("task", nargs="*", help="Görev; verilmezse ok tuşlu ana sayfa açılır")
+    parser.add_argument("--shell", action="store_true", help="Open the line-based command prompt when no task is given")
     queue = parser.add_mutually_exclusive_group()
     parser.add_argument("--after", metavar="JOB", help="Üst görevin doğrulanmış yamasından devam et")
     parser.add_argument("--auto-mode", action="store_true", help="Uzun görevde izolasyon, planlama, bellek ve kontrollü yeniden deneme")
@@ -4526,8 +4527,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             status = getattr(orchestrator, "_last_harness_status", None)
             ui.final(answer, status=status)
             return 0 if status in (None, "completed") else 1
-        elif interactive_terminal():
-            dashboard_loop(orchestrator, ui, Dashboard(not args.no_color, language=settings.language))
+        elif not args.shell and interactive_terminal():
+            try:
+                dashboard_loop(orchestrator, ui, Dashboard(not args.no_color, language=settings.language))
+            except EOFError:
+                Dashboard.clear()
         else:
             command_shell(orchestrator, ui)
         return 0

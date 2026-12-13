@@ -247,6 +247,19 @@ def test_cutoff_resumes_with_one_complete_edit(tmp_path):
     assert "incomplete" not in [m.get("content") for m in agent.session.messages()]
 
 
+def test_writer_read_keeps_source_indentation_separate_from_line_numbers(tmp_path):
+    (tmp_path / "total.py").write_text("def total():\n    return 2\n")
+    agent = CodingHarness(
+        runtime=ScriptedRuntime([]), workspace=tmp_path, run_dir=tmp_path / ".run",
+        task="Fix total.py",
+    )
+    result = agent.coding_tools.read("total.py")
+    writer_result = json.loads(agent.registry.model_result(result, tool_name="read"))
+    assert writer_result["content"] == "def total():\n    return 2"
+    assert writer_result["start_line"] == 1 and writer_result["end_line"] == 2
+    assert result["content"] == "    1 | def total():\n    2 |     return 2"
+
+
 def test_probe_rejects_optional_function_without_rejection_examples(tmp_path):
     root = tmp_path.resolve()
     (root / "p.py").write_text("raise RuntimeError('must not import')\n")

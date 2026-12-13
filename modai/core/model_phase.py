@@ -10,11 +10,11 @@ class ModelPhase:
     def _request_model(self, schemas: list[dict[str, Any]], turns: int,
                        report: Any, completion_candidate: bool) -> tuple[Any, Any, Any]:
         retry = 0
-        regenerate = False
-        recovering_length = False
+        recovery = None
+        recover_tools = getattr(self, "recover_tools", False)
         while True:
             self._model_calls += 1
-            self.events.emit("model_started", turn=turns, attempt=retry + 1)
+            self.events.emit("model_started", turn=turns, attempt=retry + 1 + int(recovery is not None))
             try:
                 gen_kw: dict[str, Any] = {
                     "on_text": lambda text: self.events.emit("text_delta", text=text),
@@ -24,57 +24,52 @@ class ModelPhase:
                 if self._reduced_context_retry and self._runtime_reduced_ctx:
                     gen_kw["_reduced_context"] = True
                 prompt = self._prompt(schemas)
-                if recovering_length:
-                    prompt = [*prompt, {"role": "user", "content":
-                              "Output limit reached. Discard the partial answer. Use one short native "
-                              "tool call or a one-sentence answer. No analysis or repeated reads."}]
+                if recovery:
+                    prompt = [*prompt, {"role": "user", "content": recovery}]
                     gen_kw.update(think_override=False, stream_override=False)
-                if regenerate:
-                    prompt = [*prompt, {"role": "user", "content":
-                              "The last request was invalid and discarded. Generate one small complete "
-                              "tool call from scratch. Use only the allowed schemas."}]
-                    gen_kw.update(think_override=False, stream_override=False)
-                recover = (schemas and getattr(self, "recover_tools", False)
-                           and not getattr(self, "_tool_recovery_used", False)
-                           and (not self.deadline or time.monotonic() < self.deadline))
                 try:
                     response = self.runtime.generate(prompt, schemas, **gen_kw)
                 except ToolCompatibilityError as exc:
-                    if not recover or not hasattr(exc, "rejected"):
+                    if not hasattr(exc, "rejected"):
                         raise
-                    rejected = exc.rejected
+                    response = exc.rejected
+                    if not recover_tools:
+                        self._record_usage(response)
+                        raise
+                    invalid_tool = True
                 else:
-                    rejected = response if response.tool_calls and (
-                        response.truncated or any(c.argument_error for c in response.tool_calls)) else None
-                    if (response.truncated and not response.tool_calls
-                            and getattr(self, "recover_tools", False)
-                            and getattr(self, "recover_length", False)
-                            and not recovering_length and not regenerate
-                            and not self.session.aborted and not self.session.pending()
-                            and (not self.deadline or time.monotonic() < self.deadline)):
-                        self._record_usage(response)
-                        recovering_length = True
-                        self.events.emit("length_recovery", turn=turns, tokens=response.usage.output_tokens)
-                        tool_tokens = len(str(schemas)) // 4
-                        self.compact(tool_tokens + 96)
-                        if self.budget:
-                            from .context import estimated_tokens
-                            available = self.context.max_tokens - tool_tokens - estimated_tokens(self._prompt(schemas)) - 192
-                            if available < 128:
-                                return None, report, self._result("paused", "Insufficient recovery context.", report, turns)
-                            self.budget["output"] = min(self.budget["output"], available)
-                        continue
-                    if recovering_length and response.truncated:
-                        self._record_usage(response)
-                        raise ToolCompatibilityError("Output limit hit twice. No partial response executed.")
-                if recover and rejected is not None:
-                    self._record_usage(rejected)
-                    self._tool_recovery_used = regenerate = True
-                    self.events.emit("invalid_tool_regenerated", turn=turns)
-                    continue
-                if regenerate and (response.truncated or any(c.argument_error for c in response.tool_calls)):
+                    # Without opt-in recovery the harness still drops truncated
+                    # native batches. A malformed argument invalidates its peers.
+                    invalid_tool = (any(c.argument_error for c in response.tool_calls)
+                                    or bool(recover_tools and response.truncated and response.tool_calls))
+                length_cut = (response.truncated and not response.tool_calls
+                              and (recovery is not None or (recover_tools and getattr(self, "recover_length", False))))
+                if invalid_tool or length_cut:
                     self._record_usage(response)
-                    raise ToolCompatibilityError("Regenerated tool response incomplete. No calls executed.")
+                    # One fresh generation per turn. Neither mixed batches nor
+                    # incomplete retries may reach tool dispatch or chat history.
+                    if (recovery or not recover_tools or (invalid_tool and not schemas)
+                            or self.session.aborted or self.session.pending()
+                            or (self.deadline and time.monotonic() >= self.deadline)):
+                        raise ToolCompatibilityError("Incomplete response discarded. No calls executed.")
+                    if invalid_tool:
+                        recovery = ("The last request was invalid and discarded. Generate one small complete "
+                                    "tool call from scratch. Use only the allowed schemas.")
+                        self.events.emit("invalid_tool_regenerated", turn=turns)
+                    else:
+                        recovery = ("Output limit reached. Discard the partial answer. Use one short native "
+                                    "tool call or a one-sentence answer. No analysis or repeated reads.")
+                        self.events.emit("length_recovery", turn=turns, tokens=response.usage.output_tokens)
+                    tool_tokens = len(str(schemas)) // 4
+                    if length_cut or self.context.needs_compaction(self._messages, tool_tokens + 96):
+                        self.compact(tool_tokens + 96)
+                    if self.budget:
+                        from .context import estimated_tokens
+                        available = self.context.max_tokens - tool_tokens - estimated_tokens(self._prompt(schemas)) - 192
+                        if available < 128:
+                            return None, report, self._result("paused", "Insufficient recovery context.", report, turns)
+                        self.budget["output"] = min(self.budget["output"], available)
+                    continue
                 self._reduced_context_retry = False
                 return response, report, None
             except Exception as exc:
@@ -99,7 +94,7 @@ class ModelPhase:
                 before_compact = len(self._messages)
                 self.compact()
                 after_compact = len(self._messages)
-                recovery: dict[str, Any] = {
+                retry_message: dict[str, Any] = {
                     "role": "user",
                     "content": (
                         f"LOCAL MODEL REQUEST RECOVERY {retry}/{self.model_retries}. "
@@ -109,11 +104,11 @@ class ModelPhase:
                     ),
                 }
                 if report is not None and report.verdict != "PASS":
-                    recovery["content"] += "\n" + self._verification_message(report).get(
+                    retry_message["content"] += "\n" + self._verification_message(report).get(
                         "content", ""
                     )
-                self._messages.append(recovery)
-                self._append(recovery)
+                self._messages.append(retry_message)
+                self._append(retry_message)
                 self.events.emit(
                     "model_retry",
                     attempt=retry,

@@ -26,9 +26,23 @@ Select **TR** or **EN** in the header to switch the guide, captions, command exa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
+## Choose who writes the code
+
+Run `modai` in the project directory to pick a model or `modai --shell` for a text prompt. Use `/cloud setup` in the shell only if you want a provider. Start with one failing example and tell the writer which behavior must stay unchanged.
+
+| Workflow | Writer | Good starting point |
+| --- | --- | --- |
+| Local, no API account | LM Studio or Ollama | [Solo repair](#overnight-coding-with-a-small-model) with `--low-memory` for LM Studio or `--adaptive-resources` for Ollama. On a longer project, [queue small tasks](#chain-small-tasks-in-one-project) with a test for each step. |
+| Local with optional cloud research | Local model | [Hybrid mode](#optional-cloud-assistance) with an explicit budget. Review the data you permit the provider to receive. |
+| Cloud API | OpenAI, Anthropic, Google or Groq | [Cloud writer](#use-an-api-model-as-the-writer) with protected tests and an isolated Git copy. Keep API keys out of prompts. |
+
+On a larger machine, add [read-only advisors](#multiple-advisors-and-one-writer) for independent suggestions. One writer still owns the changes. Only enable project commands after reviewing the repository's test scripts.
+
 ## Overnight coding with a small model
 
 For new installs, the interactive interface starts in English. Existing language choices are preserved. Run `modai --language tr` for Turkish. Start in a clean, trusted Git repository. Inspect the tests before allowing local commands. A Git copy protects your working tree, but project code still runs on your computer.
+
+In `modai --shell`, type `/help` to see available commands or `/exit` to quit.
 
 ```bash
 modai --list-models
@@ -43,6 +57,40 @@ caffeinate -i modai --auto-mode --allow-write --trust-project-commands \
 ```
 
 Use the example oracle only for a function that should sum a list. For an open-ended task omit `--finish-on-pass`, `--acceptance` and `--oracle`. For this foreground command, leave the terminal open and the Mac awake. See the background option below to close Terminal. The example allows 30 minutes. Eight hours is optional. A completed task, safety stop or exhausted budget can end the session earlier. A running model call or check may finish after the limit.
+
+### Resume after an interrupted edit
+
+With a local writer, `--auto-mode`, `--low-memory` or `--recover-tools` enables one fresh generation per affected model turn when time and context allow. If a native call is cut off or its arguments contain malformed JSON, the entire batch is discarded before execution. A second broken call in the same turn stops the attempt with `needs_attention`. The transcript remains available. A connection timeout has its own retry limit. Cloud writers do not automatically repeat paid calls through this recovery path.
+
+Inspect the last check and the diff first. For a resumable run started with the solo LM Studio example above, replace `RUN_ID` with its actual ID and reauthorize the same permissions.
+
+```bash
+modai --list-runs
+modai --inspect-run RUN_ID
+modai --auto-mode --allow-write --trust-project-commands --mode solo \
+  --model lmstudio:google/gemma-4-e2b --low-memory --num-ctx 4096 --resume RUN_ID
+```
+
+In [three controlled Gemma trials](docs/experiments/self-audit.md), two repairs passed their tests. In the third, a repeated cut left the second file unchanged and its test correctly stayed red. Before applying a patch, review the diff and rerun the unfiltered suite in a clean copy.
+
+### Audit a Python repository with Gemma
+
+Start LM Studio's local server and install the model. Run this in a clean Git checkout whose code and tests you trust. The command allows local execution, including imports and calls with generated arguments. Use a disposable environment for projects that can touch external services or real data.
+
+```bash
+modai --auto-mode --allow-write --trust-project-commands --probe-inputs \
+  --mode solo --low-memory --model lmstudio:google/gemma-4-e2b \
+  --num-ctx 8192 --cycles 1 --max-hours 0.5 \
+  "Find and fix one reproducible bug. Preserve valid behavior and leave tests unchanged."
+```
+
+`--probe-inputs` is an optional local foreground check for open-ended tasks. It looks for direct Python assertions that pass literal strings to an imported function with both successful and `None` results. It perturbs numeric fields, replays a crash separately and treats returning `None` as a **hypothesis** to review. The low-memory writer can propose up to eight replacement lines at the observed location. A failing example stops that candidate before the expensive suite. A passing example still requires normal verification. If no eligible crash is found, ordinary inspection continues. For a known target use `--acceptance` instead.
+
+Use `modai --inspect-run RUN_ID` to review the isolated changes. Check the [self-audit measurements](docs/experiments/self-audit.md) for the difference between model discovery and automated input testing.
+
+- The default pytest timeout is 600 seconds. Set `MODAI_PYTEST_TIMEOUT=900` for a slower suite. Values are bounded to 1–900 seconds. Explicit tool timeouts take precedence. Trace and candidate trials also respect the remaining time.
+- Auto Mode skips automatic line tracing above 12 protected Python files unless a pytest selector is present. Explicit `--locate` still runs. To investigate a subset, prefix a command with `PYTEST_ADDOPTS="-k test_name"`. Trace and candidate search share `-k` and `-m` filters. **A filtered pass covers only that subset.** Clear the variable and rerun the full suite before release.
+- With thinking disabled, MODAI requests `reasoning_effort=none` only when the LM Studio catalog advertises optional reasoning. A cut-off repair response can be retried once with a shorter prompt. Partial tool calls are discarded. A stale edit can return nearby source lines, but writing still requires one exact match.
 
 | Tool | What to check |
 | --- | --- |
@@ -148,7 +196,7 @@ The link grants live control. Keep it private and reopen it after a page reload.
 Configure a provider in the terminal with `/cloud setup`. Never paste the key into the website or task. Explicit hybrid mode keeps the writer local. Provider requests can incur charges.
 
 ```bash
-modai --auto-mode --allow-write --mode orchestra --internet --allow-cloud \
+modai --auto-mode --allow-write --trust-project-commands --mode orchestra --internet --allow-cloud \
   --cloud-token-budget 10000 "Review the discount logic and fix prices.py"
 ```
 
@@ -178,6 +226,8 @@ modai --cloud-coder --internet --allow-cloud --allow-write \
 Terminalde proje klasörüne geçip `modai` yaz. **Model ve parametreler** menüsünden Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
 
 Yerelde MODAI hesabı, üyelik veya API anahtarı gerekmez. LM Studio veya Ollama ile kendi modelini kullanabilirsin. İstersen yerel kodlayıcıya bulut üzerinden araştırma desteği ekleyebilirsin. Web sitesi komutları tarayıcı içinde hazırlar. Görevler kendi bilgisayarındaki terminalde çalışır.
+
+Metin tabanlı terminal için `modai --shell` kullan. Uzun projelerde her göreve bir kabul testi ekle ve doğrulanmış adımları sırayla ilerlet. 16 GB bellekte önce tek yerel yazıcıyla başla. Bulutta araştırma için [hibrit modu](#isteğe-bağlı-bulut-desteği), kodu API modelinin yazması için [bulut yazıcısını](#use-an-api-model-as-the-writer) seç. İki seçenekte de önce `/cloud setup` ile sağlayıcıyı kur ve bir token bütçesi belirle.
 
 **Doğrulanmış onarım** · Git projesindeki `prices.py:total` işlevi listedeki bütün tutarları toplamalıysa ve korunan pytest testleri varsa aşağıdaki örneği kullan. Proje komutlarına yalnızca güvendiğin depoda izin ver.
 
@@ -286,12 +336,27 @@ modai --cloud-coder --internet --allow-cloud --allow-write --advisors 3 \
 `modai` içinde `/cloud setup` ile OpenAI, Anthropic, Google veya Groq ve sağlayıcı modelini seç. API anahtarını yalnızca gizli girişe yaz. macOS Keychain kullanılır. Sağlayıcı ücretleri ve hizmet sınırları geçerlidir. Anahtarı görev metnine, web sitesine veya Git'e ekleme.
 
 ```bash
-modai --auto-mode --allow-write --mode orchestra --internet --allow-cloud \
+modai --auto-mode --allow-write --trust-project-commands --mode orchestra --internet --allow-cloud \
   --cloud-token-budget 10000 --max-hours 4 \
   "Açık kaynak belgelerini araştır ve projedeki uyumluluk hatasını düzelt."
 ```
 
 Bu örnekte yerel model dosyaları düzenler. Orkestra izin verilen araştırmaları bulut sağlayıcısına devredebilir. Bulut kullanımı her çağrıda zorunlu değildir. `--internet` bu çalıştırmada ağ araçlarını açar. `--allow-cloud` ayrıca izin verir. Gece modunda ücretli bütçe dolduğunda otomatik bütçe artırımı yapılmaz. `--low-memory`, yerel kuyruk ve çevrimdışı seçenekler bulut izniyle birlikte kullanılmamalıdır.
+
+### Gemma ile depoyu denetleme
+
+Güvendiğiniz temiz bir Git deposunda, LM Studio sunucusu çalışırken deneyin. Bu izinle proje kodu, testler ve üretilen girdilerle işlev çağrıları bilgisayarınızda çalışır. MODAI yamayı ayrı Git kopyasında tutar.
+
+```bash
+modai --auto-mode --allow-write --trust-project-commands --probe-inputs \
+  --mode solo --low-memory --model lmstudio:google/gemma-4-e2b \
+  --num-ctx 8192 --cycles 1 --max-hours 0.5 \
+  "Tekrarlanabilir bir hata bul ve düzelt. Geçerli davranışı koru. Testleri değiştirme."
+```
+
+`--probe-inputs` yerel ve ön planda çalışan genel incelemelerde, Python testlerindeki metin örneklerinin sayısal alanlarını değiştirir. Hata tekrarlanırsa işlevin geçersiz girdi için `None` döndürmesi gerektiği varsayımını sınar. Bu davranışın projeye uygunluğunu ve yamayı `modai --inspect-run RUN_ID` ile gözden geçirin. Bilinen bir hedef için `--acceptance` kullanın.
+
+Pytest için varsayılan süre 600 saniye. Yavaş sistemlerde komutun başına `MODAI_PYTEST_TIMEOUT=900` eklenebilir. Korunan Python dosyası sayısı 12'yi aşınca otomatik satır izleme için test seçimi gerekir. `PYTEST_ADDOPTS="-k test_adi"` izleme ve aday aramayı aynı testlere sınırlar. Yayından önce seçimi kaldırıp tüm testleri çalıştırın. [Gerçek depo deneyinin ölçümlerini inceleyin.](docs/experiments/self-audit.md)
 
 ## MODAI Local · Yerel ajan orkestrasyonu
 
@@ -313,7 +378,7 @@ modai --inspect-run RUN_ID
 
 * **Görev tahmini** aynı model ve görev türündeki son 12 uygun testli yerel kaydın medyan süresini ve token sayısını verir. Aynı dilde en az iki kayıt varsa onları kullanır. Kayıt yoksa iki değer de `null` kalır. RAM planı, LM Studio model dosyasının GiB boyutuna 1 GiB ve 4.096 bağlam tokenı başına 1 GiB ekleyen kaba bir tahmindir. Gerçek tepe bellek kullanımı donanım ve modele göre değişir.
 * **Hata örüntüleri** aynı hata ve dilde en az iki onarım gözlemi arar. Kaynak dosya özeti uyuşmayan veya doğrulanamayan önerileri eler. Uzun bellek açıkken en fazla iki örneği ajanla paylaşır. Geçmiş kod kendiliğinden uygulanmaz.
-* **Araç kurtarma** `--low-memory` içinde açıktır. Diğer profillerde `--recover-tools` kullan. Bozuk JSON veya kesilmiş araç yanıtı atılır. Ajan aynı izinlerle oturum çalıştırması başına bir kez yeni çağrı ister. Tekrar bozuk yanıt gelirse işlemi durdurup oturumu saklar.
+* **Araç kurtarma** yerel yazıcıda `--auto-mode`, `--low-memory` veya `--recover-tools` ile açılır. Kesilen çağrı veya bozuk JSON içeren çağrı grubu bütünüyle atılır. Süre ve bağlam yeterliyse her turda en fazla bir kez yeniden üretilir. İkinci çağrı da bozuksa deneme durur ve oturum kaydı saklanır. Bağlantı zaman aşımının ayrı bir deneme sınırı vardır. [Oturumu inceleyip sürdürme](#resume-after-an-interrupted-edit) · [Gemma ölçümleri](docs/experiments/self-audit.md)
 * **Anlamsal arama** için `modai --semantic --recall "billing.py indirim"` kullan. SQLite ile eşleşen en çok 32 doğrulanmış alıntıdaki sürüm çelişkileri elenir. Yerel `text-embedding-nomic-embed-text-v1.5` ilk üç alıntıyı sıralar. Aramaya dosya veya modül adı ekle. Ek model yüklenemiyorsa sözcük sonuçları korunur. Ham `hits` alanında eksik oturumlar da olabilir.
 
 ### Kısmi yamaları testlerle birleştir

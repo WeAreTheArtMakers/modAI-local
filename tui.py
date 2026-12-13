@@ -66,6 +66,13 @@ def decode_key(sequence: bytes) -> str:
         return "ignore"
 
 
+def _read_terminal(descriptor: int, size: int) -> bytes:
+    data = os.read(descriptor, size)
+    if not data:
+        raise EOFError
+    return data
+
+
 def read_key() -> str:
     descriptor = sys.stdin.fileno()
     previous = termios.tcgetattr(descriptor)
@@ -74,12 +81,12 @@ def read_key() -> str:
         # output processing. Full raw mode also disables ONLCR on macOS, which
         # can make subsequent lines drift diagonally across the screen.
         tty.setcbreak(descriptor)
-        sequence = os.read(descriptor, 1)
+        sequence = _read_terminal(descriptor, 1)
         if sequence == b"\x1b":
             # macOS terminals may send arrows as CSI (ESC [ A) or SS3 (ESC O A),
             # and the bytes can arrive separately. Gather the full sequence first.
             while len(sequence) < 16 and select.select([descriptor], [], [], 0.25)[0]:
-                sequence += os.read(descriptor, 1)
+                sequence += _read_terminal(descriptor, 1)
                 if sequence[-1:] in {b"A", b"B", b"C", b"D", b"~"}:
                     break
         key = decode_key(sequence)
@@ -109,7 +116,7 @@ def _safe_pasted_text(value: bytes) -> str:
 
 
 def read_editor_event(descriptor: int) -> tuple[str, str]:
-    first = os.read(descriptor, 1)
+    first = _read_terminal(descriptor, 1)
     if first == b"\x03":
         raise KeyboardInterrupt
     if first in {b"\r", b"\n"}:
@@ -129,14 +136,14 @@ def read_editor_event(descriptor: int) -> tuple[str, str]:
     if first == b"\x1b":
         sequence = first
         while len(sequence) < 16 and select.select([descriptor], [], [], 0.08)[0]:
-            sequence += os.read(descriptor, 1)
+            sequence += _read_terminal(descriptor, 1)
             if sequence.endswith((b"~", b"A", b"B", b"C", b"D", b"H", b"F", b"b", b"f")):
                 break
         if sequence == b"\x1b[200~":
             pasted = b""
             marker = b"\x1b[201~"
             while marker not in pasted and len(pasted) < 1_000_000:
-                pasted += os.read(descriptor, 4096)
+                pasted += _read_terminal(descriptor, 4096)
             return "paste", _safe_pasted_text(pasted.split(marker, 1)[0])
         mappings = {
             b"\x1b[D": "left", b"\x1bOD": "left", b"\x1b[C": "right", b"\x1bOC": "right",
@@ -150,7 +157,7 @@ def read_editor_event(descriptor: int) -> tuple[str, str]:
     needed = _utf8_length(first[0])
     value = first
     while len(value) < needed and select.select([descriptor], [], [], 0.08)[0]:
-        value += os.read(descriptor, needed - len(value))
+        value += _read_terminal(descriptor, needed - len(value))
     return "text", _safe_pasted_text(value)
 
 

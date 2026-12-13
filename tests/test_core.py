@@ -24,7 +24,7 @@ from tools.web import fetch_url, search_web
 from tools.web_assets import validate_web_assets
 from tools.static_site import validate_static_site
 from tools.browser_gate import validate_browser_quality
-from tui import Dashboard, _safe_pasted_text, decode_key
+from tui import Dashboard, _safe_pasted_text, decode_key, read_editor_event
 from worktree_isolation import IsolatedWorktree
 
 
@@ -723,6 +723,18 @@ class DashboardTests(unittest.TestCase):
     def test_unknown_escape_sequence_does_not_close_menu(self) -> None:
         self.assertEqual(decode_key(b"\x1b[1;5A"), "up")
         self.assertEqual(decode_key(b"\x1b[999~"), "ignore")
+
+    def test_task_editor_handles_terminal_input_closing(self) -> None:
+        with tempfile.TemporaryFile() as terminal_input:
+            with self.assertRaises(EOFError):
+                read_editor_event(terminal_input.fileno())
+
+    def test_task_editor_handles_input_closing_mid_paste(self) -> None:
+        with tempfile.TemporaryFile() as terminal_input:
+            terminal_input.write(b"\x1b[200~partial paste")
+            terminal_input.seek(0)
+            with self.assertRaises(EOFError):
+                read_editor_event(terminal_input.fileno())
 
     def test_arrow_navigation_selects_second_option(self) -> None:
         keys = iter(["down", "enter"])
