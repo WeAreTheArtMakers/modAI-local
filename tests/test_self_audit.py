@@ -258,3 +258,13 @@ def test_probe_rejects_optional_function_without_rejection_examples(tmp_path):
         side_effect=AssertionError("Unexpected invocation"),
     ):
         assert discover(root, ["test_p.py"], "guarded", trusted=True) is None
+
+
+@pytest.mark.parametrize("value", ["rgb(1..2,0,0)", "rgb(.,0,0)", "rgba(0,0,0,1..0)"])
+def test_malformed_color_components(value):
+    from modai.quality.calibration import contrast_ratio
+
+    white = "rgb(255,255,255)"
+    assert contrast_ratio(value, white) is None
+    assert contrast_ratio(white, value) is None
+    assert contrast_ratio("rgb(0,0,0)", white) == 21

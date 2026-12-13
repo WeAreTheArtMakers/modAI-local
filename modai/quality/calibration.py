@@ -9,7 +9,10 @@ def contrast_ratio(foreground: str, background: str) -> float | None:
     def channels(value: str) -> list[float] | None:
         if not re.fullmatch(r'rgba?\([\d.,\s]+\)', value):
             return None
-        numbers = [float(x) for x in re.findall(r'[\d.]+', value)]
+        try:
+            numbers = [float(x) for x in re.findall(r'[\d.]+', value)]
+        except ValueError:
+            return None
         if len(numbers) not in (3, 4) or (len(numbers) == 4 and numbers[3] != 1):
             return None
         return [x / 255 for x in numbers[:3]] if all(0 <= x <= 255 for x in numbers[:3]) else None
