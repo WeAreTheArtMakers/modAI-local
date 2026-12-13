@@ -88,8 +88,10 @@ def run_suite(root):
 def snapshot(root, revision):
     sources = {}
     paths = list(FILES)
-    if subprocess.check_output(["git", "ls-tree", "--name-only", revision, "modai/core/conflicts.py"], cwd=ROOT):
-        paths.append("core/conflicts.py")
+    # Pinned revisions may predate either decision-memory dependency.
+    for dependency in ("core/conflicts.py", "core/concepts.py"):
+        if subprocess.check_output(["git", "ls-tree", "--name-only", revision, "modai/" + dependency], cwd=ROOT):
+            paths.append(dependency)
     for path in paths:
         raw = subprocess.check_output(["git", "show", f"{revision}:modai/{path}"], cwd=ROOT).decode()
         p = root / "modai" / path

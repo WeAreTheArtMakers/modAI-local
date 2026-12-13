@@ -54,6 +54,10 @@ In the first two-advisor job each local response exhausted its 320-token output 
 
 The parallel worker test uses a synchronization barrier. Three cloud advisors and a cloud writer were also exercised through simulated HTTP replies. Tests covered OpenAI, Anthropic, Google and Groq payloads, refusing partial actions, credential redaction, explicit consent, token accounting and budget pause and resume. An early Anthropic fixture omitted the text block type. Correcting that fixture preserved strict parsing. No paid request or physical high-memory server was used.
 
+## Committed snapshot check
+
+The first CI run exposed two failures in the isolated mutation lab. The lab reads committed files using Git, so the first local run still exercised the previous revision. The new decision matcher imported a module missing from the lab copy. The snapshot now includes the concept matcher when present at the requested revision. Replaying the same tests against the new commit and the previous baseline checks compatibility.
+
 ## Duration and boundaries
 
 The tested repairs finished well within 30 minutes. An eight-hour minimum would add no verification to these cases. A longer ceiling can accommodate a queue or a slow build. The [earlier eight-hour soak](soak-8h.json) included idle intervals. This experiment did not run one uninterrupted eight-hour task or demonstrate a native million-token context. A patch still requires review against requirements missing from the tests.
