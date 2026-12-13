@@ -9,10 +9,10 @@
 Temiz hedef kopyasında aşağıdaki komut kullanıldı. Görevde dosya, test, istisna, çözüm, araştırma konusu veya beklenen kodlama adı verilmedi. Test filtresi kullanılmadı. `--probe-inputs` ve `--acceptance` kapalıydı.
 
 ```bash
-env -u PYTEST_ADDOPTS MODAI_HARNESS_MAX_TURNS=8 \\
-  modai --auto-model --auto-mode --research --internet \\
-  --allow-write --trust-project-commands --mode solo --num-ctx 4096 \\
-  --cycles 1 --model-timeout 90 --model-max-output 384 --language en --verbose \\
+env -u PYTEST_ADDOPTS MODAI_HARNESS_MAX_TURNS=8 \
+  modai --auto-model --auto-mode --research --internet \
+  --allow-write --trust-project-commands --mode solo --num-ctx 4096 \
+  --cycles 1 --model-timeout 90 --model-max-output 384 --language en --verbose \
   "MODAI kendi deposunu incele. Kullanıcıyı etkileyen bir hatayı bul, yeniden üret, en küçük doğru düzeltmeyi yap ve testlerle doğrula. Mevcut testleri değiştirme."
 ```
 
