@@ -31,6 +31,22 @@ def test_loaded_instance_ids_and_downloaded_llms():
     assert rows[1]["loaded"] is False
 
 
+def test_dynamic_discovery_does_not_bind_another_runs_slot():
+    loaded = [{"id": "modai-1234", "config": {"context_length": 1024}}]
+    catalog = [{"key": "disk", "type": "llm", "loaded_instances": loaded}]
+    client = client_for(lambda request: httpx.Response(200, json={"models": catalog}))
+    assert client.context_for_run("lmstudio:disk", dynamic=True) is None
+    assert client.instance is None
+    assert client.context_for_run("lmstudio:modai-1234", dynamic=True) == 1024
+    with pytest.raises(LMStudioError):
+        client.context_for_run("lmstudio:disk", dynamic=False)
+    with pytest.raises(LMStudioError):
+        client.context_for_run("lmstudio:unknown", dynamic=True)
+    loaded[0]["id"] = "user-alias"
+    with pytest.raises(LMStudioError):
+        client.context_for_run("lmstudio:disk", dynamic=True)
+
+
 def test_stream_tools_followup_and_usage():
     def handler(request):
         payload = json.loads(request.content)

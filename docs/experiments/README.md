@@ -1,5 +1,7 @@
 # MODAI Local · 12–14 Aralık 2026 deney raporu
 
+[Kaldığı yerden test keşfi, artımlı proje dizini ve modeller arası onarım belleği](review-continuity.md)
+
 [Teslim süresi, bağımsız depo onarımı ve Python ile Rust değerlendirmesi](parallel-delivery.md)
 
 [İkinci tur kurtarma ve mevcut testlerle kuyruk onarımı](independent-review.md)

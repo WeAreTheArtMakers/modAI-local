@@ -128,6 +128,13 @@ def propose(harness, case, turn, *, retry=False):
             "required": ["keyword", "value"],
             "additionalProperties": False,
         }
+    if harness.archive and span:
+        from .repair_memory import hint
+
+        lesson = hint(harness.archive, case, span, choices)
+        if lesson:
+            prompt += "\nPreviously verified strategy, re-evaluate for this case: " + lesson
+            harness.events.emit("strategy_recalled", turn=turn)
     reason = ""
     for attempt in range(2 if retry else 1):
         if harness.session.pending() or harness.session.aborted:

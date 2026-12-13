@@ -85,9 +85,15 @@ def progress_key(workspace, paths):
 
 
 def continuation(state, folder, deadline):
-    """Only retry temporary pressure or an exhausted turn window with new file content."""
+    """Retry pressure, advancing test discovery, or a turn window with new file content."""
     if not deadline or time.monotonic() >= deadline or state.get("cycles_left", 0) <= 0:
         return None
+    scan = state.get("review_progress") or {}
+    if (state.get("auto_mode") and state.get("status") == "paused" and scan.get("partial")
+            and state.get("metrics", {}).get("handoff_reason") == "review_pending"
+            and not state.get("changed_paths") and not state.get("review_case")
+            and 0 <= scan.get("start", 0) < scan.get("done", 0) < scan.get("total", 0)):
+        return "review"
     if state.get("status") == "paused" and str(state.get("final", "")).startswith(
             ("thermal pressure:", "active swap pressure:", "measured free memory ")):
         return "pressure"

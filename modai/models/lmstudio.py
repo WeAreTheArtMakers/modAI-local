@@ -167,6 +167,7 @@ class ChatCompletions:
 class LMStudioClient(ChatCompletions):
     def __init__(self, host: str, timeout: float, *, transport=None):
         self.instance = None
+        self._managed_aliases = set()
         self.reasoning_optional = set()
         token = os.getenv("LM_API_TOKEN")
         headers = {"Authorization": f"Bearer {token}"} if token else {}
@@ -174,6 +175,7 @@ class LMStudioClient(ChatCompletions):
                                  follow_redirects=False, headers=headers, transport=transport)
 
     def list(self) -> dict:
+        self._managed_aliases.clear()
         try:
             response = self.http.get("/api/v1/models", timeout=3)
         except httpx.RequestError as exc:
@@ -191,9 +193,12 @@ class LMStudioClient(ChatCompletions):
             if model.get("type") != "llm":
                 continue
             caps = model.get("capabilities") or {}
+            instances = model.get("loaded_instances") or []
+            if len(instances) == 1 and instances[0]["id"].startswith("modai-"):
+                self._managed_aliases.add(PREFIX + model["key"])
             features = [label for key, label in (("vision", "vision"), ("trained_for_tool_use", "tools"))
                         if caps.get(key)]
-            for instance in model.get("loaded_instances") or [None]:
+            for instance in instances or [None]:
                 key = instance["id"] if instance else model["key"]
                 reasoning = caps.get("reasoning")
                 if isinstance(reasoning, dict) and "off" in (reasoning.get("allowed_options") or []):
@@ -210,3 +215,14 @@ class LMStudioClient(ChatCompletions):
             if row["model"] == (self.instance or model):
                 return row
         raise LMStudioError(f"LM Studio model kimliği bulunamadı: {model}. Liste için modai --list-models.")
+
+    def context_for_run(self, model: str, *, dynamic: bool):
+        """Discovery needs no model slot. Defer other runs' aliases to activation."""
+        try:
+            return self.show(model).get("context")
+        except LMStudioError:
+            if dynamic and not self.instance and model in self._managed_aliases:
+                # ModelSlot.activate rechecks the catalog under the lock.
+                # Do not borrow the other instance or use its context size.
+                return None
+            raise

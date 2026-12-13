@@ -48,7 +48,7 @@ from modai.models.llamacpp import LlamaCppClient, PREFIX as CPP_PREFIX, catalog 
 from modai.models.lmstudio import LMStudioClient, PREFIX as LM_PREFIX
 from modai.models.scores import score_lines, ranked_models, task_category
 from modai.core.project_history import TESTS, decisions, performance, project_memory
-from modai.core.graph import project_graph
+from modai.core.graph import index_scope, project_graph
 from modai.core.long_memory import LongMemory
 from modai.core.continuity import Continuity
 from modai.core.code_map import code_map
@@ -1277,7 +1277,17 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 activity["tool"] = data.get("name", "")
             material_change = True
         if event.kind == "review_scan":
+            state["review_progress"] = {"partial": True}
+            material_change = True
             self.event("score", "REVIEW · existing pytest cases · LC_ALL=C")
+        if event.kind == "review_progress":
+            state["review_progress"] = dict(data)
+            material_change = True
+            self.event("score", f"REVIEW · {data['start']} → {data['done']} / {data['total']}")
+        if event.kind == "strategy_recalled":
+            state.setdefault("repair_memory", {})["recalled"] = True
+            material_change = True
+            self.event("score", "MEMORY · verified strategy suggested, revalidation required")
         if event.kind == "review_retry":
             state.setdefault("review_retries", []).append({"turn": data["turn"], "reason": data["reason"]})
             material_change = True
@@ -1628,9 +1638,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         started = time.monotonic()
         self.deadline = self.comparison_deadline or (
             started + self.settings.max_hours * 3600 if self.autonomous else None)
+        graph_token = None
         try:
             if state.get("isolated"):
                 self.change_workspace(isolated_copy(source, run_dir, state))
+                graph_token = index_scope.set((get_workspace().resolve(), source))
                 if resume and state.get("auto_rollback"):
                     journal = Checkpoints(get_workspace(), run_dir, self.settings.privacy_profile)
                     if journal.data.get("applying"):
@@ -1706,7 +1718,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         self.turn_control.close()
                         self.turn_control = None
                 if state.get("status") in ("paused", "needs_attention"):
-                    if not state.get("attempt_failures") or "pressure" in answer:
+                    if (state.get("metrics", {}).get("handoff_reason") != "review_pending"
+                            and (not state.get("attempt_failures") or "pressure" in answer)):
                         note_failure(state, "interrupted attempt", answer)
                     state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
                 retry = continuation(state, get_workspace(), self.deadline)
@@ -1782,6 +1795,17 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         advance(state.get("work_plan"), state["changed_paths"])
                     if state.get("isolated"):
                         patch = export_patch(get_workspace(), run_dir, state, self.settings.privacy_profile)
+                        if patch and state.get("long_memory") and state.get("review_case") and not self.cloud_coder:
+                            from modai.core.repair_memory import remember
+                            try:
+                                archive = LongMemory(source, self.settings.privacy_profile)
+                                learned = remember(archive, state, patch, self.settings.privacy_profile)
+                                state.setdefault("repair_memory", {})["learned"] = learned
+                                if learned:
+                                    self.event("score", "MEMORY · saved verified repair strategy")
+                            except (OSError, ValueError, RuntimeError, KeyError, TypeError, SyntaxError, AttributeError,
+                                    sqlite3.Error, subprocess.SubprocessError):
+                                self.event("warn", "Strategy memory unavailable. Verified patch preserved.")
                         answer += "\n" + (f"PATCH · {patch}" if patch else f"ISOLATED · {get_workspace()}")
                         if (not patch and self.auto_mode and self.settings.trust_project_commands
                                 and state.get("delivery", {}).get("verdict") != "FAIL"):
@@ -1805,6 +1829,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state.update(status="needs_attention", phase="needs_attention", final=redact(str(exc)))
             raise
         finally:
+            if graph_token is not None:
+                index_scope.reset(graph_token)
             self.deadline = None
             if state.get("isolated"):
                 self.change_workspace(source)
@@ -1866,7 +1892,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         context_size = min(self.settings.context_size, state.get("context_cap", self.settings.context_size))
         if isinstance(self.client, LMStudioClient):
             try:
-                loaded_context = self.client.show(self.settings.model).get("context")
+                loaded_context = self.client.context_for_run(self.settings.model, dynamic=slot is not None)
             except RuntimeError as exc:
                 state.update(status="needs_attention", phase="needs_attention", final=str(exc), metrics={})
                 self._last_harness_status = "needs_attention"
@@ -1989,10 +2015,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         harness.parent_contracts = state.get("parent_contracts", [])
         harness.independent = bool(state.get("independent") and state.get("write_allowed"))
         harness.coding_tools.protected = state.get("test_baseline")
+        harness.resume_scan = bool(resume and (state.get("review_progress") or {}).get("partial")
+                                   and not state.get("changed_paths") and not state.get("review_case"))
+        harness.review_project = Path(state["workspace"])
         harness.review_enabled = bool(self.auto_mode and self._owns_client and not orchestra
             and self.settings.trust_project_commands and state.get("isolated") and state.get("write_allowed")
             and not (self.probe_inputs or self.cloud_coder or state.get("cloud_allowed") or state.get("parent_job"))
-            and not resume and not state.get("probes"))
+            and (not resume or harness.resume_scan) and not state.get("probes"))
         harness.review_case = state.get("review_case")
         if adaptive:
             harness.adaptive_probe = self.resource_probe
@@ -2008,6 +2037,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     locations += "\nObserved failing-test flow hints: " + json.dumps(state["data_flow"][:3])[:380]
                 harness.project_memory = "Suspicious pytest locations, verify before editing: " + locations + "\n" + harness.project_memory
             graph = project_graph(get_workspace(), state["task"], self.settings.privacy_profile, limit=3)
+            state["project_index"] = graph.get("index", {})
             if graph["matches"]:
                 harness.project_memory = (harness.project_memory[:950] + "\nLocal imports and definitions:\n"
                                           + json.dumps(graph["matches"], ensure_ascii=False)[:800])
@@ -4755,6 +4785,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'activity': state.get('activity'), 'long_memory': state.get('long_memory'),
                 'delivery': state.get('delivery'), 'handoff': state.get('handoff'),
                 'review_retries': state.get('review_retries', []),
+                'review_progress': state.get('review_progress'),
+                'project_index': state.get('project_index'),
+                'repair_memory': state.get('repair_memory'),
                 'llamacpp': state.get('llamacpp'), 'research': state.get('research', []),
                 'effective_context': state.get('effective_context'),
                 'rollback': state.get('rollback'), 'dynamic_load': state.get('dynamic_load'),

@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -181,6 +182,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.last_latency = 0
         self.probes = None
         self.review_enabled = False
+        self.review_project = None
+        self.resume_scan = False
         self.review_case = None
         self.confirm_repair = False
         self.finish_base = None
@@ -451,7 +454,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                           and not re.search(r"\b(?:(?:create|scaffold|oluştur)\w*|yeni)\b", self.task, re.I))
         editing = repair_request or re.search(r"\b(?:edit|update|change|refactor|değiştir|güncelle|düzenle)\w*\b", self.task, re.I)
         existing = writable and bool(editing) and all((self.workspace / t).is_file() for t in targets)
-        self.open_review = bool(existing and repair_request and not targets and not self.probes and not resume)
+        self.open_review = bool(existing and repair_request and not targets and not self.probes and (not resume or self.resume_scan))
         self.review_listed = False
         # Only a request to discover a bug justifies choosing a different
         # failure from the test suite. Specific repairs keep their own scope.
@@ -461,6 +464,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         review_lines = set()
         unguided_review = bool(self.review_enabled and discover_request)
         search_after_repeat = False
+        inspection_timeouts = set()
         edit_hint = ("IMPLEMENTATION PHASE\nExisting files. Use edit with a short, unique old substring "
                      "and its corrected replacement. Omit display line numbers. Make one edit per call. "
                      "If the relevant line was truncated, use a targeted grep or read. Do not rewrite whole files.")
@@ -679,8 +683,17 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 if turns == 1 and not self.coding_tools.mutated_paths:
                     from modai.quality.review import discover
                     self.events.emit("review_scan", turn=turns)
+                    progress = {}
                     self.review_case = discover(self.workspace, self.coding_tools.protected,
-                                                self.privacy_profile, trusted=True, deadline=self.deadline)
+                                                self.privacy_profile, trusted=True, deadline=self.deadline,
+                                                project=self.review_project, progress=progress)
+                    if progress:
+                        self.events.emit("review_progress", **progress)
+                        if progress["partial"]:
+                            self.handoff_reason = "review_pending"
+                            return self._result("paused", f"Discovery paused at {progress['done']}/{progress['total']}. "
+                                                f"Continue with --resume {self.run_dir.name}. No edit applied.",
+                                                report, turns)
                 if self.review_case:
                     from .review_repair import propose as propose_review
                     if self.session.pending() or self.session.aborted:
@@ -858,10 +871,19 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     self._tool_calls += 1
                     self.events.emit("tool_started", name=call.name, arguments=call.arguments)
                     caught_exc: Exception | None = None
+                    inspection_command = None
+                    if (unguided_review and not self.review_case and not self.coding_tools.mutated_paths
+                            and call.name == "bash" and not call.argument_error):
+                        inspection_command = json.dumps(call.arguments, sort_keys=True, default=str)
                     if invalid_limit_reached:
                         result = {"error_code": "INVALID_TOOL_ARGUMENTS",
                                   "error": "Skipped after the malformed mutation-call limit; no operation was executed.",
                                   "retryable": False}
+                        ok = False
+                    elif inspection_command in inspection_timeouts:
+                        result = {"error_code": "REPEATED_TIMEOUT", "retryable": False,
+                                  "error": "Identical inspection command already timed out. Skipped.",
+                                  "instruction": "Search the implementation or run one specific test."}
                         ok = False
                     else:
                         try:
@@ -872,6 +894,11 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         except Exception as exc:
                             caught_exc = exc
                             result = {"error": f"{type(exc).__name__}: {exc}"}
+                            if inspection_command and isinstance(exc, subprocess.TimeoutExpired):
+                                inspection_timeouts.add(inspection_command)
+                                result.update(retryable=False, instruction=(
+                                    "No verdict. Do not repeat the same command. "
+                                    "Use find or grep to select a specific test."))
                             ok = False
                     if not invalid_limit_reached and result.get("error_code") == "INVALID_TOOL_ARGUMENTS" and (
                             call.name in {"write", "append", "edit", "write_file", "replace_in_file", "make_directory"}):

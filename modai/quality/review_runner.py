@@ -12,18 +12,42 @@ import traceback
 
 import pytest
 
+if __package__:
+    from .review_progress import Scan
+else:
+    from review_progress import Scan
+
 
 class Failures:
-    def __init__(self, root, protected, deadline):
+    def __init__(self, root, protected, deadline, scan=None):
+        self.scan = scan
         self.root = root
         self.protected = protected
         self.deadline = deadline
         self.found = None
+        self.blocked = False
         self.passed = []
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_collection_modifyitems(self, config, items):
+        yield
+        if self.scan:
+            start = self.scan.select(items)
+            if start:
+                config.hook.pytest_deselected(items=items[:start])
+                del items[:start]
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_makereport(self, item, call):
         report = (yield).get_result()
+        if self.scan and call.when == "teardown" and not self.found:
+            # Never advance past an unfinished case, even if pytest would
+            # normally proceed to another test after a teardown error.
+            if report.failed:
+                self.blocked = True
+            elif not self.blocked:
+                self.scan.done += 1
+                self.scan.save()
         if call.when != "call" or hasattr(report, "wasxfail"):
             return
         if report.passed:
@@ -63,7 +87,8 @@ class Failures:
             break
 
     def pytest_runtest_protocol(self, item, nextitem):
-        if self.found or time.monotonic() > self.deadline:
+        capped = self.scan and self.scan.cap and self.scan.done - self.scan.start >= self.scan.cap
+        if self.found or self.blocked or capped or time.monotonic() > self.deadline:
             item.session.shouldstop = "End of bounded review"
             pytest.exit("End of bounded review", returncode=1)
 
@@ -72,7 +97,12 @@ if __name__ == "__main__":
     root = Path.cwd()
     sys.path.insert(0, str(root))
     output, budget, *nodes = sys.argv[1:]
-    plugin = Failures(root, set(json.load(sys.stdin)), time.monotonic() + float(budget))
-    rc = pytest.main(["-q", "-p", "no:cacheprovider", "--tb=no", "--color=no", *nodes], plugins=[plugin])
+    payload = json.load(sys.stdin)
+    scan = Scan(**payload["scan"]) if payload.get("scan") and not nodes else None
+    plugin = Failures(root, set(payload["protected"]), time.monotonic() + float(budget), scan)
+    # An isolated writer may live below MODAI's own pytest.ini. Keep
+    # node IDs relative to the reviewed repository in every checkout.
+    rc = pytest.main(["-q", "--rootdir=.", "--confcutdir=.", "-p", "no:cacheprovider",
+                      "--tb=no", "--color=no", *nodes], plugins=[plugin])
     Path(output).write_text(json.dumps(dict(failure=plugin.found, passed=plugin.passed)), encoding="utf-8")
     sys.exit(rc)

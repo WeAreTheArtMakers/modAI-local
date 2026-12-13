@@ -105,13 +105,27 @@ Run this in a clean Git checkout whose code and test commands you trust. This ex
 ```bash
 modai --auto-model --auto-mode --research --internet \
   --allow-write --trust-project-commands \
-  --mode solo --num-ctx 4096 --cycles 1 \
+  --mode solo --num-ctx 4096 --cycles 3 \
   "Find and reproduce one user-facing bug. Make the smallest fix. Keep existing tests unchanged."
 ```
 
-For an open-ended request to find and fix a bug, trusted local solo Auto Mode can run the repository's existing Python tests. It tries the C locale with Python UTF-8 mode disabled to catch platform-dependent failures. The initial scan is bounded to 180 seconds and stops at an application exception. MODAI reruns that exact test in a fresh copy before asking the model for an edit. Test-only failures are excluded from repair targets. If there is no reproducible exception, ordinary inspection continues.
+For an open-ended request to find and fix a bug, trusted local solo Auto Mode can run the repository's existing Python tests. It tries the C locale with Python UTF-8 mode disabled to catch platform-dependent failures. Each discovery pass runs for up to 180 seconds and stops at an application exception. MODAI reruns that exact test in a fresh copy before asking the model for an edit. Test-only failures are excluded from repair targets. If there is no reproducible exception, ordinary inspection continues.
 
 The model receives the failing expression and parameter names when the runtime provides them. MODAI can follow up to three distinct lines in the same file if the same exception moves. Clean delivery replays the selected test under the original failure conditions and runs the full discovered suite in the normal environment. Review the result with `modai --inspect-run RUN_ID`.
+
+**Resume long reviews.** A pass saves the last completed test position. If a test times out, the next pass retries that test. With `--cycles 3`, Auto Mode can start up to three additional passes while it makes progress and has time left. A paused review has no patch. In the same repository, replace `RUN_ID` with the ID printed at the pause. Research from the initial request stays with the run.
+
+```bash
+modai --inspect-run RUN_ID
+modai --auto-model --auto-mode --allow-write --trust-project-commands \
+  --mode solo --num-ctx 4096 --cycles 3 --resume RUN_ID
+```
+
+- `review_progress` tracks discovery only. A new revision, test selection or collection order resets the position. Use `MODAI_REVIEW_MAX_TESTS=20` to cap each discovery pass at 20 cases. The cap and cursor never shorten delivery checks.
+- `modai --graph` reports how many files were parsed, reused or removed. MODAI checks file content and rebuilds import relationships. The project index and discovery position stay under `~/.modai/projects/`.
+- With long memory enabled, a verified Python repair can suggest a strategy to another local model in the same project and privacy profile. The new model writes its own edit and repeats verification. Check `project_index` and `repair_memory` in the run report.
+
+On a 16 GiB M1 Pro, MODAI reached all 638 tests after two timeouts without `--probe-inputs`. It found no reproducible application failure and left the checkout unchanged. Rebuilding the graph of 185 unchanged files took a median 34.01 ms with the index, down from 394.04 ms. [Test conditions, results and the separate Qwen-to-Gemma repair](docs/experiments/review-continuity.md)
 
 **Optional input generation.** For a Python lookup that folds case and returns a list of labels, `--probe-inputs` can compare a tested string with a word from the root README. It checks the original and uppercase controls, then repeats a missing-label result separately. The writer can suggest a narrow character replacement. Review that assumption for your project's language with `modai --inspect-run RUN_ID`. A confirmed input failure skips the optional tracing pass. The isolated delivery check still runs the full discovered suite.
 
@@ -411,13 +425,27 @@ Aşağıdaki komut proje kodunu ve testleri yerel bilgisayarınızda çalıştı
 ```bash
 modai --auto-model --auto-mode --research --internet \
   --allow-write --trust-project-commands \
-  --mode solo --num-ctx 4096 --cycles 1 \
+  --mode solo --num-ctx 4096 --cycles 3 \
   "Kullanıcıyı etkileyen bir hatayı bul, yeniden üret ve en küçük düzeltmeyi yap. Mevcut testleri değiştirme."
 ```
 
-Yerel Auto Mode, hedef dosya belirtilmeden bir hata bulup düzeltmesi istendiğinde mevcut Python testlerini ayrı bir Git kopyasında çalıştırabilir. Bu akışta `--probe-inputs` gerekmez. Sistem diline bağlı hataları yakalamak için `LC_ALL=C` ve `PYTHONUTF8=0` kullanır. İlk tarama en fazla 180 saniye sürer. MODAI, uygulama koduna ulaşan ilk istisnayı yeni bir kopyada aynı testle doğrular. Sadece test kodunda oluşan hataları onarım hedefi olarak seçmez. Tekrarlanabilir bir hata bulamazsa normal incelemeye devam eder.
+Yerel Auto Mode, hedef dosya belirtilmeden bir hata bulup düzeltmesi istendiğinde mevcut Python testlerini ayrı bir Git kopyasında çalıştırabilir. Bu akışta `--probe-inputs` gerekmez. Sistem diline bağlı hataları yakalamak için `LC_ALL=C` ve `PYTHONUTF8=0` kullanır. Her keşif turu en fazla 180 saniye sürer. MODAI, uygulama koduna ulaşan ilk istisnayı yeni bir kopyada aynı testle doğrular. Sadece test kodunda oluşan hataları onarım hedefi olarak seçmez. Tekrarlanabilir bir hata bulamazsa normal incelemeye devam eder.
 
 Python hata kaydında varsa modele hatanın oluştuğu ifade ve işlevin parametre adları verilir. Aynı istisna yeni bir satıra taşınırsa MODAI aynı dosyada en fazla üç ayrı satırı ele alır. Temiz teslim kontrolü önce aynı testi hatanın oluştuğu ortamda, ardından tüm testleri normal ortamda çalıştırır. Sonucu `modai --inspect-run RUN_ID` ile inceleyebilirsiniz.
+
+**Uzun incelemeye devam etme.** MODAI son tamamlanan testin sırasını kaydeder. Süresi dolan testi sonraki turda yeniden dener. `--cycles 3` ile Auto Mode ilerleme ve süre kaldıkça üç ek tur başlatabilir. Duraklayan keşifte yama üretilmez. Aynı depoda aşağıdaki `RUN_ID` yerine ekrandaki oturum kimliğini yazın. İlk isteğin araştırma sonuçları oturumda korunur.
+
+```bash
+modai --inspect-run RUN_ID
+modai --auto-model --auto-mode --allow-write --trust-project-commands \
+  --mode solo --num-ctx 4096 --cycles 3 --resume RUN_ID
+```
+
+- `review_progress` keşif sırasını gösterir. Git sürümü, test seçimi veya sırası değişirse tarama baştan başlar. Her keşif turunu 20 testle sınırlamak için `MODAI_REVIEW_MAX_TESTS=20` kullanın. Bu sınır ve ilerleme kaydı teslim kontrollerini kısaltmaz.
+- `modai --graph` yeniden çözümlenen, dizinden kullanılan ve kaldırılan dosya sayılarını gösterir. MODAI her dosyanın içeriğini denetler ve bağımlılık ilişkilerini yeniden kurar. Dizin ve keşif kaydı `~/.modai/projects/` altında tutulur.
+- Uzun süreli bellek açıkken doğrulanmış Python onarımları, aynı proje ve gizlilik profilindeki başka bir yerel modele yöntem önerebilir. Yeni model düzenlemeyi kendisi yazar ve doğrulamayı tekrarlar. Oturum raporundaki `project_index` ve `repair_memory` alanlarını inceleyebilirsiniz.
+
+16 GiB M1 Pro'da MODAI, `--probe-inputs` kullanmadan iki zaman aşımından sonra 638 testin sonuna ulaştı. Tekrarlanabilir uygulama hatası bulamadı ve depoyu değiştirmedi. Değişmeyen 185 dosyanın grafiğini oluşturma süresinin ortancası 394,04 ms'den 34,01 ms'ye düştü. [Test koşulları, sonuçlar ve ayrı bir projede Qwen'den Gemma'ya aktarılan yöntem](docs/experiments/review-continuity.md)
 
 **İsteğe bağlı girdi üretimi.** `--probe-inputs`, büyük ve küçük harfleri eşleştiren ve etiket listesi döndüren Python işlevlerinde testteki bir sözcüğü README'deki yazımıyla da dener. Özgün girdi ve büyük harfli biçimi geçmeli, belgede kullanılan biçim aynı etiketi iki denemede de kaybetmelidir. Küçük modelin önerdiği karakter değişikliğini ve dil varsayımını `modai --inspect-run RUN_ID` ile inceleyin. İlgili satır belirlendiğinde ek izleme adımı atlanır. Temiz kopyadaki teslim kontrolü tüm testleri çalıştırır.
 
