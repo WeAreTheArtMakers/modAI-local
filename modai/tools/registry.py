@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import difflib
 from pathlib import Path, PureWindowsPath
 from typing import Any
 from modai.security import redact_data
@@ -76,6 +77,7 @@ class ToolRegistry:
                  max_write_chars: int = MODEL_WRITE_MAX_CHARS,
                  load_skill: Any | None = None) -> None:
         self.tools = tools
+        self._stale = None
         self.delegate = delegate
         self.evidence = evidence or SharedEvidenceCache()
         self.max_write_chars = max_write_chars
@@ -277,13 +279,20 @@ class ToolRegistry:
             if "command" in arguments and "argv" not in arguments:
                 # model passed {"command": "ls -la"} instead of {"argv": ["ls", "-la"]}
                 cmd = str(arguments["command"]).strip()
-                arguments = {"argv": cmd.split(), "timeout": arguments.get("timeout", 120)}
+                arguments = {"argv": cmd.split(), "timeout": arguments.get("timeout")}
             elif isinstance(arguments.get("argv"), str):
                 # model passed {"argv": "ls -la"} as a string
-                arguments = {"argv": arguments["argv"].split(), "timeout": arguments.get("timeout", 120)}
+                arguments = {"argv": arguments["argv"].split(), "timeout": arguments.get("timeout")}
         method = getattr(self.tools, name, None)
         if not callable(method):
             raise KeyError(f"unknown tool: {name}")
+        if (name == "edit" and self._stale and arguments == self._stale[0]
+                and self.tools.policy.allows("read") and allowed_schemas
+                and any(s["function"]["name"] == "read" for s in allowed_schemas)):
+            target = self.tools._path(arguments["path"], must_exist=True)
+            if target.stat().st_size <= 4_000_000 and hashlib.sha256(target.read_bytes()).digest() == self._stale[1]:
+                return {"error": "Repeated stale edit blocked. Read the target lines and change old.",
+                        "error_code": "STALE_EDIT", "retryable": False}
         try:
             result = method(**arguments)
         except ValueError as exc:
@@ -293,8 +302,22 @@ class ToolRegistry:
                     or not any(item["function"]["name"] == "read" for item in allowed_schemas)):
                 raise
             snapshot = self.tools.read(arguments["path"], end_line=40)
-            if snapshot["truncated"] or len(snapshot["content"]) > 1600:
-                raise
+            path = self.tools._path(arguments["path"], must_exist=True)
+            self._stale = (arguments, hashlib.sha256(path.read_bytes()).digest())
+            if snapshot["end_line"] < snapshot["total_lines"] or len(snapshot["content"]) > 1600:
+                # Show a nearby anchor for correction. Never apply approximate matches.
+                if path.stat().st_size > 256000:
+                    raise
+                lines = path.read_text(errors="replace").splitlines()
+                anchor = max(arguments["edits"][0]["old"].splitlines(), key=len, default="").strip()
+                choices = [s.strip() for s in lines if 4 <= len(s.strip()) <= 300]
+                match = difflib.get_close_matches(anchor[:300], choices, n=1, cutoff=.62)
+                if not match or choices.count(match[0]) != 1:
+                    raise
+                pos = next(i for i, s in enumerate(lines, 1) if s.strip() == match[0])
+                snapshot = self.tools.read(arguments["path"], max(1, pos-2), pos+2)
+                if len(snapshot["content"]) > 1600:
+                    raise
             current = "\n".join(line.partition(" | ")[2] for line in snapshot["content"].split("\n"))
             return {"error": str(exc), "current_text": current,
                     "instruction": "No edit applied. Copy old exactly from current_text, including indentation."}

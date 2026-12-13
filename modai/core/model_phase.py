@@ -11,6 +11,7 @@ class ModelPhase:
                        report: Any, completion_candidate: bool) -> tuple[Any, Any, Any]:
         retry = 0
         regenerate = False
+        recovering_length = False
         while True:
             self._model_calls += 1
             self.events.emit("model_started", turn=turns, attempt=retry + 1)
@@ -23,6 +24,11 @@ class ModelPhase:
                 if self._reduced_context_retry and self._runtime_reduced_ctx:
                     gen_kw["_reduced_context"] = True
                 prompt = self._prompt(schemas)
+                if recovering_length:
+                    prompt = [*prompt, {"role": "user", "content":
+                              "Output limit reached. Discard the partial answer. Use one short native "
+                              "tool call or a one-sentence answer. No analysis or repeated reads."}]
+                    gen_kw.update(think_override=False, stream_override=False)
                 if regenerate:
                     prompt = [*prompt, {"role": "user", "content":
                               "The last request was invalid and discarded. Generate one small complete "
@@ -40,6 +46,27 @@ class ModelPhase:
                 else:
                     rejected = response if response.tool_calls and (
                         response.truncated or any(c.argument_error for c in response.tool_calls)) else None
+                    if (response.truncated and not response.tool_calls
+                            and getattr(self, "recover_tools", False)
+                            and getattr(self, "recover_length", False)
+                            and not recovering_length and not regenerate
+                            and not self.session.aborted and not self.session.pending()
+                            and (not self.deadline or time.monotonic() < self.deadline)):
+                        self._record_usage(response)
+                        recovering_length = True
+                        self.events.emit("length_recovery", turn=turns, tokens=response.usage.output_tokens)
+                        tool_tokens = len(str(schemas)) // 4
+                        self.compact(tool_tokens + 96)
+                        if self.budget:
+                            from .context import estimated_tokens
+                            available = self.context.max_tokens - tool_tokens - estimated_tokens(self._prompt(schemas)) - 192
+                            if available < 128:
+                                return None, report, self._result("paused", "Insufficient recovery context.", report, turns)
+                            self.budget["output"] = min(self.budget["output"], available)
+                        continue
+                    if recovering_length and response.truncated:
+                        self._record_usage(response)
+                        raise ToolCompatibilityError("Output limit hit twice. No partial response executed.")
                 if recover and rejected is not None:
                     self._record_usage(rejected)
                     self._tool_recovery_used = regenerate = True

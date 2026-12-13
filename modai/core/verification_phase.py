@@ -52,6 +52,12 @@ class VerificationPhase:
             from modai.quality.independent import integrity
             from modai.quality.project import VerificationReport
             check = integrity(self.workspace, baseline)
+            if check.verdict == "PASS" and self.probes and self.probes.get("audit_line"):
+                # Reject a still-crashing edit before paying for an entire suite.
+                # A green preflight never replaces the independent checks below.
+                from modai.quality.probes import run_cases
+                check = run_cases(self.workspace, self.probes, self.privacy_profile,
+                                  self.allow_project_commands)
             if check.verdict == "FAIL":
                 report = VerificationReport("FAIL", [check], 0, sorted(self.coding_tools.mutated_paths))
                 self.session.append({"type": "verification", "report": report.as_dict()})

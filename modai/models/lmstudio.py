@@ -82,6 +82,7 @@ def _messages(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
 class LMStudioClient:
     def __init__(self, host: str, timeout: float, *, transport=None):
         self.instance = None
+        self.reasoning_optional = set()
         token = os.getenv("LM_API_TOKEN")
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.http = httpx.Client(base_url=host, timeout=timeout, trust_env=False,
@@ -100,6 +101,7 @@ class LMStudioClient:
         except (ValueError, TypeError, KeyError) as exc:
             raise LMStudioError("LM Studio /api/v1/models geçerli bir model listesi döndürmedi.") from exc
         rows = []
+        self.reasoning_optional.clear()
         for model in catalog:
             if model.get("type") != "llm":
                 continue
@@ -108,6 +110,9 @@ class LMStudioClient:
                         if caps.get(key)]
             for instance in model.get("loaded_instances") or [None]:
                 key = instance["id"] if instance else model["key"]
+                reasoning = caps.get("reasoning")
+                if isinstance(reasoning, dict) and "off" in (reasoning.get("allowed_options") or []):
+                    self.reasoning_optional.update((key, model["key"]))
                 rows.append({"model": PREFIX + key, "loaded": instance is not None,
                              "context": ((instance.get("config") or {}).get("context_length") if instance else None),
                              "capabilities": features if "trained_for_tool_use" in caps else None})
@@ -123,6 +128,8 @@ class LMStudioClient:
         payload = {"model": (self.instance or model).removeprefix(PREFIX), "messages": _messages(messages),
                    "max_tokens": options.get("num_predict", 2048), "stream": stream}
         payload.update({k: options[k] for k in ("temperature", "top_k", "top_p") if k in options})
+        if kwargs.get("think") is False and payload["model"] in self.reasoning_optional:
+            payload["reasoning_effort"] = "none"
         if tools:
             payload["tools"] = tools
         if isinstance(format, dict) or format == "json":

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .policy import ToolPolicy
+from modai.quality.pytest_policy import pytest_seconds
 from modai.core.continuity import change_example, fingerprint
 from modai.core.checkpoints import Checkpoints, replace_bytes
 from modai.security import redact, sensitive_path
@@ -265,7 +266,7 @@ class CodingTools:
         return {"path": self._relative(target), "changed": True, "edits": len(edits),
                 "diff": self._diff(normalized, updated, path)}
 
-    def bash(self, argv: list[str], timeout: int = 120) -> dict[str, Any]:
+    def bash(self, argv: list[str], timeout: int | None = None) -> dict[str, Any]:
         if argv and argv[0] == sys.executable:
             argv = ["python3", *argv[1:]]
         self.policy.validate_command(argv)
@@ -278,7 +279,10 @@ class CodingTools:
             argv = [sys.executable, *argv[1:]]
         log_path = self.log_dir / f"command-{len(list(self.log_dir.glob('command-*.log'))) + 1:04d}.log"
         env = None
-        if argv[:3] == [sys.executable, "-m", "pytest"]:
+        is_pytest = argv[:3] == [sys.executable, "-m", "pytest"] or argv[0] == "pytest"
+        if timeout is None:
+            timeout = pytest_seconds() if is_pytest else 120
+        if is_pytest:
             # Python's timestamp cache can accept same-size edits within one second.
             # Isolate imports without deleting user caches or writing new bytecode.
             env = dict(os.environ, PYTHONPYCACHEPREFIX=str(log_path.with_suffix(".cache").resolve()),

@@ -332,10 +332,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             if target.is_file():
                 digest.update(target.read_bytes())
         digest.update(last_tool_name.encode())
-        for key in ("path", "query", "command", "pattern", "url"):
-            if key in last_args:
-                digest.update(str(last_args[key]).encode())
-                break
+        digest.update(json.dumps(last_args, sort_keys=True, default=str).encode())
         return digest.hexdigest()
 
     def _recall(self, *, include_current=False):
@@ -519,6 +516,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         # this many executed pre-mutation tool calls. Discovery-success
         # telemetry above is kept; this is an additional escape hatch.
         _PRE_MUTATION_TOOL_LIMIT: int = 3
+        if existing and not targets and getattr(self, "recover_tools", False):
+            # An open repository audit needs room to follow imports and tests.
+            _MAX_DISCOVERY_SUCCESSES = 6
+            _PRE_MUTATION_TOOL_LIMIT = 8
         _pre_mutation_tool_calls: int = 0
         _force_implementation: bool = resume_edit
         _implementation_phase_reason: str | None = None
@@ -632,6 +633,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
 
             # ── Model call ────────────────────────────────────────────────────
             started_request = time.monotonic()
+            self.recover_length = bool(existing or self.coding_tools.mutated_paths or _repair_mode)
             response = None
             recovered_constants = False
             can_recover = (existing and targets and _force_implementation and not constant_attempted
@@ -640,6 +642,18 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                            and any(s["function"]["name"] == "edit" for s in _active_schemas)
                            and not any(str(m.get("content", "")).startswith(("STEERING", "FOLLOW-UP"))
                                        for m in self._messages if m.get("role") == "user"))
+            if (turns == 1 and getattr(self, "audit_failure", None) and not resume and not steering_items
+                    and not self.session.pending() and self.allow_project_commands
+                    and {"edit", "read"} <= {s["function"]["name"] for s in _active_schemas}):
+                from .line_repair import propose
+                try:
+                    response = propose(self, self.audit_failure)
+                except (ValueError, OSError, RuntimeError) as exc:
+                    return self._timeout_result(exc, report, turns, completion_candidate=False)
+                if self.session.aborted:
+                    return self._result("aborted", "Stopped before executing the response.", report, turns)
+                if response:
+                    _repair_mode = True
             if can_recover and previous_truncation:
                 constant_attempted = True
                 from .constant_repair import propose
@@ -668,7 +682,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 self._record_usage(response)
                 if self.session.aborted:
                     return self._result("aborted", "Stopped before executing the response.", report, turns)
-                previous_truncation = response.truncated and response.stop_reason == "length"
+                previous_truncation = response.truncated and response.stop_reason in ("length", "max_tokens")
+                if response.truncated and response.content.strip() and not response.tool_calls:
+                    self.events.emit("partial_answer_discarded", turn=turns)
+                    response = ModelResponse(truncated=True, stop_reason="length", usage=response.usage)
 
             # ── Empty response guard ──────────────────────────────────────────
             if not response.content.strip() and not response.tool_calls:
@@ -685,7 +702,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     and not _repair_mode
                     and not _bootstrap_rescue_attempted
                     and response.truncated
-                    and response.stop_reason == "length"
+                    and response.stop_reason in ("length", "max_tokens")
                 ):
                     _bootstrap_rescue_attempted = True
                     rescue_result = self._bootstrap_rescue(turns)
@@ -1072,7 +1089,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     self._append(message)
                     self.events.emit("no_progress", turns=stalled)
                     stall_warnings += 1
-                    if self.stall_handoff and stall_warnings >= 2:
+                    if (self.stall_handoff or getattr(self, "recover_tools", False)) and stall_warnings >= 2:
                         self.handoff_reason = "no_progress"
                         return self._result("needs_attention", "Repeated tool loop. Change strategy.", report, turns)
                     stalled = 0

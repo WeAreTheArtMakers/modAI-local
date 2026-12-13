@@ -9,6 +9,7 @@ from pathlib import Path
 from modai.core.decisions import test_file
 from modai.quality.edits import scopes
 from modai.quality.contracts import infer
+from modai.quality.pytest_policy import pytest_seconds, replay_env
 from modai.security import sensitive_path
 
 
@@ -59,7 +60,8 @@ def rank(records, root, profile):
     )[:24]
 
 
-def locate(root, profile, data_flow=False):
+def locate(root, profile, data_flow=False, *, deadline=None):
+    timeout = pytest_seconds(deadline)
     output = root.parent / "coverage.json"
     try:
         proc = subprocess.run(
@@ -75,10 +77,11 @@ def locate(root, profile, data_flow=False):
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=90,
+            timeout=timeout,
+            env=replay_env(),
         )
     except subprocess.TimeoutExpired as exc:
-        raise ValueError("Trace exceeded 90 seconds") from exc
+        raise ValueError(f"Trace exceeded {timeout:g} seconds") from exc
     if (
         proc.returncode not in (0, 1)
         or output.is_symlink()

@@ -17,6 +17,7 @@ from modai.orchestration.durable import git, isolated_copy
 from modai.quality.independent import snapshot
 from modai.quality.edits import mutations, render, split_edits
 from modai.quality.locations import locate
+from modai.quality.pytest_policy import pytest_seconds, replay_env
 from modai.quality.failure_memory import FailureMemory, fingerprint
 from modai.quality.probes import literal, run_cases, validate_target
 from modai.quality.search import Evidence, search
@@ -51,7 +52,7 @@ def load_run(source, runs, key, *, checkpoint=False):
     return folder, state
 
 
-def suite(root, *names):
+def suite(root, *names, deadline=None):
     result = root.parent / "cases.xml"
     result.unlink(missing_ok=True)
     try:
@@ -69,8 +70,8 @@ def suite(root, *names):
                 *names,
             ],
             cwd=root,
-            timeout=90,
-            env={**os.environ, "PYTEST_ADDOPTS": "", "PYTHONPATH": ""},
+            timeout=pytest_seconds(deadline),
+            env=replay_env() if not names else dict(os.environ, PYTEST_ADDOPTS="", PYTHONPATH=""),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -224,7 +225,7 @@ def diagnose(
     with tempfile.TemporaryDirectory() as tmp:
         root = isolated_copy(source, Path(tmp).resolve(), state)
         state["test_baseline"] = snapshot(root, profile)
-        report = locate(root, profile, data_flow)
+        report = locate(root, profile, data_flow, deadline=deadline)
         if (
             git(root, "diff", "HEAD")
             or snapshot(root, profile) != state["test_baseline"]
@@ -280,7 +281,7 @@ def evaluate(
 
     def assess(selection):
         nonlocal patch
-        if deadline and time.monotonic() + 90 >= deadline:
+        if deadline and time.monotonic() >= deadline:
             raise ValueError("Insufficient remaining time for another trial")
         with tempfile.TemporaryDirectory() as tmp:
             root = fresh(source, tmp, baseline, profile)
@@ -294,7 +295,7 @@ def evaluate(
             diff = git(
                 root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"
             )
-            tests = suite(root)
+            tests = suite(root, deadline=deadline)
             if not tests:
                 return None
             if baseline.get("probes"):

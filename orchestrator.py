@@ -404,6 +404,7 @@ class Orchestrator:
         self.advisors = 0
         self.finish_on_pass = False
         self.auto_mode = self.hybrid_auto = False
+        self.probe_inputs = False
         self.comparison_probes = None
         self.accept_target = self.oracle = None
         self.counterexamples = False
@@ -1598,13 +1599,30 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     raise ValueError("Isolated index changed since the acceptance run started")
                 self._save_state(run_dir, state)
             if self.auto_mode and not resume:
+                if self.probe_inputs:
+                    from modai.quality.input_audit import discover
+                    if (not state.get("isolated") or not state.get("test_baseline")
+                            or state.get("probes") or state.get("cloud_allowed")
+                            or any(s.get("target") for s in state.get("work_plan", []))):
+                        raise ValueError("Input audit requires an open-ended local task with protected tests")
+                    contract = discover(get_workspace(), state["test_baseline"], self.settings.privacy_profile,
+                                        trusted=self.settings.trust_project_commands, deadline=self.deadline)
+                    if contract:
+                        state["probes"] = contract
+                        self.event("score", f"INPUT AUDIT · {contract['target']} · line {contract['audit_line']}")
+                    else:
+                        self.event("warn", "No reproducible parser exception. Continuing ordinary inspection.")
                 archive = LongMemory(source, self.settings.privacy_profile)
                 state["memory_care"] = archive.maintain()
                 if (self.settings.trust_project_commands and not state.get("parent_job")
                         and any(n.endswith(".py") for n in state.get("test_baseline", {}))):
                     from modai.orchestration.patch_search import diagnose
                     try:
-                        trace = diagnose(source,RUNS,self.settings.privacy_profile,data_flow=True)
+                        from modai.quality.pytest_policy import trace_automatically
+                        if not trace_automatically(state["test_baseline"]):
+                            raise ValueError("Large suite. Set PYTEST_ADDOPTS=-k... to trace a focused subset.")
+                        trace = diagnose(source, RUNS, self.settings.privacy_profile,
+                                         data_flow=True, deadline=self.deadline)
                         state["data_flow"] = trace.get("data_flow", [])[:6]
                         state["fault_sites"] = trace["sites"][:5]
                         state["test_examples"] = trace.get("examples", [])
@@ -1966,6 +1984,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if harness.probes:
                 harness._reduced_once = bool(state.get("reduced_failure"))
                 examples = state["initial_acceptance"]["errors"][:2]
+                if harness.probes.get("audit_line") and examples and not resume and state.get("low_memory"):
+                    harness.audit_failure = examples[0]
                 if state.get("reduced_failure"):
                     small = state["reduced_failure"]
                     examples.insert(0, f"{small['error']} · observed line {small['line']} {small['excerpt']}")
@@ -3996,6 +4016,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--trust-memory", nargs="?", const="", metavar="QUERY", help="Bellek güvenilirliği ve test kanıtları")
     parser.add_argument("--causes", nargs="?", const="", metavar="QUERY", help="Tekrarlayan hata, dosya ve onarım bağlantıları")
     parser.add_argument("--code-map", metavar="QUERY", help="İşleve göre yerel kaynak kod araması")
+    parser.add_argument("--probe-inputs", action="store_true", help="Probe trusted Python parsers using examples from tests in local Auto Mode")
     parser.add_argument("--acceptance", metavar="FILE.py:FUNCTION", help="Görevden sabit Python kabul örnekleri çıkar")
     parser.add_argument("--oracle", choices=sorted(ORACLES), help="Beklenen çıktıyı hesaplayan yerel kural")
     parser.add_argument("--counterexamples", action="store_true", help="Yerel ajanla ek sınır girdileri üret")
@@ -4123,6 +4144,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.long_memory=False
         if args.after and not args.enqueue:
             raise ValueError("--after requires --enqueue")
+        if args.probe_inputs and (not args.auto_mode or not args.trust_project_commands or not args.task
+                or args.acceptance or args.allow_cloud or args.resume is not None or args.background):
+            raise ValueError("--probe-inputs requires a new local --auto-mode task with --trust-project-commands and no --acceptance")
         if args.finish_on_pass and (not args.acceptance or not (args.auto_mode or args.enqueue)):
             raise ValueError("--finish-on-pass requires --acceptance and --auto-mode or --enqueue")
         if args.auto_mode:
@@ -4266,6 +4290,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.explicit_model = bool(args.model)
         orchestrator.on_run = on_run
         orchestrator.finish_on_pass = args.finish_on_pass
+        orchestrator.probe_inputs = args.probe_inputs
         orchestrator.auto_mode = args.auto_mode
         orchestrator.hybrid_auto = args.auto_mode and args.allow_cloud
         orchestrator.advisors = args.advisors or 0

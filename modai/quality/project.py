@@ -11,6 +11,7 @@ from modai.core.contracts import acceptance_contract, infer_contract
 from modai.security import sensitive_path
 from .python_checks import inspect_python
 from .test_plan import discover_commands
+from .pytest_policy import pytest_seconds
 
 
 @dataclass(slots=True)
@@ -112,7 +113,7 @@ class ProjectVerifier:
         results: list[CheckResult] = []
         for name, command in commands[:4]:
             try:
-                result = self.command_runner(command, 300)
+                result = self.command_runner(command, pytest_seconds() if name == "pytest" else 300)
                 verdict = "PASS" if result.get("exit_code") == 0 else "FAIL"
                 details = {"argv": command, "exit_code": result.get("exit_code"),
                            "output": result.get("output", "")[-4000:]}
