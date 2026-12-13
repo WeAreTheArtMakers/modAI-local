@@ -6,11 +6,29 @@ from modai.models.ollama import ToolCompatibilityError
 from modai.security import redact
 
 
+def inspection_format(schemas):
+    """Constrain the one fresh generation. An empty object declines the call."""
+    choices = []
+    for schema in schemas:
+        fn = schema["function"]
+        choices.append({
+            "type": "object",
+            "properties": {
+                "tool": {"type": "string", "enum": [fn["name"]]},
+                "args": fn["parameters"],
+            },
+            "required": ["tool", "args"],
+            "additionalProperties": False,
+        })
+    return {"anyOf": choices + [{"type": "object", "properties": {}, "additionalProperties": False}]}
+
+
 class ModelPhase:
     def _request_model(self, schemas: list[dict[str, Any]], turns: int,
                        report: Any, completion_candidate: bool) -> tuple[Any, Any, Any]:
         retry = 0
         recovery = None
+        inspect_only = False
         recover_tools = getattr(self, "recover_tools", False)
         while True:
             self._model_calls += 1
@@ -27,6 +45,8 @@ class ModelPhase:
                 if recovery:
                     prompt = [*prompt, {"role": "user", "content": recovery}]
                     gen_kw.update(think_override=False, stream_override=False)
+                    if inspect_only:
+                        gen_kw["response_format"] = inspection_format(schemas)
                 try:
                     response = self.runtime.generate(prompt, schemas, **gen_kw)
                 except ToolCompatibilityError as exc:
@@ -36,6 +56,14 @@ class ModelPhase:
                     if not recover_tools:
                         self._record_usage(response)
                         raise
+                    # A rejected compatibility response can be Markdown, broken
+                    # JSON or an unknown tool. Never salvage its arguments.
+                    if (not recovery and turns == 1 and getattr(self, "open_review", False)
+                            and not self.coding_tools.mutated_paths):
+                        readers = [s for s in schemas if s["function"]["name"] in {"read", "ls", "find", "grep"}]
+                        if readers:
+                            schemas = readers
+                            inspect_only = True
                     invalid_tool = True
                 else:
                     # Without opt-in recovery the harness still drops truncated
@@ -51,11 +79,21 @@ class ModelPhase:
                     if (recovery or not recover_tools or (invalid_tool and not schemas)
                             or self.session.aborted or self.session.pending()
                             or (self.deadline and time.monotonic() >= self.deadline)):
+                        if invalid_tool and not response.truncated:
+                            message = "Invalid tool response discarded. No calls from this response executed."
+                            if (getattr(self, "open_review", False) and self.research_brief
+                                    and not self.coding_tools.mutated_paths):
+                                message += (" For trusted Python projects, try a new local Auto Mode task "
+                                            "with --probe-inputs and --trust-project-commands.")
+                            raise ToolCompatibilityError(message)
                         raise ToolCompatibilityError("Incomplete response discarded. No calls executed.")
                     if invalid_tool:
                         recovery = ("The last request was invalid and discarded. Generate one small complete "
                                     "tool call from scratch. Use only the allowed schemas.")
-                        self.events.emit("invalid_tool_regenerated", turn=turns)
+                        if inspect_only:
+                            recovery = ("The previous response was discarded. Inspect the repository with one "
+                                        "read-only tool. Return only JSON without Markdown. Return {} to stop.")
+                        self.events.emit("invalid_tool_regenerated", turn=turns, inspect_only=inspect_only)
                     else:
                         recovery = ("Output limit reached. Discard the partial answer. Use one short native "
                                     "tool call or a one-sentence answer. No analysis or repeated reads.")

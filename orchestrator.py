@@ -1657,10 +1657,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         state["probes"] = contract
                         self.event("score", f"INPUT AUDIT · {contract['target']} · line {contract['audit_line']}")
                     else:
-                        self.event("warn", "No reproducible parser exception. Continuing ordinary inspection.")
+                        self.event("warn", "No reproducible input failure. Continuing ordinary inspection.")
                 archive = LongMemory(source, self.settings.privacy_profile)
                 state["memory_care"] = archive.maintain()
                 if (self.settings.trust_project_commands and not state.get("parent_job")
+                        and not (state.get("probes") or {}).get("audit_line")
                         and any(n.endswith(".py") for n in state.get("test_baseline", {}))):
                     from modai.orchestration.patch_search import diagnose
                     try:
@@ -1689,12 +1690,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 try:
                     answer = self._execute_attempt(run_dir, state, resume, slot)
                 finally:
-                    if self.ollama_slot:
-                        try:
-                            self.ollama_slot.close()
-                        except Exception:
-                            self.event("warn", "Ollama unload failed. Check ollama ps.")
-                        self.ollama_slot = None
+                    self._close_ollama_slot()
                     if self.turn_control:
                         self.turn_control.close()
                         self.turn_control = None
@@ -1841,6 +1837,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         self.event("warn", note)
         state["final"] = answer + "\n" + note
         return state["final"]
+
+    def _close_ollama_slot(self):
+        if self.ollama_slot:
+            try:
+                self.ollama_slot.close()
+            except Exception:
+                self.event("warn", "Ollama unload failed. Check ollama ps.")
+            self.ollama_slot = None
 
     def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool, slot: ModelSlot | None = None) -> str:
         network_enabled = self.settings.internet_enabled and not state.get("offline")
@@ -2192,6 +2196,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self.event("score", "DELIVERY · verifying patch in a clean Git copy")
                 if isinstance(self.client, LlamaCppClient):
                     self.client.close()
+                elif slot and slot.owned:
+                    slot.close()
+                    self.client.instance = None
+                self._close_ollama_slot()
                 delivery = replay(Path(state["workspace"]), candidate, state, self.settings.privacy_profile,
                                   trusted=True, deadline=self.deadline)
                 state["delivery"] = delivery
@@ -4168,7 +4176,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--trust-memory", nargs="?", const="", metavar="QUERY", help="Bellek güvenilirliği ve test kanıtları")
     parser.add_argument("--causes", nargs="?", const="", metavar="QUERY", help="Tekrarlayan hata, dosya ve onarım bağlantıları")
     parser.add_argument("--code-map", metavar="QUERY", help="İşleve göre yerel kaynak kod araması")
-    parser.add_argument("--probe-inputs", action="store_true", help="Probe trusted Python parsers using examples from tests in local Auto Mode")
+    parser.add_argument("--probe-inputs", action="store_true", help="Probe trusted Python parsers and case-insensitive lookups from tests and README in local Auto Mode")
     parser.add_argument("--acceptance", metavar="FILE.py:FUNCTION", help="Görevden sabit Python kabul örnekleri çıkar")
     parser.add_argument("--oracle", choices=sorted(ORACLES), help="Beklenen çıktıyı hesaplayan yerel kural")
     parser.add_argument("--counterexamples", action="store_true", help="Yerel ajanla ek sınır girdileri üret")
@@ -4457,7 +4465,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 print(json.dumps(research, ensure_ascii=False, indent=2))
                 return 0 if found else 1
             for row in research:
-                print(f'REFERENCE · {row["source"]} · {row["url"]}', file=sys.stderr)
+                inferred = f'project → {row["topic"]} · ' if row.get("selection") == "project" else ""
+                print(f'REFERENCE · {inferred}{row["source"]} · {row["url"]}', file=sys.stderr)
             if not found:
                 raise ValueError("No usable documentation. Check --research-topics or refresh with --internet.")
             if not args.allow_cloud:

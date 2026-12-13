@@ -90,12 +90,30 @@ modai --auto-model --auto-mode --mode solo --num-ctx 4096 \
 ```
 
 - The brief matches up to three topics locally, or you can repeat `--research-topic NAME`. It uses a curated [catalog](modai/core/research.py) including Python algorithms, React hooks, library documentation and release notes. For supported packages it reads [PyPI release metadata](https://docs.pypi.org/api/json/) and shows simple version constraints from the project's `requirements.txt`. Check the installed runtime and lockfile before adopting newer APIs.
+- If no topic matches the request, MODAI can choose one reference topic from the project root. It checks `pytest.ini` or `conftest.py`, recognized entries in `requirements.txt`, `tsconfig.json`, then `package.json`, in that order. The CLI marks this choice with `project →`. Check its relevance with `--research-only` or override it with `--research-topic NAME`.
 - Only fixed public addresses leave the reference collector. It does not send a prompt, project code or credentials as a search query. Local research alone grants no cloud access. Existing cloud authorization, general browsing outside this mode and project script permissions are separate. Test scripts can access the network.
 - The writer gets a bounded excerpt as untrusted reference data. The CLI prints the selected URLs. `modai --inspect-run RUN_ID` includes source status, fetch time, excerpt and digest. A source can be unavailable. If no usable reference is found, the research task stops before editing. A successful fetch does not establish applicability.
 - After a successful patch and independent delivery replay, live excerpts become eligible for reuse in the same project for 24 hours. `--research` without `--internet` reads only this cache, including with `--low-memory`. The standalone preview never trains a model or populates the delivery cache. Old run records preserve their original evidence.
 - Use vendor release information to plan supported updates and run regression tests. No dependency upgrade or installation takes place during research.
 
 [Live documentation and offline reuse experiment](docs/experiments/local-calibration.md#live-reference-and-offline-reuse)
+
+### Review a repository with live references
+
+Run this in a clean Git checkout whose code and test commands you trust. This example authorizes writing in an isolated copy and running project code locally. The reference collector requires network access.
+
+```bash
+modai --auto-model --auto-mode --research --internet \
+  --allow-write --trust-project-commands --probe-inputs \
+  --mode solo --num-ctx 4096 --cycles 1 \
+  "Find and reproduce one user-facing bug. Make the smallest fix. Keep existing tests unchanged."
+```
+
+For a Python lookup that folds case and returns a list of labels, `--probe-inputs` can compare a tested string with a word from the root README. It checks the original and uppercase controls, then repeats a missing-label result separately. The writer can suggest a narrow character replacement. Review that assumption for your project's language with `modai --inspect-run RUN_ID`. A confirmed input failure skips the optional tracing pass. The isolated delivery check still runs the full discovered suite.
+
+**What we measured.** On a 16 GiB M1 Pro, automatic selection chose Qwen2.5-Coder 1.5B in LM Studio. The general request alone did not produce a patch. After adding a targeted check for documented spellings, MODAI repaired a Turkish lookup in one line with 389 local tokens. Independent verification took 384.11 of 403.32 seconds. [Read the experiment and its limitations](docs/experiments/repository-self-review.md).
+
+If a local model wraps its first tool request in Markdown during an open-ended repair, MODAI discards that invalid request and can retry once with read-only inspection tools. If the next response is invalid, check the saved run before retrying. Project tests and acceptance checks still determine whether a patch can be delivered.
 
 ## Run a GGUF directly with llama.cpp
 
@@ -198,7 +216,7 @@ modai --auto-mode --allow-write --trust-project-commands --probe-inputs \
   "Find and fix one reproducible bug. Preserve valid behavior and leave tests unchanged."
 ```
 
-`--probe-inputs` is an optional local foreground check for open-ended tasks. It looks for direct Python assertions that pass literal strings to an imported function with both successful and `None` results. It perturbs numeric fields, replays a crash separately and treats returning `None` as a **hypothesis** to review. The low-memory writer can propose up to eight replacement lines at the observed location. A failing example stops that candidate before the expensive suite. A passing example still requires normal verification. If no eligible crash is found, ordinary inspection continues. For a known target use `--acceptance` instead.
+`--probe-inputs` is an optional local foreground check for open-ended tasks. It looks for direct Python assertions that pass literal strings to an imported function with both successful and `None` results. It perturbs numeric fields, replays a crash separately and treats returning `None` as a **hypothesis** to review. The low-memory writer can propose up to eight replacement lines at the observed location. A failing example stops that candidate before the expensive suite. A passing example still requires normal verification. If neither a crash nor a spelling mismatch is reproducible, ordinary inspection continues. For a known target use `--acceptance` instead.
 
 Use `modai --inspect-run RUN_ID` to review the isolated changes. Check the [self-audit measurements](docs/experiments/self-audit.md) for the difference between model discovery and automated input testing.
 
@@ -358,6 +376,25 @@ modai --auto-model --auto-mode --mode solo --num-ctx 4096 \
 Araştırma modülü görev metnini ve kaynak kodunu arama sorgusu olarak göndermez. En fazla üç başlık için belirlenmiş resmî adresleri okur. Desteklediği Python paketlerinde PyPI bilgisini `requirements.txt` içindeki basit sürüm sınırlarıyla birlikte gösterir. Kaynak tarihi, bağlantı, kısa alıntı ve içerik özeti `--inspect-run RUN_ID` ile incelenebilir. Yeni bir sürüm yayımlanmış olması otomatik yükseltme gerekçesi sayılmaz.
 
 Testlerden ve temiz kopyadaki teslim doğrulamasından geçen oturumların kaynakları aynı proje için 24 saat kullanılabilir. İnternetsiz çalışırken `--research --low-memory` kullan. Canlı araştırma için `--low-memory` seçeneğini kaldır ve `--internet` ekle. Yeterli kaynak bulunamazsa araştırma görevi dosya düzenlemeden durur. Kaynak belleği model ağırlıklarını değiştirmez.
+
+### Canlı kaynaklarla depoyu incele
+
+Görev metninde bir başlık eşleşmezse MODAI proje kökünde sırayla `pytest.ini` veya `conftest.py`, `requirements.txt` içindeki desteklenen paketler, `tsconfig.json` ve `package.json` üzerinden bir konu seçebilir. Terminalde `project →` bu seçimi gösterir. Önce `--research-only` ile kaynağı inceleyebilir, konuyu `--research-topic NAME` ile belirleyebilirsiniz.
+
+Aşağıdaki komut proje kodunu ve testleri yerel bilgisayarınızda çalıştırır. Yalnızca güvendiğiniz temiz bir Git deposunda kullanın. Yama ayrı bir kopyada hazırlanır.
+
+```bash
+modai --auto-model --auto-mode --research --internet \
+  --allow-write --trust-project-commands --probe-inputs \
+  --mode solo --num-ctx 4096 --cycles 1 \
+  "Kullanıcıyı etkileyen bir hatayı bul, yeniden üret ve en küçük düzeltmeyi yap. Mevcut testleri değiştirme."
+```
+
+`--probe-inputs`, büyük ve küçük harfleri eşleştiren ve etiket listesi döndüren Python işlevlerinde testteki bir sözcüğü README'deki yazımıyla da dener. Özgün girdi ve büyük harfli biçimi geçmeli, belgede kullanılan biçim aynı etiketi iki denemede de kaybetmelidir. Küçük modelin önerdiği karakter değişikliğini ve dil varsayımını `modai --inspect-run RUN_ID` ile inceleyin. İlgili satır belirlendiğinde ek izleme adımı atlanır. Temiz kopyadaki teslim kontrolü tüm testleri çalıştırır.
+
+**Ölçüm sonucu.** 16 GiB M1 Pro üzerinde otomatik seçim LM Studio'daki Qwen2.5-Coder 1.5B modelini seçti. Genel istek tek başına yama üretmedi. Belgelerdeki yazımları sınayan denetimi ekledikten sonra MODAI Türkçe konu eşleştirmesini 389 yerel tokenla tek satırda düzeltti. 403,32 saniyenin 384,11 saniyesi bağımsız doğrulamaya gitti. [Deneyin kapsamı ve sonuçları](docs/experiments/repository-self-review.md).
+
+Yerel model genel bir onarım isteğindeki ilk araç çağrısını Markdown içine alırsa MODAI geçersiz çağrıyı atar. Yeniden denemede yalnızca okuma araçlarını sunabilir. İkinci yanıt da geçersizse oturum kaydını kontrol edin. Teslimden önce testlerin ve kabul örneklerinin geçmesi gerekir.
 
 ### Yerel modeli ölç ve otomatik seç
 

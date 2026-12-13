@@ -446,9 +446,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         plan = self.work_plan or work_plan(self.task, self.workspace, writable, self.privacy_profile)
         targets = [step["target"] for step in plan if step.get("target")]
         repair_request = (re.search(r"\b(?:fix|repair|debug|onar|düzelt)\w*\b", self.task, re.I)
-                          and not re.search(r"\b(?:create|scaffold|oluştur|yeni)\w*\b", self.task, re.I))
+                          and not re.search(r"\b(?:(?:create|scaffold|oluştur)\w*|yeni)\b", self.task, re.I))
         editing = repair_request or re.search(r"\b(?:edit|update|change|refactor|değiştir|güncelle|düzenle)\w*\b", self.task, re.I)
         existing = writable and bool(editing) and all((self.workspace / t).is_file() for t in targets)
+        self.open_review = bool(existing and repair_request and not targets and not self.probes and not resume)
         edit_hint = ("IMPLEMENTATION PHASE\nExisting files. Use edit with a short, unique old substring "
                      "and its corrected replacement. Omit display line numbers. Make one edit per call. "
                      "If the relevant line was truncated, use a targeted grep or read. Do not rewrite whole files.")

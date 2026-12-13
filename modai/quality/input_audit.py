@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import ast
+from itertools import islice
 import re
 import time
 
 from modai.core.decisions import test_file
+from modai.quality import case_probe
 from modai.quality.probes import run_cases, validate_target
 from modai.security import redact, sensitive_path
 
@@ -75,12 +77,14 @@ def mutations(rows):
 
 
 def discover(root, baseline, profile, *, trusted, deadline=None):
-    """Only infer rejection when both positive and None examples exist and a mutation crashes."""
+    """Reproduce a parser crash or a documented spelling mismatch before proposing edits."""
     if not trusted:
         raise PermissionError("Input probes require trusted project commands")
     ends = min(
         time.monotonic() + 20, deadline if deadline is not None else float("inf")
     )
+    words = case_probe.documented_words(root)
+    variants = []
     groups = {}
     for name in sorted(baseline)[:200]:
         path = root / name
@@ -97,7 +101,10 @@ def discover(root, baseline, profile, *, trusted, deadline=None):
         if time.monotonic() >= ends:
             return None
         try:
-            for target, row in examples(ast.parse(path.read_bytes())):
+            tree = ast.parse(path.read_bytes())
+            if words and len(variants) < 12:
+                variants.extend(islice(case_probe.labels(tree, words), 12 - len(variants)))
+            for target, row in examples(tree):
                 groups.setdefault(target, []).append(row)
         except (SyntaxError, ValueError, RecursionError):
             continue
@@ -176,4 +183,4 @@ def discover(root, baseline, profile, *, trusted, deadline=None):
                 contract, cases=rows + errors, audit_line=replay.details["line"],
                 audit_exception=failures[0]["actual"],
             )
-    return None
+    return case_probe.discover(root, variants, profile, trusted=trusted, deadline=ends)

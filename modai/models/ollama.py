@@ -179,14 +179,15 @@ class OllamaRuntime:
                              reason in {"length", "max_tokens"}, "".join(thinking))
 
     def _compatibility(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]],
-                       options: dict[str, Any], think: bool, on_text: Any) -> ModelResponse:
+                       options: dict[str, Any], think: bool, on_text: Any, response_format=None) -> ModelResponse:
         prompt = ("Native tools are unavailable. If a tool is needed, respond with ONLY one "
                   'complete JSON object: {"tool":"name","args":{...}}. No code fences or '
                   "multiple tool calls. Otherwise return a concise final text answer. "
                   "Available tool schemas: " + json.dumps(tools, ensure_ascii=False))
         raw = self._chat(model=self.model,
                          messages=[*self._plain_messages(messages), {"role": "user", "content": prompt}],
-                         options=options, keep_alive=self.keep_alive, think=think)
+                         options=options, keep_alive=self.keep_alive, think=think,
+                         **({"format": response_format} if response_format is not None else {}))
         # Collect the whole compatibility response before classifying or emitting
         # it. A partial JSON object must never become a tool action.
         candidate = self._consume(raw)
@@ -249,7 +250,7 @@ class OllamaRuntime:
         if tools:
             self._check_native_capability()
             if not self.supports_native_tools:
-                return self._compatibility(messages, tools, options, think, on_text)
+                return self._compatibility(messages, tools, options, think, on_text, response_format)
         kwargs: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
@@ -271,7 +272,7 @@ class OllamaRuntime:
             if not tools or not _unsupported_native_tools(exc):
                 raise
             self.supports_native_tools = False
-            return self._compatibility(messages, tools, options, think, on_text)
+            return self._compatibility(messages, tools, options, think, on_text, response_format)
         emitted = [False]
         try:
             response = self._consume(raw, on_text=on_text if streaming else None, emitted=emitted)
@@ -287,7 +288,7 @@ class OllamaRuntime:
                     "was executed and no automatic replay was attempted. Resume the task "
                     "or choose a tool-capable model."
                 ) from exc
-            return self._compatibility(messages, tools, options, think, on_text)
+            return self._compatibility(messages, tools, options, think, on_text, response_format)
         return self._classify(response)
 
     @staticmethod

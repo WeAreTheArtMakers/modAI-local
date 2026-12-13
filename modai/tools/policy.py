@@ -13,7 +13,7 @@ class Capabilities:
 
 
 DESTRUCTIVE = {"rm", "rmdir", "mkfs", "shutdown", "reboot", "dd"}
-MUTATING_GIT = {"commit", "push", "reset", "checkout", "switch", "merge", "rebase", "clean", "restore"}
+MUTATING_GIT = {"commit", "push", "pull", "reset", "checkout", "switch", "merge", "rebase", "clean", "restore"}
 SAFE_COMMANDS = {
     "python", "python3", "pytest", "node", "npm", "npx", "pnpm", "yarn", "bun",
     "go", "cargo", "swift", "make", "cmake", "rg", "grep", "find", "ls", "pwd",

@@ -233,3 +233,49 @@ def test_coding_invalid_compatibility_preserves_completed_write(tmp_path: Path):
     assert "JSON tool response" in result.final
     assert (tmp_path / "note.md").read_text() == "Kept.\n"
     assert len(client.calls) == 2  # No unrelated model retry or repeated write.
+
+
+@pytest.mark.parametrize("retry", ["read", "decline", "write"])
+def test_open_review_retries_fenced_json_with_only_inspection_tools(tmp_path, retry):
+    (tmp_path / "README.md").write_text("Project")
+    write = '{"tool":"write","args":{"path":"unrelated.txt","content":"ignored"}}'
+    responses = {
+        "read": '{"tool":"read","args":{"path":"README.md"}}',
+        "decline": '{}',
+        "write": write,
+    }
+    client = Client([
+        _reply("```json\n" + write + "\n```"),
+        _reply(responses[retry]),
+        _reply("No evidence for an edit."),
+    ], capabilities=["completion"])
+    agent = CodingHarness(
+        runtime=_runtime(client), workspace=tmp_path, run_dir=tmp_path / ".run",
+        task="Depoyu incele, hatayı yeniden üret ve düzelt.", max_turns=2, max_auto_skills=0,
+    )
+    agent.recover_tools = True
+    agent.research_brief = "Primary references"
+    result = agent.run()
+    assert agent.open_review
+    assert not (tmp_path / "unrelated.txt").exists()
+    assert "format" not in client.calls[0]
+    choices = client.calls[1]["format"]["anyOf"]
+    names = {c["properties"]["tool"]["enum"][0] for c in choices if c["properties"]}
+    assert "read" in names and names <= {"read", "ls", "find", "grep"}
+    assert "unrelated.txt" not in str(client.calls[1]["messages"])
+    if retry == "read":
+        assert len(client.calls) == 3 and "format" not in client.calls[-1]
+        assert "Project" in str(client.calls[-1]["messages"])
+    else:
+        assert len(client.calls) == 2 and result.status == "needs_attention"
+        assert "Invalid tool response" in result.final and "--probe-inputs" in result.final
+
+
+def test_creation_intent_keeps_the_normal_tool_set(tmp_path):
+    client = Client([_reply("No edits.")], capabilities=["completion"])
+    agent = CodingHarness(
+        runtime=_runtime(client), workspace=tmp_path, run_dir=tmp_path / ".run",
+        task="Yeni bir uygulama oluştur ve hataları düzelt", max_turns=1, max_auto_skills=0,
+    )
+    agent.run()
+    assert not agent.open_review

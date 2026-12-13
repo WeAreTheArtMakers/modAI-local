@@ -64,7 +64,7 @@ def topics(task, selected=()):
         if len(names) > 3 or any(n not in DOCS for n in names):
             raise ValueError("Choose up to three public topics from --research-topics")
         return names
-    text = task.casefold()
+    text = task.casefold().replace('i\u0307', 'i')
     found = [name for name in DOCS if re.search(r"(?<!\w)" + name + r"(?!\w)", text)]
     found += [name for word, name in ALIASES.items() if word in text]
     if "useeffect" in found or "usestate" in found:
@@ -205,7 +205,8 @@ def remember(workspace, state):
             continue
         path = cache_path(workspace, row["url"])
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        secure_atomic_text(path, json.dumps({k: v for k, v in row.items() if k != "project_constraint"}))
+        excerpt_data = {k: v for k, v in row.items() if k not in {"project_constraint", "selection"}}
+        secure_atomic_text(path, json.dumps(excerpt_data))
 
 
 def cached(workspace, topic, url):
@@ -227,8 +228,35 @@ def cached(workspace, topic, url):
     return None
 
 
+def project_topics(workspace):
+    """Choose a primary reference from local, recognizable project declarations."""
+    def present(name):
+        path = workspace / name
+        return not path.is_symlink() and path.is_file()
+    if present("pytest.ini") or present("conftest.py"):
+        return ["pytest"]
+    if present("requirements.txt"):
+        path = workspace / "requirements.txt"
+        try:
+            if path.stat().st_size <= 65536:
+                for line in path.read_text().splitlines():
+                    package = re.fullmatch(r"([\w.-]+)\s*[=~!<>.,0-9* ]*", line.strip())
+                    if package and package[1].lower() in PACKAGES:
+                        return [package[1].lower()]
+        except (OSError, UnicodeError):
+            pass
+    if present("tsconfig.json"):
+        return ["typescript"]
+    if present("package.json"):
+        return ["nodejs"]
+    return []
+
+
 def collect(workspace, task, selected=(), *, online=False):
     names = topics(task, selected)
+    inferred = not names
+    if inferred:
+        names = project_topics(workspace)
     if not names:
         raise ValueError("No matching documentation. Choose --research-topic from --research-topics")
     records = []
@@ -253,6 +281,8 @@ def collect(workspace, task, selected=(), *, online=False):
                     pass
             if not row:
                 row = cached(workspace, topic, url) or dict(topic=topic, url=url, source="unavailable")
+            if inferred:
+                row["selection"] = "project"
             records.append(row)
     # Read only public version specifiers locally. Never include private source
     # locations, requirements file contents or environment values in the request.
