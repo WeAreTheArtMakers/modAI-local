@@ -112,3 +112,43 @@ def search_stage(source, checkout, runs, run_dir, state, profile, deadline):
         state.setdefault("changed_paths", []).extend(files)
         stage.update(status="candidate", paths=files)
         return True
+
+
+def salvage(source, runs, folder, state, profile):
+    """Replay a saved checkpoint for review without promoting a stalled run."""
+    from modai.orchestration.patch_search import combine
+    from modai.security import redact
+    import sqlite3
+
+    if (
+        state.get("status") not in {"needs_attention", "paused"}
+        or not state.get("auto_mode")
+        or not state.get("isolated")
+        or not state.get("write_allowed")
+        or state.get("parent_job")
+        or not state.get("probes")
+        or not state.get("changed_paths")
+        or state.get("rollback", {}).get("error")
+        or state.get("phase") == "cloud_budget"
+        or not (folder / "checkpoints" / "pending.json").is_file()
+    ):
+        return None
+    try:
+        result = combine(source, runs, [folder.name], profile, 1, checkpoint=True)
+    except (
+        OSError,
+        RuntimeError,
+        ValueError,
+        KeyError,
+        TypeError,
+        sqlite3.Error,
+    ) as exc:
+        state["recovery"] = {"status": "unavailable", "reason": redact(str(exc))[:200]}
+        return None
+    if result.get("passed") and result.get("stable") and result.get("patch"):
+        state["recovery"] = dict(
+            status="verified_candidate", patch=result["patch"], report=result["report"]
+        )
+        return result["patch"]
+    state["recovery"] = dict(status="failed_replay", report=result.get("report"))
+    return None

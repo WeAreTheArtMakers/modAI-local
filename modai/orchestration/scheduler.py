@@ -201,7 +201,7 @@ class LocalInferenceScheduler:
                     if self._cancelled:
                         raise InferencePaused("local inference was cancelled")
             if self.pace and self.last_call is not None:
-                remaining = self.pace.get("delay", 0) - (time.monotonic() - self.last_call)
+                remaining = max(self.pace.get("delay", 0), self.pace.get("progress_delay", 0)) - (time.monotonic() - self.last_call)
                 if remaining > 0:
                     with self._condition:
                         if self._condition.wait_for(lambda: self._cancelled, timeout=remaining):

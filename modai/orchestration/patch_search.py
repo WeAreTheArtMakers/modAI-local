@@ -343,7 +343,29 @@ def evaluate(
             lambda p, reason: book.record(key(p), reason),
         )
 
-    data = search(variants, assess, budget, memory=memory)
+    from modai.quality.strategies import family
+
+    def strategy(pair):
+        key, value = pair
+        h = variants[key][value]
+        lines = original[h.path].splitlines(True)
+        return family(
+            b"".join(lines[h.start : h.stop]).decode(errors="replace"),
+            h.replacement.decode(errors="replace"),
+        )
+
+    data = search(
+        variants,
+        assess,
+        budget,
+        memory=memory,
+        strategy=strategy if mode == "mutation" else None,
+    )
+    if mode == "mutation":
+        for row in data["trials"]:
+            row["strategies"] = sorted(
+                {strategy(item) for item in row["selection"].items()}
+            )
     data["granularity"] = mode
     if trace:
         data["trace"] = trace

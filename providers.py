@@ -69,7 +69,7 @@ def save_api_key(provider: str, value: str) -> None:
 def contains_obvious_secret(text: str) -> bool:
     patterns = (
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-        r"\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}\b",
+        r"\b(?:(?:sk|rk|pk)-|gsk_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{16,}\b",
         r"\bAIza[0-9A-Za-z_-]{20,}\b",
         r"(?i:\b(?:password|passwd|secret|api[_ -]?key|access[_ -]?token)\s*[:=]\s*\S+)",
     )
@@ -165,6 +165,8 @@ class CloudClient:
         except (ValueError, TypeError) as exc:
             raise CloudRequestError(self.provider, "invalid_usage") from exc
         reason = str(choice.get("finish_reason") or "stop")
+        if getattr(self, "coding", False) and reason != "stop":
+            raise CloudRequestError("groq", "incomplete_response")
         return {"message": {"content": str(message.get("content") or ""), "tool_calls": calls},
                 "prompt_eval_count": input_tokens,
                 "eval_count": output_tokens, "done_reason": reason}
@@ -175,9 +177,11 @@ class CloudClient:
         data = self._request(
             "https://api.openai.com/v1/responses",
             {"model": self.model, "instructions": instructions, "input": conversation, "max_output_tokens": limit,
-             "tools": [{"type": "web_search"}]},
+             **({} if getattr(self, "coding", False) else {"tools": [{"type": "web_search"}]})},
             {"Authorization": f"Bearer {api_key_for('openai')}"},
         )
+        if data.get("status") not in (None, "completed"):
+            raise CloudRequestError("openai","incomplete_response")
         content = str(data.get("output_text", ""))
         if not content:
             content = "\n".join(
@@ -196,6 +200,8 @@ class CloudClient:
             {"model": self.model, "system": system, "messages": conversation, "temperature": temperature, "max_tokens": limit},
             {"x-api-key": api_key_for("anthropic"), "anthropic-version": "2023-06-01"},
         )
+        if data.get("stop_reason") not in (None, "end_turn", "stop_sequence"):
+            raise CloudRequestError("anthropic","incomplete_response")
         content = "\n".join(str(item.get("text", "")) for item in data.get("content", []) if item.get("type") == "text")
         usage = data.get("usage", {})
         return self._normalized(content, usage.get("input_tokens", 0), usage.get("output_tokens", 0))
@@ -213,6 +219,8 @@ class CloudClient:
             {"x-goog-api-key": api_key_for("google")},
         )
         candidates = data.get("candidates", [])
+        if candidates and candidates[0].get("finishReason") not in (None,"STOP"):
+            raise CloudRequestError("google","incomplete_response")
         parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
         content = "\n".join(str(item.get("text", "")) for item in parts)
         usage = data.get("usageMetadata", {})

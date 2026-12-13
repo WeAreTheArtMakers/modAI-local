@@ -400,6 +400,9 @@ class Orchestrator:
         self.decompose = False
         self.semantic = False
         self.queue_bind = self.parent_job = None
+        self.cloud_coder = False
+        self.advisors = 0
+        self.finish_on_pass = False
         self.auto_mode = self.hybrid_auto = False
         self.comparison_probes = None
         self.accept_target = self.oracle = None
@@ -1173,6 +1176,19 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         self._last_harness_status = None
         run_dir = self._resolve_run(identifier)
         state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+        if self.cloud_coder:
+            if (not state.get("cloud_coder") or state.get("engine") != "coding-harness"
+                    or not state.get("isolated") or not state.get("cloud_allowed")
+                    or state.get("model") != self.settings.model
+                    or Path(state["workspace"]).resolve() != get_workspace().resolve()
+                    or bool(state.get("auto_mode")) != self.auto_mode):
+                raise ValueError("Cloud resume requires the same writer, project and mode")
+            used = state.get("usage", {}).get("cloud_tokens", 0)
+            cost = self._cloud_cost_usd(state.get("usage", {}))
+            if (used >= self.settings.cloud_token_budget or
+                    (self.settings.cloud_usd_limit is not None and cost is not None and cost >= self.settings.cloud_usd_limit)):
+                raise ValueError("Cloud budget exhausted")
+            state["cloud_token_budget"] = self.settings.cloud_token_budget
         if state.get("engine") == "coding-harness":
             if (state.get("status") == "completed" and state.get("verification", {}).get("verdict") == "PASS"
                     and state.get("mode") != "orchestra"):
@@ -1313,7 +1329,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 state["cloud_budget_pause"] = True
                 if self._active_harness is not None:
                     self._active_harness.session.abort()
-            if cloud_used > cloud_budget:
+            if cloud_used > cloud_budget or (self.cloud_coder and cloud_used >= cloud_budget):
                 extension = self.cloud_budget_handler(cloud_used, cloud_budget) if self.cloud_budget_handler else None
                 if extension is None:
                     state["cloud_budget_pause"] = True
@@ -1401,6 +1417,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
     def _run_harness_task(self, task: str, write_allowed: bool | None, allow_cloud: bool) -> str:
         permission_source = "inferred" if write_allowed is None else "explicit"
         allowed = self._infer_write_allowed(task) if write_allowed is None else bool(write_allowed)
+        if self.cloud_coder and (not allow_cloud or not self.settings.cloud_enabled or not self.settings.internet_enabled or contains_obvious_secret(task)):
+            raise ValueError("Cloud writing requires authorization and a task without secrets")
         plan = self._model_plan(task, allowed)
         route = TaskRouter().route(task, "orchestra" if plan["review"] else self.settings.harness_mode)
         if get_workspace().resolve() == Path.home().resolve():
@@ -1420,6 +1438,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["work_plan"] = work_plan(task, get_workspace(), allowed, self.settings.privacy_profile)
         state["semantic"] = self.semantic
         state["isolated"] = self.isolate
+        state["finish_on_pass"] = self.finish_on_pass
+        state["cloud_coder"] = self.cloud_coder
         if self.parent_job:
             state["parent_job"] = self.parent_job
         if self.candidate and self.comparison_probes:
@@ -1481,7 +1501,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 if candidate and candidate not in available:
                     raise ValueError(f"Unknown local model {candidate}. See modai --list-models")
             if self.settings.auto_model:
-                evidence, model_scope = project_choices(get_workspace(), RUNS, category, language, FILE.findall(task))
+                evidence, model_scope = project_choices(get_workspace(), RUNS, category, language, FILE.findall(task), self.oracle)
                 ranked = ranked_models([m for m in available if m not in (review, fallback)], category, evidence)
                 if ranked:
                     primary = ranked[0]
@@ -1507,6 +1527,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         plan = state.get("model_plan", {})
         original = self.settings.model
         source = get_workspace()
+        if bool(state.get("cloud_coder")) != self.cloud_coder:
+            raise ValueError("Writer type changed. Start a new task.")
         if self.isolate and resume and not state.get("isolated"):
             raise ValueError("Isolation needs a fresh run. Cannot move an existing session into a Git copy.")
         for attr in ("independent", "protect_tests", "adaptive", "dynamic_context"):
@@ -1568,6 +1590,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if state.get("parent_job") and "inherited_paths" not in state:
                 from modai.orchestration.durable import inherit
                 inherit(get_workspace(), state, RUNS, self.settings.privacy_profile)
+                self._save_state(run_dir, state)
+            if state.get("finish_on_pass"):
+                from modai.orchestration.durable import git as project_git
+                index = project_git(get_workspace(), "write-tree").decode().strip()
+                if state.setdefault("finish_index", index) != index:
+                    raise ValueError("Isolated index changed since the acceptance run started")
                 self._save_state(run_dir, state)
             if self.auto_mode and not resume:
                 archive = LongMemory(source, self.settings.privacy_profile)
@@ -1657,6 +1685,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     if state.get("isolated"):
                         patch = export_patch(get_workspace(), run_dir, state, self.settings.privacy_profile)
                         answer += "\n" + (f"PATCH · {patch}" if patch else f"ISOLATED · {get_workspace()}")
+                        if not patch and self.auto_mode and self.settings.trust_project_commands:
+                            from modai.orchestration.recovery import salvage
+                            recovered = salvage(source, RUNS, run_dir, state, self.settings.privacy_profile)
+                            if recovered:
+                                answer += f"\nRECOVERED FOR REVIEW · {recovered}"
                         state["final"] = answer
                     return answer
                 # Persist the single handoff before starting the second model, including across resume.
@@ -1747,7 +1780,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["context_budget"] = dict(selected=context_size, loaded=loaded_context,
                                            free_percent=snapshot.free_percent)
             self.event("score", f"CONTEXT · {context_size} · loaded {loaded_context or 'auto'}")
-        local_runtime = self._harness_runtime(context_size)
+        if self.cloud_coder:
+            from modai.models.cloud_coder import CloudCoder
+            if not network_enabled or not state.get("cloud_allowed"):
+                raise ValueError("Cloud writer authorization missing")
+            local_runtime = CloudCoder(self.settings)
+        else:
+            local_runtime = self._harness_runtime(context_size)
         if state.get("low_memory"):
             local_runtime.options["num_predict"] = min(2048, self.settings.model_max_output_tokens)
 
@@ -1763,6 +1802,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                                            pace=state.get("resource_policy") if adaptive else None)
 
         runtime = scheduled(local_runtime) if orchestra or slot or self.autonomous or adaptive else local_runtime
+        if self.cloud_coder:
+            runtime = local_runtime
         delegate_runtime = runtime
         if network_enabled and state.get("cloud_allowed") and self.cloud_client is not None:
             delegate_runtime = OllamaRuntime(
@@ -1779,12 +1820,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             repair_rounds=self.settings.repair_rounds,
             max_turns=self.settings.harness_max_turns,
             invalid_tool_limit=self.settings.invalid_tool_limit,
-            model_retries=self.settings.model_retries,
+            model_retries=0 if self.cloud_coder else self.settings.model_retries,
             max_write_chars=16000,
             max_auto_skills=self.settings.max_auto_skills,
             trust_project_skills=self.settings.trust_project_skills,
             privacy_profile=self.settings.privacy_profile,
-            allow_project_commands=(not orchestra or self.settings.trust_project_commands),
+            allow_project_commands=((not orchestra and not self.cloud_coder) or self.settings.trust_project_commands),
             visual_review_enabled=self.settings.visual_review,
             forced_skills=getattr(self, 'forced_skills', []),
             delegate_enabled=state.get("mode") == "orchestra",
@@ -1793,16 +1834,18 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             reference_context="\n\n".join(str(item.get("content", "")) for item in state.get("task_sources", []) if item.get("ok")),
             event=lambda item: self._harness_event(run_dir, state, item),
         )
-        harness.recover_tools = bool(self.low_memory or getattr(self, "recover_tools", False))
+        harness.recover_tools = not self.cloud_coder and bool(self.low_memory or getattr(self, "recover_tools", False))
         harness.probes = state.get("probes")
+        harness.parent_contracts = state.get("parent_contracts", [])
         harness.independent = bool(state.get("independent") and state.get("write_allowed"))
         harness.coding_tools.protected = state.get("test_baseline")
         if adaptive:
             harness.adaptive_probe = self.resource_probe
+            harness.resource_policy = state["resource_policy"]
             harness.output_ceiling = local_runtime.options["num_predict"]
         if state.get("auto_rollback") and state.get("write_allowed"):
             harness.coding_tools.checkpoints = Checkpoints(get_workspace(), run_dir, self.settings.privacy_profile)
-        if not resume or not harness.session.path.exists():
+        if not self.cloud_coder and (not resume or not harness.session.path.exists()):
             harness.project_memory = project_memory(Path(state["workspace"]), RUNS, self.settings.privacy_profile)
             if state.get("fault_sites"):
                 locations = ", ".join(f"{s['path']}:{s['line']}" for s in state["fault_sites"])
@@ -1912,6 +1955,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 secure_atomic_text(run_dir / "acceptance.json", json.dumps(harness.probes, indent=2))
                 self._save_state(run_dir, state)
                 self.event("score", f"ACCEPTANCE · {initial.verdict} · {len(harness.probes['cases'])}")
+            if state.get("finish_on_pass"):
+                if not (self.auto_mode and state.get("isolated") and self.settings.trust_project_commands
+                        and harness.probes and state.get("test_baseline") and state.get("write_allowed")):
+                    raise ValueError("Contract completion needs isolated auto mode, protected tests and trusted commands")
+                if not state["initial_acceptance"].get("details", {}).get("failures"):
+                    raise ValueError("Need at least one reproducible failing acceptance case")
+                harness.finish_base = (state["base_commit"], state["finish_index"])
+                harness.confirm_repair = False
             if harness.probes:
                 harness._reduced_once = bool(state.get("reduced_failure"))
                 examples = state["initial_acceptance"]["errors"][:2]
@@ -1921,6 +1972,25 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 harness.project_memory = ("Acceptance target " + harness.probes["target"] + " · " +
                     str(harness.probes["oracle"] or "explicit examples") + " · initial failures " +
                     str(examples)[:380] + "\n" + harness.project_memory)
+            if self.advisors and not resume:
+                from modai.orchestration.advisors import consult
+                workers = min(self.advisors, self.settings.max_parallel_agents or self.advisors)
+                if not self.cloud_coder:
+                    resources = snapshot or self.resource_probe()
+                    if (state.get("low_memory") or slot or (resources.free_percent is not None and resources.free_percent < 30)
+                            or (resources.total_bytes and resources.total_bytes <= 16*2**30)):
+                        workers = 1
+                if self.cloud_coder and state["cloud_token_budget"] < self.advisors*1024:
+                    raise ValueError("Insufficient cloud budget for the requested advisors")
+                advisor_runtime = runtime if workers==1 else local_runtime
+                memos = consult(advisor_runtime,state["task"],self.advisors,workers,harness._record_usage)
+                state["advisors"] = dict(workers=workers, requested=self.advisors, completed=list(memos))
+                if memos:
+                    harness.project_memory = ("Task-only advisor suggestions " +
+                                              json.dumps(memos, ensure_ascii=False)[:1300] + "\n" + harness.project_memory)
+                if len(memos) < self.advisors:
+                    self.event("warn", "Incomplete advisor responses discarded. Continuing with available evidence.")
+                self.event("score",f"ADVISORS · {len(memos)}/{self.advisors} · workers {workers}")
             if orchestra:
                 review_model = state.get("model_plan", {}).get("review")
                 if review_model:
@@ -3903,6 +3973,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--after", metavar="JOB", help="Üst görevin doğrulanmış yamasından devam et")
     parser.add_argument("--auto-mode", action="store_true", help="Uzun görevde izolasyon, planlama, bellek ve kontrollü yeniden deneme")
     parser.add_argument("--granularity", choices=["file","function","line"],default="file",help="Yama birleştirme düzeyi")
+    parser.add_argument("--finish-on-pass",action="store_true",help="Stop a single-target repair after two fresh green checks")
+    parser.add_argument("--advisors", type=int, choices=range(1,5), help="Independent task-only planning roles before the writer")
+    parser.add_argument("--cloud-coder",action="store_true",help="Send task, project context and tool output to the configured cloud API for coding")
     parser.add_argument("--background", action="store_true", help="Submit a local auto-mode job to macOS launchd")
     parser.add_argument("--jobs", action="store_true", help="Show background jobs for this workspace")
     parser.add_argument("--panel", action="store_true", help="Start live project controls")
@@ -3938,6 +4011,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--estimate", metavar="TASK", help="Görev süresi, token ve RAM planı")
     parser.add_argument("--recover-tools", action="store_true", help="Bozuk araç yanıtında bir kez yeniden üret")
     parser.add_argument("--alternatives", type=int, choices=(2, 3), help="Sırayla izole çözümler üret, yamaları yeniden test et")
+    parser.add_argument("--recall-decision", metavar="QUERY", help="İlgili güncel proje kararlarını getir")
     parser.add_argument("--decision", nargs=2, metavar=("KEY", "TEXT"), help="Sürümlü proje kararı kaydet")
     parser.add_argument("--affects", action="append", metavar="PATH", help="Kararın etkilediği dosya veya klasör")
     parser.add_argument("--depends-on", action="append", metavar="KEY", help="Üst karar")
@@ -4032,8 +4106,25 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         settings = load_settings()
         if args.internet:
             settings.internet_enabled = True
+        if args.cloud_coder:
+            if (bool(args.task) == bool(args.resume) or args.task == ["doctor"] or not args.allow_cloud or not args.internet
+                    or not settings.cloud_enabled or not args.allow_write or args.low_memory or args.no_internet
+                    or args.background or args.enqueue or args.queue_run or args.auto_model
+                    or args.mode=="orchestra" or args.model or args.semantic or args.counterexamples
+                    or args.independent_review or args.review_model or args.fallback_model or args.dynamic_load
+                    or args.full_orchestra or args.alternatives or args.read_only or args.long_memory
+                    or settings.privacy_profile=="legacy" or args.autonomous and not args.auto_mode):
+                raise ValueError("Use --cloud-coder --allow-cloud --internet --allow-write with a new task or --resume RUN_ID and configured cloud provider")
+            args.mode="solo"
+            args.isolate=args.protect_tests=True
+            settings.model=f"cloud:{settings.cloud_provider}:{settings.cloud_model}"
+            settings.dynamic_load=settings.auto_model=False
+            settings.review_model=settings.fallback_model=""
+            settings.long_memory=False
         if args.after and not args.enqueue:
             raise ValueError("--after requires --enqueue")
+        if args.finish_on_pass and (not args.acceptance or not (args.auto_mode or args.enqueue)):
+            raise ValueError("--finish-on-pass requires --acceptance and --auto-mode or --enqueue")
         if args.auto_mode:
             if (not args.allow_write or args.read_only or args.alternatives or args.enqueue or
                     not (args.task or args.queue_run or args.resume is not None)):
@@ -4174,9 +4265,14 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.forced_skills = args.skill[:3]
         orchestrator.explicit_model = bool(args.model)
         orchestrator.on_run = on_run
+        orchestrator.finish_on_pass = args.finish_on_pass
         orchestrator.auto_mode = args.auto_mode
         orchestrator.hybrid_auto = args.auto_mode and args.allow_cloud
-        if args.auto_mode:
+        orchestrator.advisors = args.advisors or 0
+        orchestrator.cloud_coder = args.cloud_coder
+        if args.cloud_coder:
+            settings.long_memory=False
+        if args.auto_mode or args.cloud_coder:
             orchestrator.cloud_budget_handler = None
         orchestrator.recover_tools = args.recover_tools
         orchestrator.low_memory = args.low_memory
@@ -4251,7 +4347,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 if args.acceptance:
                     compile_contract(get_workspace(), args.acceptance, task, settings.privacy_profile,
                                      args.oracle, args.counterexamples)
-                data = queue.add(task, dict(target=args.acceptance, oracle=args.oracle,
+                data = queue.add(task, dict(target=args.acceptance, oracle=args.oracle, finish=args.finish_on_pass,
                                            counterexamples=args.counterexamples, independent=args.independent_review), after=args.after)
             elif args.queue_run is not None:
                 data = queue.drain(orchestrator, args.queue_run)
@@ -4293,11 +4389,12 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 finally:
                     slot.close()
             print(json.dumps(summary, ensure_ascii=False, indent=2))
-        elif args.decision or args.impact:
+        elif args.decision or args.impact or args.recall_decision:
             archive = LongMemory(get_workspace(), settings.privacy_profile)
             graph = Decisions(Continuity(archive, get_workspace(), settings.privacy_profile))
             result = (graph.save(*args.decision, args.affects, args.depends_on)
-                      if args.decision else graph.impact(args.impact))
+                      if args.decision else graph.impact(args.impact) if args.impact
+                      else graph.recall(args.recall_decision, get_workspace()))
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.capabilities:
             print(json.dumps(capabilities(get_workspace(), RUNS), ensure_ascii=False, indent=2))
@@ -4360,7 +4457,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'context_budget': state.get('context_budget'), 'peak_context': state.get('peak_context'),
                 'decision_rules': state.get('decision_rules'), 'memory_conflicts': state.get('memory_conflicts'),
                 'resources': state.get('resources', [])[-3:], 'resource_policy': state.get('resource_policy'), 'test_examples': state.get('test_examples'), 'fault_sites': state.get('fault_sites'), 'data_flow': state.get('data_flow'),
-                'inherited_paths': state.get('inherited_paths'), 'memory_care': state.get('memory_care'), 'search_stage': state.get('search_stage'),
+                'inherited_paths': state.get('inherited_paths'), 'memory_care': state.get('memory_care'), 'search_stage': state.get('search_stage'), 'recovery': state.get('recovery'), 'advisors': state.get('advisors'), 'cloud_coder': state.get('cloud_coder'), 'finish_on_pass': state.get('finish_on_pass'),
                 'independent_review': state.get('independent'), 'protected_files': len(state.get('test_baseline', {})),
                 'strategy': state.get('strategy'),
                 'work_plan': state.get('work_plan'), 'semantic_hits': state.get('semantic_hits'),

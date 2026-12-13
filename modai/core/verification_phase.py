@@ -57,7 +57,7 @@ class VerificationPhase:
                 self.session.append({"type": "verification", "report": report.as_dict()})
                 self.events.emit("verification_finished", **report.as_dict())
                 return report
-        key = None if self.probes else self._verification_key()
+        key = None if self.probes or getattr(self, "parent_contracts", []) else self._verification_key()
         cached = getattr(self, '_verification_cache', None)
         if (key and cached and cached[0] == key and cached[2].verdict == 'PASS'
                 and time.monotonic() - cached[1] < 30):
@@ -133,6 +133,13 @@ class VerificationPhase:
                     check.errors.insert(0, "Reproduced separately: " + reduced["error"])
             report.checks.append(check)
             if check.verdict == "FAIL":
+                report.verdict = "FAIL"
+        for contract in getattr(self, "parent_contracts", []):
+            from modai.quality.probes import run_cases
+            parent = run_cases(self.workspace, contract, self.privacy_profile, self.allow_project_commands)
+            parent.name = "parent_acceptance"
+            report.checks.append(parent)
+            if parent.verdict != "PASS":
                 report.verdict = "FAIL"
         if self.work_plan:
             from modai.core.work_plan import missing_targets

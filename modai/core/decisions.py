@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from modai.core.concepts import concepts
 from modai.core.conflicts import adjudicate
 from modai.core.graph import project_graph
 from modai.core.work_plan import FILE
@@ -113,9 +114,22 @@ class Decisions:
         terms = {s.rstrip(".") for s in re.findall(r"[\w.-]+", task)}
         keys = {k for k, row in rows.items() if k in terms or
                 any(Path(f).is_relative_to(p) for f in targets for p in row["paths"])}
-        selected = closure(keys, {k: v["parents"] for k, v in rows.items()})
-        return [f"{k}@{rows[k]['revision']} {rows[k]['text']}" for k in
-                sorted(selected, key=lambda name: (name not in keys, name))[:6]]
+        edges = {k: v["parents"] for k, v in rows.items()}
+        ordered = sorted(keys) + sorted(closure(keys, edges) - keys)
+        query = concepts(task)
+        if query and len(ordered) < 6:
+            matches = []
+            for key, row in rows.items():
+                if key in ordered or (targets and row["paths"]):
+                    continue
+                overlap = query & concepts(key + " " + row["text"])
+                if overlap:
+                    matches.append((-len(overlap), key))
+            for _, key in sorted(matches)[:3]:
+                for name in [key, *sorted(closure([key], edges) - {key})]:
+                    if name not in ordered:
+                        ordered.append(name)
+        return [f"{k}@{rows[k]['revision']} {rows[k]['text']}" for k in ordered[:6]]
 
 
 def distill(book):

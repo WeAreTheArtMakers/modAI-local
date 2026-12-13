@@ -1,0 +1,498 @@
+{
+  "host": {
+    "machine": "Apple M1 Pro",
+    "ram_gib": 16,
+    "backend": "LM Studio",
+    "context": 4096
+  },
+  "cart": {
+    "status": "completed",
+    "test_examples": [
+      "total([10, 3, -1]) == 12"
+    ],
+    "fault_sites": [
+      {
+        "path": "prices.py",
+        "line": 2,
+        "function": "total",
+        "failed": 1,
+        "passed": 1,
+        "score": 0.707107
+      }
+    ],
+    "peak_context": 2683,
+    "model": "lmstudio:google/gemma-4-e2b",
+    "elapsed_seconds": 62.281,
+    "changed_paths": [
+      "prices.py"
+    ],
+    "resource_policy": {
+      "healthy": 1,
+      "cap": 4096,
+      "delay": 4,
+      "level": 2
+    },
+    "usage": {
+      "input_tokens": 4653,
+      "output_tokens": 517,
+      "total_tokens": 5170,
+      "local_tokens": 5170,
+      "cloud_tokens": 0,
+      "cloud_input_tokens": 0,
+      "cloud_output_tokens": 0
+    },
+    "resources": [
+      {
+        "time": 1797142138,
+        "free_percent": 27,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16982275522,
+        "swapout_pages_per_second": null,
+        "thermal": "nominal",
+        "process_rss_bytes": 17580032,
+        "backend_rss_bytes": 188301312
+      },
+      {
+        "time": 1797142161,
+        "free_percent": 23,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16599880826,
+        "swapout_pages_per_second": 1912,
+        "thermal": "nominal",
+        "process_rss_bytes": 21856256,
+        "backend_rss_bytes": 170639360
+      }
+    ],
+    "job_status": "completed",
+    "verified": "PASS",
+    "clean": true,
+    "patch_check": true,
+    "hidden": true
+  },
+  "chain": {
+    "model": "lmstudio:google/gemma-4-e2b",
+    "clean": true,
+    "steps": [
+      {
+        "status": "completed",
+        "seconds": 52.273,
+        "tokens": 5216,
+        "cloud": 0,
+        "model": "lmstudio:google/gemma-4-e2b",
+        "verification": "PASS",
+        "parents": 0,
+        "paths": [
+          "prices.py"
+        ]
+      },
+      {
+        "status": "completed",
+        "seconds": 60.102,
+        "tokens": 5670,
+        "cloud": 0,
+        "model": "lmstudio:google/gemma-4-e2b",
+        "verification": "PASS",
+        "parents": 1,
+        "paths": [
+          "prices.py",
+          "balance.py"
+        ]
+      },
+      {
+        "status": "completed",
+        "seconds": 59.719,
+        "tokens": 5645,
+        "cloud": 0,
+        "model": "lmstudio:google/gemma-4-e2b",
+        "verification": "PASS",
+        "parents": 2,
+        "paths": [
+          "prices.py",
+          "balance.py",
+          "history.py"
+        ]
+      },
+      {
+        "status": "completed",
+        "seconds": 98.14,
+        "tokens": 5941,
+        "cloud": 0,
+        "model": "lmstudio:google/gemma-4-e2b",
+        "verification": "PASS",
+        "parents": 3,
+        "paths": [
+          "prices.py",
+          "balance.py",
+          "history.py",
+          "catalog.py"
+        ]
+      }
+    ],
+    "hidden": true
+  },
+  "earlier_session_replay": [
+    {
+      "status": "needs_attention",
+      "result": "verified_candidate",
+      "patch_check": true,
+      "clean": true,
+      "seconds": 4.66
+    },
+    {
+      "status": "paused",
+      "result": "verified_candidate",
+      "patch_check": true,
+      "clean": true,
+      "seconds": 4.45
+    }
+  ],
+  "historical_first": {
+    "model": "lmstudio:google/gemma-4-e2b",
+    "budget": 4,
+    "results": [
+      {
+        "id": "youtube-dl-12",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "3908c2601fed507aa07a039b833ac2211c1caa9673eaaf920dafacc8e2d0c2cb",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "ValueError"
+          },
+          {
+            "digest": "a65bb83169cc4e333d2ceac0393219b05949fca32e7d92d67f1854c9c31f6237",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "SyntaxError"
+          },
+          {
+            "digest": "249373b4a8d3f6129381c7aee0fea36dfa8fd57282a22c0634ae5d81dddec06f",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 365,
+        "options": 24,
+        "skipped": 0,
+        "model": {
+          "seconds": 62.87,
+          "tokens": 804,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "youtube_dl/YoutubeDL.py",
+        "line": 1081,
+        "elapsed_seconds": 105.01
+      },
+      {
+        "id": "luigi-18",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "9ae2b6857cd93b0f487f758fbf1924a263b7735e9e89db2fb365d6fa88bb49cb",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "bf707553b5ada9b1690100882ed349a48b4fa917ba11fe56498ae32b3a156ddf",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "2102640a287c8495439a7fd52c0a42001c59ab397b62859d61335ff56cdc0af4",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "db2e728b538bf0afea916552c4ef00c05a8a090da3d8cbf173d212a126bf336b",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 333,
+        "options": 24,
+        "skipped": 0,
+        "model": {
+          "seconds": 41.96,
+          "tokens": 813,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "luigi/scheduler.py",
+        "line": 450,
+        "elapsed_seconds": 97.69
+      },
+      {
+        "id": "luigi-25",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "c4292521affc1e66641b9e91ef6dc0abd5efff25decd3eb043da20439bcb69bd",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "TypeError"
+          },
+          {
+            "digest": "7ecde5a4a925b1248b5f8c532382a450b0140e89d4beae0d1d57515a1b030860",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 48,
+        "options": 8,
+        "skipped": 0,
+        "model": {
+          "seconds": 30.1,
+          "tokens": 689,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "luigi/contrib/redshift.py",
+        "line": 166,
+        "elapsed_seconds": 47.82
+      }
+    ]
+  },
+  "historical_retry": {
+    "model": "lmstudio:google/gemma-4-e2b",
+    "budget": 4,
+    "results": [
+      {
+        "id": "youtube-dl-12",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "09f6f13484ced883a9664916aba3eb109867c4b0e024c0cbfd146da8c614e38f",
+            "verdict": "fail",
+            "reason": "wrong-result",
+            "error": "SyntaxError"
+          },
+          {
+            "digest": "249373b4a8d3f6129381c7aee0fea36dfa8fd57282a22c0634ae5d81dddec06f",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 365,
+        "options": 24,
+        "skipped": 2,
+        "model": {
+          "seconds": 29.81,
+          "tokens": 792,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "youtube_dl/YoutubeDL.py",
+        "line": 1081,
+        "elapsed_seconds": 45.79
+      },
+      {
+        "id": "luigi-18",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "4ba41a12ca69571f187a58062caf49ce2690fde3fe3b4291d8a049f3533baf1e",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "AssertionError"
+          },
+          {
+            "digest": "db2e728b538bf0afea916552c4ef00c05a8a090da3d8cbf173d212a126bf336b",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 333,
+        "options": 24,
+        "skipped": 3,
+        "model": {
+          "seconds": 4.21,
+          "tokens": 807,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "luigi/scheduler.py",
+        "line": 450,
+        "elapsed_seconds": 21.25
+      },
+      {
+        "id": "luigi-25",
+        "passed": true,
+        "attempts": [
+          {
+            "digest": "4357cb43d939c7d5993a8942c088f0650fd5735ab36709016231e2884fea36fc",
+            "verdict": "fail",
+            "reason": "unchanged",
+            "error": "TypeError"
+          },
+          {
+            "digest": "7ecde5a4a925b1248b5f8c532382a450b0140e89d4beae0d1d57515a1b030860",
+            "verdict": "pass"
+          }
+        ],
+        "baseline": "fail",
+        "sites": 48,
+        "options": 8,
+        "skipped": 1,
+        "model": {
+          "seconds": 3.62,
+          "tokens": 655,
+          "loaded_context": 4096
+        },
+        "choice": 1,
+        "path": "luigi/contrib/redshift.py",
+        "line": 166,
+        "elapsed_seconds": 16.96
+      }
+    ]
+  },
+  "advisors_original_limit": {
+    "status": "needs_attention",
+    "test_examples": [
+      "total([10, 3, -1]) == 12"
+    ],
+    "fault_sites": [
+      {
+        "path": "prices.py",
+        "line": 2,
+        "function": "total",
+        "failed": 1,
+        "passed": 1,
+        "score": 0.707107
+      }
+    ],
+    "peak_context": null,
+    "model": "lmstudio:google/gemma-4-e2b",
+    "elapsed_seconds": 42.746,
+    "changed_paths": [],
+    "resource_policy": {
+      "healthy": 0,
+      "cap": 6144,
+      "delay": 1,
+      "level": 1
+    },
+    "usage": {
+      "input_tokens": 115,
+      "output_tokens": 640,
+      "total_tokens": 755,
+      "local_tokens": 755,
+      "cloud_tokens": 0,
+      "cloud_input_tokens": 0,
+      "cloud_output_tokens": 0,
+      "provider": "local"
+    },
+    "resources": [
+      {
+        "time": 1797143108,
+        "free_percent": 28,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16986081853,
+        "swapout_pages_per_second": null,
+        "thermal": "nominal",
+        "process_rss_bytes": 17989632,
+        "backend_rss_bytes": 389890048
+      },
+      {
+        "time": 1797143119,
+        "free_percent": 19,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16483090432,
+        "swapout_pages_per_second": 4,
+        "thermal": "nominal",
+        "process_rss_bytes": 11829248,
+        "backend_rss_bytes": 133791744
+      }
+    ],
+    "advisors": null,
+    "job_status": "needs_attention",
+    "verified": "MISSING",
+    "clean": true
+  },
+  "advisors": {
+    "status": "completed",
+    "test_examples": [
+      "total([10, 3, -1]) == 12"
+    ],
+    "fault_sites": [
+      {
+        "path": "prices.py",
+        "line": 2,
+        "function": "total",
+        "failed": 1,
+        "passed": 1,
+        "score": 0.707107
+      }
+    ],
+    "peak_context": 2752,
+    "model": "lmstudio:google/gemma-4-e2b",
+    "elapsed_seconds": 119.862,
+    "changed_paths": [
+      "prices.py"
+    ],
+    "resource_policy": {
+      "healthy": 1,
+      "cap": 4096,
+      "delay": 4,
+      "level": 2,
+      "progress_delay": 0
+    },
+    "usage": {
+      "input_tokens": 4886,
+      "output_tokens": 660,
+      "total_tokens": 5546,
+      "local_tokens": 5546,
+      "cloud_tokens": 0,
+      "cloud_input_tokens": 0,
+      "cloud_output_tokens": 0
+    },
+    "resources": [
+      {
+        "time": 1797143180,
+        "free_percent": 28,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16724850114,
+        "swapout_pages_per_second": null,
+        "thermal": "nominal",
+        "process_rss_bytes": 20758528,
+        "backend_rss_bytes": 294993920
+      },
+      {
+        "time": 1797143193,
+        "free_percent": 19,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16740190781,
+        "swapout_pages_per_second": 5476,
+        "thermal": "nominal",
+        "process_rss_bytes": 14467072,
+        "backend_rss_bytes": 135610368
+      },
+      {
+        "time": 1797143236,
+        "free_percent": 54,
+        "total_bytes": 17179869184,
+        "swap_used_bytes": 16558000701,
+        "swapout_pages_per_second": null,
+        "thermal": "nominal",
+        "process_rss_bytes": 25067520,
+        "backend_rss_bytes": 142475264
+      }
+    ],
+    "advisors": {
+      "workers": 1,
+      "requested": 2,
+      "completed": [
+        "architecture",
+        "testing"
+      ]
+    },
+    "job_status": "completed",
+    "verified": "PASS",
+    "clean": true,
+    "patch_check": true,
+    "hidden": true
+  }
+}

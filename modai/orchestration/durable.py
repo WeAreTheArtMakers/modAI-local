@@ -120,3 +120,9 @@ def inherit(root, state, runs, profile):
     if snapshot(root,profile)!=state["test_baseline"]:
         raise ValueError("Inherited changes touched protected tests")
     state["inherited_paths"] = paths
+    contracts = list(previous.get("parent_contracts", []))
+    if previous.get("probes"):
+        contracts.append(previous["probes"])
+    if len(contracts)>32:
+        raise ValueError("Squash verified work before extending a chain beyond 32 contracts")
+    state["parent_contracts"] = contracts

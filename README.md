@@ -14,7 +14,9 @@
 
 MODAI turns a local Ollama or LM Studio model into a practical coding harness that inspects the real project, edits files atomically, runs deterministic quality gates, repairs current failures in the same session, and resumes from an append-only transcript. It is designed for Apple Silicon laptops, stays local by default, and keeps the older multi-agent orchestra behind an explicit compatibility mode.
 
-Version 5.3 keeps ordinary software tasks on the persistent **Code Virtuoso** path. Explicit Adaptive Orchestra adds useful read-only research and review around that same writer. Progress is measured by artifacts, passing gates, and verified fixes—not by how many agents spoke.
+**Code Virtuoso** owns the edits. Adaptive Orchestra adds read-only research and review. You can also request up to four planning roles or explicitly authorize a cloud model to write code.
+
+[Verified repairs and measurements](docs/experiments/completion.md) · [Multiple agents and cloud APIs](#optional-cloud-assistance) · [Türkçe kullanım](#gece-modu-ve-yerel-kodlama)
 
 [GitHub](https://github.com/WeAreTheArtMakers/modAI-local) · [We Are The Art Makers](https://wearetheartmakers.com) · [Architecture](docs/HARNESS_ARCHITECTURE.md) · [4.x migration](docs/MIGRATION_FROM_ORCHESTRATOR.md)
 
@@ -35,12 +37,12 @@ modai --remember "All totals include negative discounts. Keep prices in cents."
 modai --memory
 modai --locate --data-flow --trust-project-commands
 caffeinate -i modai --auto-mode --allow-write --trust-project-commands \
-  --model lmstudio:google/gemma-4-e2b --mode solo --low-memory --num-ctx 6144 \
-  --max-hours 8 --cycles 8 --acceptance prices.py:total --oracle sum \
+  --model lmstudio:google/gemma-4-e2b --mode solo --low-memory --num-ctx 4096 \
+  --max-hours 0.5 --cycles 2 --finish-on-pass --acceptance prices.py:total --oracle sum \
   "Fix total in prices.py to sum all items, including discounts. Preserve tests."
 ```
 
-Use the example oracle only for a function that should sum a list. Change the target or omit both acceptance flags for a different task. For this foreground command, leave the terminal open and the Mac awake. See the background option below to close Terminal. Eight hours is a ceiling. A completed task, safety stop or exhausted budget can end the session earlier. A running model call or check may finish after the limit.
+Use the example oracle only for a function that should sum a list. For an open-ended task omit `--finish-on-pass`, `--acceptance` and `--oracle`. For this foreground command, leave the terminal open and the Mac awake. See the background option below to close Terminal. The example allows 30 minutes. Eight hours is optional. A completed task, safety stop or exhausted budget can end the session earlier. A running model call or check may finish after the limit.
 
 | Tool | What to check |
 | --- | --- |
@@ -52,7 +54,29 @@ Use the example oracle only for a function that should sum a list. Change the ta
 
 Auto mode keeps a journal of managed writes. After failed checks it restores the last verified content or the original baseline. A hash mismatch stops restoration before overwriting an external edit. A pause preserves pending work. After a model stalls on an eligible Python repair, MODAI can try up to six small syntax-tree changes, including operator, integer, slice and call edits in fresh copies. This requires explicit project command trust, reproducible failures, a clean candidate baseline and remaining time. A replayed candidate goes back through the coding harness and its quality gates. The source project is never automatically patched.
 
-Use `--auto-model` in place of `--model` for history-based selection. To approve one local escalation, add `--fallback-model lmstudio:SECOND_MODEL_ID` using an installed model you have tested on your machine. Auto mode only switches once and requires that choice again on resume if the switch is still pending. It cannot infer model strength from size alone. Low-memory mode keeps network tools off. Cloud research remains available separately with [explicit authorization](#optional-cloud-assistance).
+Use `--auto-model` in place of `--model` for history-based selection. With two or more tested results per model for the same oracle, task category and language, the latest 12 matching results take precedence over broader project history. Inspect the evidence using `--explain-model` with the same target, oracle and prompt. To approve one local escalation, add `--fallback-model lmstudio:SECOND_MODEL_ID` using an installed model you have tested on your machine. Auto mode only switches once and requires that choice again on resume if the switch is still pending. It cannot infer model strength from size alone. Low-memory mode keeps network tools off. Cloud research remains available separately with [explicit authorization](#optional-cloud-assistance).
+
+### Stop when the repair is proven
+
+`--finish-on-pass` is for a single existing Python function with a reproducible failing case and protected pytest tests. In auto mode a changed target, unchanged Git base and index, and two fresh passing rounds are required. Each round includes pytest, the frozen acceptance cases, test integrity and all inherited contracts. Extra files, pending user input or a changed target between checks prevent the shortcut. A green result covers the specified behavior. Check the diff against any requirements outside those tests.
+
+On a 16 GiB M1 Pro, Gemma 4 E2B finished the background cart case in **62.281 seconds** with **5,170 local tokens**. In a separate four-step Git fixture it delivered one cumulative patch in **270.234 seconds** of summed task time, with **22,472 local tokens** and **zero cloud tokens**. The final replay passed all four tests and hidden integration checks. [Evidence, real-repository trials and scope](docs/experiments/completion.md).
+
+### Chain small tasks in one project
+
+Use a clean project with the example functions and tests, or substitute your own targets. Copy the first job's `id` into `PARENT_ID`. The offline worker processes the project's existing queue in order.
+
+```bash
+modai --enqueue --finish-on-pass --acceptance prices.py:total --oracle sum \
+  "Fix total in prices.py to include discounts."
+modai --enqueue --after PARENT_ID --finish-on-pass --acceptance balance.py:gap --oracle gap \
+  "Fix gap in balance.py to return the absolute difference."
+modai --queue
+modai --queue-run 2 --auto-mode --allow-write --trust-project-commands \
+  --model lmstudio:google/gemma-4-e2b --mode solo --low-memory --num-ctx 4096 --max-hours 1
+```
+
+A child inherits the hash-checked cumulative patch and up to 32 earlier acceptance contracts. Review and apply the last patch once. A failed dependency blocks its children. To remember a decision across tasks, use `modai --decision request "Timeout after 10 seconds"` and `modai --recall-decision "Zaman aşımı"`. The offline matcher uses a small English/Turkish vocabulary, current revisions and parent links. Explicit keys and file dependencies take priority. Long-memory runs include matching decisions automatically.
 
 ### Run a bounded repair after closing Terminal
 
@@ -72,7 +96,9 @@ The launcher returns a job ID. Run `modai --jobs` in the same project for status
 
 ### Recover a tested version after a model stalls
 
-If a protected isolated Python run ends in `needs_attention` or `paused` after passing its explicit acceptance target, you can recover the verified version of that single file. Keep the same clean project and Git revision. This path requires a trusted test suite and uses no inference.
+Auto mode with trusted project commands attempts recovery on eligible stalled single-file repairs. Look for `RECOVERED FOR REVIEW` or the `recovery` field in `--inspect-run`. Recovery produces a separate candidate and keeps the original status. Dependent jobs do not use this shortcut.
+
+For manual replay, if a protected isolated Python run ends in `needs_attention` or `paused` after passing its explicit acceptance target, you can recover the verified version of that single file. Keep the same clean project and Git revision. This path requires a trusted test suite and uses no inference.
 
 ```bash
 modai --recover-verified RUN_ID --allow-write --trust-project-commands
@@ -83,10 +109,10 @@ MODAI checks the saved hash, reproduces the failure, then replays the earlier ca
 ### How failed repairs guide the next attempt
 
 - `modai --locate --data-flow --trust-project-commands` ranks executed Python lines and extracts small, literal input/output examples from failing pytest functions. Auto mode can use those examples as hints. No expected values are inferred from arbitrary code.
-- `modai --repair-search --search-budget 6 --allow-write --trust-project-commands` tests small edits on clean copies. Repeating a search skips identical known failures for seven days. The report lists skipped candidates and reasons. A different commit, protected test snapshot, acceptance contract or baseline results gives a fresh search. A failed single edit can still be tested in a pair. Timeouts and blocked tests stay eligible.
+- `modai --repair-search --search-budget 6 --allow-write --trust-project-commands` tests small edits on clean copies. The search interleaves different edit types, moves families with recorded failures later and skips identical known failures for seven days. The report lists skipped candidates and reasons. A different commit, protected test snapshot, acceptance contract or baseline results gives a fresh search. A failed single edit can still be tested in a pair. Timeouts and blocked tests stay eligible.
 - A recovered multi-file candidate is checked as a group. The journal stores original bytes before applying it in the isolated checkout. Write errors trigger rollback. Resume checks interrupted writes. An external edit stops automatic restoration for review.
 - For a small single-file repair with an explicit acceptance target, low-memory solo auto mode can ask the model once whether any work remains after pytest, acceptance and test integrity pass. A completion decision still goes through final verification. A missing or unclear decision leaves normal coding enabled.
-- Adaptive local runs reduce the context cap at attempt boundaries and space calls by up to four seconds under pressure. Two healthy readings lift the throttle. Severe pressure can still pause work. The active model's allocated window may be larger than the prompt budget.
+- Adaptive local runs reduce the context cap at attempt boundaries and space calls under memory or thermal pressure. Repeated actions reduce the history and tool excerpts and increase the pause between calls. Fresh progress clears the repetition delay. Two healthy readings lift the throttle. Severe pressure can still pause work. The active model's allocated window may be larger than the prompt budget.
 
 On a 16 GiB M1 Pro, the 4,096-token Gemma 4 E2B search repaired **2 of 10** historical faults in each of two rounds without a supplied line. Round two skipped all 27 known failed edits. An extra targeted retry fixed one further case. In two separate cart jobs, Gemma made a passing edit but did not finish autonomously. Both earlier patches were recovered and independently retested with `--recover-verified`. In 1,110,174 tokens of real Git history, 10 of 12 English questions returned the expected commit among the first five excerpts. Start with a short, bounded run and extend it only when tests show progress.
 
@@ -126,11 +152,45 @@ modai --auto-mode --allow-write --mode orchestra --internet --allow-cloud \
   --cloud-token-budget 10000 "Review the discount logic and fix prices.py"
 ```
 
+### Multiple advisors and one writer
+
+```bash
+modai --mode orchestra --advisors 4 --isolate --protect-tests \
+  --allow-write --trust-project-commands "Fix receipt rounding and check compatibility"
+```
+
+`--advisors 1` through `4` add architecture, tests, compatibility and reliability in order. They receive the task, have no tools and return short suggestions. One writer owns the files. `MODAI_MAX_PARALLEL_AGENTS` caps concurrency. Low-memory mode, managed local loading, detected RAM up to 16 GiB or low free memory serialize local advice. A capable backend can handle parallel requests. Incomplete local reports are discarded. The writer can continue without them. On the same cart fixture, two local advisors plus the writer took 119.862 seconds and 5,546 tokens. Solo used fewer tokens. Check `advisors.workers` and `advisors.completed` in `--inspect-run`. Use `--review-model` with a distinct installed model for an independent local reviewer.
+
+### Use an API model as the writer
+
+After `/cloud setup`, run this in a clean, trusted Git project. You can also configure `MODAI_CLOUD_ENABLED=true`, `MODAI_CLOUD_PROVIDER` and `MODAI_CLOUD_MODEL` with the corresponding `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` or `GROQ_API_KEY` in your environment. Choose a model that follows JSON tool instructions.
+
+```bash
+modai --cloud-coder --internet --allow-cloud --allow-write \
+  --trust-project-commands --advisors 3 --cloud-token-budget 30000 \
+  "Fix rounding in receipt.py. Preserve tests."
+```
+
+**Data and cost** · `--cloud-coder` sends the task, coding instructions, project context, file excerpts and tool results to the configured provider. Review the project for confidential data first. Redaction is best effort. Each advisor can add a paid call. Usage is checked after responses and concurrent calls can exceed a limit. Check provider billing independently. This mode uses an isolated checkout and protected tests. It requires separate project-command trust for tests. It cannot be combined with low-memory mode, offline queues, background jobs or local orchestra mode. To resume, repeat the authorization flags and the same provider, model, project and auto-mode choice with `--resume RUN_ID` in place of the prompt. Keep the token budget above recorded usage. The local and hybrid paths remain available without `--cloud-coder`.
+
 ## Gece modu ve yerel kodlama
 
 Terminalde proje klasörüne geçip `modai` yaz. **Model ve parametreler** menüsünden Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
 
 Yerelde MODAI hesabı, üyelik veya API anahtarı gerekmez. LM Studio veya Ollama ile kendi modelini kullanabilirsin. İstersen yerel kodlayıcıya bulut üzerinden araştırma desteği ekleyebilirsin. Web sitesi komutları tarayıcı içinde hazırlar. Görevler kendi bilgisayarındaki terminalde çalışır.
+
+**Doğrulanmış onarım** · Git projesindeki `prices.py:total` işlevi listedeki bütün tutarları toplamalıysa ve korunan pytest testleri varsa aşağıdaki örneği kullan. Proje komutlarına yalnızca güvendiğin depoda izin ver.
+
+```bash
+modai --auto-mode --allow-write --trust-project-commands --finish-on-pass \
+  --low-memory --num-ctx 4096 --model lmstudio:google/gemma-4-e2b \
+  --mode solo --max-hours 0.5 --cycles 2 --acceptance prices.py:total --oracle sum \
+  "prices.py içinde indirimleri de toplama kat. Testleri koru."
+```
+
+Önce hatayı yeniden üretir. Yalnızca hedef dosya değişmişse proje testlerini, kabul örneklerini, üst görevlerin koşullarını ve test bütünlüğünü iki kez denetler. İki tur da geçince durur. Açık uçlu işlerde üç sözleşme seçeneğini çıkar. Model takılırsa önceki başarılı tek dosya yaması uygun koşullarda temiz kopyalarda yeniden denenir. `modai --inspect-run RUN_ID` içindeki `recovery` kaydı incelemeye hazır adayı gösterir. Asıl depoya kendiliğinden uygulanmaz.
+
+**Ölçüm** · 16 GiB M1 Pro üzerinde 4.096 bağlamla tek sepet onarımı 62,3 saniyede tamamlandı. Aynı örnek Git projesinde birbirine bağlı dört ayrı görev toplam 270,2 saniye ve 22.472 yerel token kullandı. Birleşik yama temiz kopyada gizli girdileri de geçti. Bu işler için sekiz saat gerekmedi. [Deney kayıtları ve sınırlar](docs/experiments/completion.md).
 
 ### 16 GiB Apple Silicon ile ilk gece
 
@@ -204,9 +264,22 @@ modai --auto-mode --queue-run 2 --allow-write --max-hours 8
 modai --maintain-memory
 ```
 
-İlk komuttaki `id` değerini `JOB_ID` yerine yaz. Bir iş daha önce eklenmiş tek bir üst işe bağlanır. Zincir oluşturabilirsin. Üst işin doğrulanmış yaması SHA-256 kontrolünden sonra alt işin izole kopyasına aktarılır. Son yama önceki değişiklikleri de içerir. Aynı zincirin tüm yamalarını üst üste uygulama. Üst iş başarısızsa veya Git sürümü değişirse işlem durur. Kuyruk yerel çalışır.
+İlk komuttaki `id` değerini `JOB_ID` yerine yaz. Bir iş daha önce eklenmiş tek bir üst işe bağlanır. Zincir oluşturabilirsin. Üst işin doğrulanmış yaması SHA-256 kontrolünden sonra alt işin izole kopyasına aktarılır. Son yama önceki değişiklikleri de içerir. Aynı zincirin tüm yamalarını üst üste uygulama. Üst iş başarısızsa veya Git sürümü değişirse işlem durur. Kuyruk yerel çalışır. Her alt görev en fazla 32 önceki kabul sözleşmesini yeniden sınar. Bir öncekini bozarsa teslim edilmez. `modai --decision istek "Timeout after 10 seconds"` ile kaydedilen karar `modai --recall-decision "Zaman aşımı"` ile bulunur. Eşleştirme güncel sürümler ve sınırlı bir Türkçe-İngilizce kavram sözlüğü kullanır.
 
 `--maintain-memory` yinelenen metinleri, eski sürümleri ve aynı sürümde çelişen açık kayıtları normal aramadan çıkarır. Özgün oturumlar korunur. `--recall` ham kayıtları da gösterir. `--semantic --recall` doğrulanmış sonuçları kullanır. Örneğin `cart@2 timeout 30` ve `cart@2 timeout 60` arasındaki çelişkiyi `cart@3 timeout 45` gibi daha yeni bir açık kararla çöz. Serbest metin kararlarında otomatik hüküm verilmez.
+
+### Birden fazla ajan ve bulut yazıcısı
+
+`--advisors 4` mimari, test, uyumluluk ve güvenilirlik için dört kısa görüş alır. Dosyaları tek ajan düzenler. Güçlü makinelerde sunucu destekliyorsa görüşler eşzamanlı alınabilir. 16 GiB ve altındaki yerel sistemlerde veya dinamik yüklemede sırayla çalışırlar. Bulutta her ek danışman ücretli bir istek oluşturabilir.
+
+```bash
+modai --mode orchestra --advisors 4 --isolate --protect-tests \
+  --allow-write --trust-project-commands "Fatura yuvarlama hatasını düzelt."
+modai --cloud-coder --internet --allow-cloud --allow-write --advisors 3 \
+  --trust-project-commands --cloud-token-budget 30000 "Fatura yuvarlama hatasını düzelt."
+```
+
+İkinci komut için önce `/cloud setup` ile sağlayıcıyı yapılandır. `--cloud-coder` görevle birlikte proje bağlamını, dosya bölümlerini ve araç çıktılarını seçtiğin API'ye iletir. Hassas projelerde yerel modu kullan. Bütçe denetimi yanıtlar geldikçe yapılır. Eşzamanlı istekler sınırı aşabilir. [API ayarları ve devam ettirme](#use-an-api-model-as-the-writer).
 
 ### İsteğe bağlı bulut desteği
 
@@ -218,7 +291,7 @@ modai --auto-mode --allow-write --mode orchestra --internet --allow-cloud \
   "Açık kaynak belgelerini araştır ve projedeki uyumluluk hatasını düzelt."
 ```
 
-Yerel model dosyaları düzenler. Orkestra izin verilen araştırmaları bulut sağlayıcısına devredebilir. Bulut kullanımı her çağrıda zorunlu değildir. `--internet` bu çalıştırmada ağ araçlarını açar. `--allow-cloud` ayrıca izin verir. Gece modunda ücretli bütçe dolduğunda otomatik bütçe artırımı yapılmaz. `--low-memory`, yerel kuyruk ve çevrimdışı seçenekler bulut izniyle birlikte kullanılmamalıdır.
+Bu örnekte yerel model dosyaları düzenler. Orkestra izin verilen araştırmaları bulut sağlayıcısına devredebilir. Bulut kullanımı her çağrıda zorunlu değildir. `--internet` bu çalıştırmada ağ araçlarını açar. `--allow-cloud` ayrıca izin verir. Gece modunda ücretli bütçe dolduğunda otomatik bütçe artırımı yapılmaz. `--low-memory`, yerel kuyruk ve çevrimdışı seçenekler bulut izniyle birlikte kullanılmamalıdır.
 
 ## MODAI Local · Yerel ajan orkestrasyonu
 
@@ -400,7 +473,7 @@ modai --explain-model "Fix billing.py"
 
 `--simulate` yerel Python, JS ve TS içe aktarımlarını ters yönde izler. Doğrudan bağımlılar, dolaylı bağımlılar, ilgili olabilecek testler ve bulunamayan dosyalar ayrı gösterilir. Dinamik yüklemeleri, çalışma zamanı etkilerini ve tüm derleyici takma adlarını tespit edemez. `limited` tarama sınırına ulaşıldığını veya bazı dosyaların atlandığını belirtir. Tarama kaynak kodunu çalıştırmaz.
 
-`--auto-model` aynı görev türünde ve dilde yeterli doğrulama geçmişi varsa önce ilgili dosyayı, sonra aynı alt dizini, ardından proje geçmişini dikkate alır. Her model için en az iki uygun dosya veya dizin gözlemi gerekir. Son 12 uygun sonuç kullanılır. `--explain-model` çıktısındaki `project_scope` kanıtın kaynağını, `project_results` başarı ve deneme sayısını gösterir. Bu seçim model ağırlıklarını değiştirmez. Elle belirtilen model önceliklidir.
+`--auto-model` aynı görev türünde ve dilde bir model için en az iki kabul sonucu varsa önce aynı `--oracle` kuralındaki son 12 sonucu kullanır. Bu kanıt yoksa önce ilgili dosyayı, sonra aynı alt dizini, ardından proje geçmişini dikkate alır. Her model için en az iki uygun dosya veya dizin gözlemi gerekir. Son 12 uygun sonuç kullanılır. `--explain-model` çıktısındaki `project_scope` kanıtın kaynağını, `project_results` başarı ve deneme sayısını gösterir. Bu seçim model ağırlıklarını değiştirmez. Elle belirtilen model önceliklidir.
 
 ```bash
 modai --mode solo --model lmstudio:google/gemma-4-e2b \
@@ -908,7 +981,7 @@ Local Ollama usage has no token ceiling. When a cloud budget is reached, MODAI a
 
 Privacy profiles: `MODAI_PRIVACY_PROFILE=guarded` is the default and blocks common credential files (including `.env`, private keys, and cloud credential folders) in model-facing file tools. `strict` blocks additional hidden and secret-named paths. `legacy` is an explicit compatibility override. Direct user-controlled file operations are distinct from model tool calls. Auxiliary command logs are scrubbed and run/session files are private (`0700` directories, `0600` files on POSIX); canonical session transcripts retain content so resume works. Keep run directories private and encrypted at rest if necessary.
 
-These controls are **not an OS sandbox**: model-initiated project scripts/tests may still read files or environment variables under your user account. Use a separate OS account/container and a sanitized workspace for untrusted repositories. A user prompt can itself contain private context; only opt into cloud for a public research task. Cloud delegates get the original task rather than model-authored file excerpts, and their tools are restricted to public web research. Cloud main-coder access remains disabled pending a separate data-scope permission design.
+These controls are **not an OS sandbox**: model-initiated project scripts/tests may still read files or environment variables under your user account. Use a separate OS account/container and a sanitized workspace for untrusted repositories. A user prompt can itself contain private context; check that all content in scope can be shared before enabling cloud access. Cloud delegates get the original task rather than model-authored file excerpts, and their tools are restricted to public web research. The [explicit cloud writer](#use-an-api-model-as-the-writer) has a broader data scope and requires separate consent.
 
 The new `ToolGateway` is a deny-by-default capability/approval boundary for future MCP adapters and has a mocked read-only test. It does **not** start external servers, implement MCP transport, or grant third-party account mutations in this release.
 

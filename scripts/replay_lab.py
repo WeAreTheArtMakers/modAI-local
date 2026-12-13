@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import sys
 import tempfile
 import subprocess as sp
@@ -110,6 +111,18 @@ def classify(code, log):
     return "blocked"
 
 
+def capture_discovery(command, output):
+    # Docker multiplexes the two streams in chunks. A warning on stderr can
+    # otherwise split the single JSON line even after the test process exits.
+    with tempfile.TemporaryFile() as errors:
+        try:
+            return sp.run(command, stdout=output, stderr=errors, timeout=100)
+        finally:
+            output.write(b"\n")
+            errors.seek(0)
+            shutil.copyfileobj(errors, output)
+
+
 def execute(args, key, bug, tree, tests, stage, image, candidate=None, native=None):
     import uuid
 
@@ -175,7 +188,10 @@ def execute(args, key, bug, tree, tests, stage, image, candidate=None, native=No
                         if proc.returncode == 0 and artifact.tell()
                         else "blocked"
                     )
-            proc = sp.run(command, stdout=output, stderr=sp.STDOUT, timeout=100)
+            if stage == "discover":
+                proc = capture_discovery(command, output)
+            else:
+                proc = sp.run(command, stdout=output, stderr=sp.STDOUT, timeout=100)
     except sp.TimeoutExpired:
         sp.run(["docker", "rm", "-f", container], capture_output=True, timeout=15)
         return "timeout"
@@ -183,7 +199,10 @@ def execute(args, key, bug, tree, tests, stage, image, candidate=None, native=No
         handle.seek(max(0, log.stat().st_size - 300000))
         if stage == "discover":
             handle.seek(0)
-            output, _ = split_trace(handle.read(8_000_000).decode(errors="replace"))
+            try:
+                output, _ = split_trace(handle.read(8_000_000).decode(errors="replace"))
+            except json.JSONDecodeError:
+                return "blocked"
             return classify(proc.returncode, output)
         return classify(proc.returncode, handle.read().decode(errors="replace"))
 

@@ -112,6 +112,9 @@ class TaskQueue:
                     self.save(job)
 
                 agent.queue_bind = bind
+                agent.finish_on_pass = job["options"].get("finish",False)
+                if agent.finish_on_pass and not (getattr(agent,"auto_mode",False) and agent.settings.trust_project_commands):
+                    raise ValueError("Use --auto-mode --trust-project-commands for contract jobs")
                 agent.independent = requested_review or job["options"].get("independent", False)
                 try:
                     if job["run"]:

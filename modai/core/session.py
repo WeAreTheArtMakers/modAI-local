@@ -74,6 +74,10 @@ class SessionStore:
         with self._lock:
             self._follow_up.append(text)
 
+    def pending(self):
+        with self._lock:
+            return bool(self._steer or self._follow_up)
+
     def take_steering(self) -> list[str]:
         with self._lock:
             items = list(self._steer)

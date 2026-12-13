@@ -13,7 +13,7 @@ _SENSITIVE_NAMES = frozenset({'.npmrc', '.pypirc', '.netrc', '.envrc', 'id_rsa',
                               'credentials.json', 'service-account.json', 'known_hosts'})
 _SENSITIVE_DIRS = frozenset({'.ssh', '.aws', '.gnupg', '.codex', '.modai', '.run'})
 _KEY_ASSIGNMENT = re.compile(r'(?i)\b([a-z0-9_]*(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|authorization))\b(\s*[:=]\s*)([^\s,;]+)')
-_TOKEN = re.compile(r'\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}\b|\bAIza[0-9A-Za-z_-]{20,}\b')
+_TOKEN = re.compile(r'\b(?:(?:sk|rk|pk)-|gsk_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{16,}\b|\bAIza[0-9A-Za-z_-]{20,}\b')
 _BEARER = re.compile(r'(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}')
 _PRIVATE_KEY = re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----')
 

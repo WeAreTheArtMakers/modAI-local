@@ -25,7 +25,7 @@ def capabilities(workspace, runs):
     return result
 
 
-def project_choices(workspace, runs, category, lang, targets):
+def project_choices(workspace, runs, category, lang, targets, oracle=None):
     """Prefer tested outcomes on the target file, then its non-root directory."""
     from modai.core.project_history import outcomes
     general = outcomes(workspace, runs, category, lang)
@@ -49,4 +49,21 @@ def project_choices(workspace, runs, category, lang, targets):
             for model, rows in samples.items():
                 if len(rows) >= 2:
                     general[model], scope[model] = rows, label
+    if oracle:
+        matched = defaultdict(list)
+        for state, changes in tested_runs(workspace, runs):
+            probes = state.get("probes")
+            if (not isinstance(probes, dict) or probes.get("oracle") != oracle
+                    or state["model_plan"].get("category") != category
+                    or (lang != "unknown" and language(changes) != lang)
+                    or not any(isinstance(c, dict) and c.get("name") == "acceptance"
+                               and c.get("verdict") in {"PASS", "FAIL"}
+                               for c in state["verification"].get("checks", []))):
+                continue
+            model = state["model"]
+            if len(matched[model]) < 12:
+                matched[model].append(verified(state))
+        for model, rows in matched.items():
+            if len(rows) >= 2:
+                general[model], scope[model] = rows, "oracle:" + oracle
     return general, scope

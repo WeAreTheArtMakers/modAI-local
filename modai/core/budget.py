@@ -59,3 +59,16 @@ def adapt_resources(snapshot, state):
     level = policy.get("level", 0)
     policy.update(cap=(None, 6144, 4096)[level], delay=(0, 1, 4)[level])
     return policy
+
+
+def tune_progress(budget, policy, repeats):
+    """Back off repeated actions without truncating the next corrective edit."""
+    if policy is None:
+        return
+    pressure = budget["pressure"] or policy.get("level", 0) >= 1
+    delay = min(8, repeats * (4 if pressure else 2))
+    policy["progress_delay"] = delay
+    budget["progress_delay"] = delay
+    if repeats:
+        budget["history"] //= 2
+        budget["tool_excerpt"] = min(budget["tool_excerpt"], 400 if pressure else 800)

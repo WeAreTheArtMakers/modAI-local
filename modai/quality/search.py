@@ -15,7 +15,7 @@ class Evidence:
         return self.passed | self.failed
 
 
-def search(groups, assess, budget=12, *, memory=None):
+def search(groups, assess, budget=12, *, memory=None, strategy=None):
     """Keep a partial only if it fixes a test without losing any prior pass."""
     if not 1 <= budget <= 64 or not 1 <= len(groups) <= 24:
         raise ValueError("Expected 1–24 edit groups and 1–64 trial runs")
@@ -52,10 +52,26 @@ def search(groups, assess, budget=12, *, memory=None):
         return improves
 
     # Round robin across files so a single difficult site cannot exhaust the budget.
-    for n in range(max(map(len, choices.values()))):
-        for key, values in choices.items():
-            if n < len(values):
-                trial({**best, key: values[n]})
+    singles = [(key, values[n]) for n in range(max(map(len, choices.values())))
+               for key, values in choices.items() if n < len(values)]
+    if strategy:
+        from collections import Counter
+        from modai.quality.strategies import diversify
+
+        # Report known rejections before a short trial budget can hide them.
+        # Keep the full choices below because a rejected single can work in a pair.
+        fresh, penalties = [], Counter()
+        for key, value in singles:
+            candidate = {key: value}
+            if known and (reason := known(candidate)):
+                skipped.append(dict(selection=candidate, reason=reason))
+                seen.add(((key, value),))
+                penalties[strategy((key, value))] += 1
+            else:
+                fresh.append((key, value))
+        singles = diversify(fresh, strategy, penalties)
+    for key, value in singles:
+        trial({**best, key: value})
     # A pair can unlock a test that no single edit fixes.
     for left, right in combinations(choices, 2):
         if len(history) >= budget or not accepted.failed:

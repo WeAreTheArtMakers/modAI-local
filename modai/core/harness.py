@@ -174,10 +174,13 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.archive = None
         self.work_plan = []
         self.adaptive_probe = None
+        self.resource_policy = None
         self.budget = {}
         self.last_latency = 0
         self.probes = None
         self.confirm_repair = False
+        self.finish_base = None
+        self.parent_contracts = []
         self.independent = False
         self.deadline = None
         self.recalled = ""
@@ -566,6 +569,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
 
             steering_items = self.session.take_steering()
             if steering_items:
+                self.finish_base = None
                 confirmation_used = True
                 report = None
                 self._verification_cache = None
@@ -605,12 +609,13 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             from .context import estimated_tokens
             tool_tokens = len(json.dumps(_active_schemas)) // 4
             if self.adaptive_probe:
-                from modai.core.budget import allocate
+                from modai.core.budget import allocate, tune_progress
                 phase = ("repair" if _repair_mode else "implement" if self.coding_tools.mutated_paths
                          or _force_implementation or turns > 1 else "inspect")
                 self.budget = allocate(self.context.max_tokens, self.output_ceiling, phase,
                                        self.adaptive_probe(), self.last_latency,
                                        estimated_tokens(self._messages) + tool_tokens)
+                tune_progress(self.budget, self.resource_policy, stalled)
                 self.context.reserve_tokens = self.budget["reserve"]
                 self.coding_tools.max_output_chars = self.budget["tool_excerpt"] * 4
             if self.context.needs_compaction(self._messages, tool_tokens):
@@ -661,6 +666,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 if early_result is not None:
                     return early_result
                 self._record_usage(response)
+                if self.session.aborted:
+                    return self._result("aborted", "Stopped before executing the response.", report, turns)
                 previous_truncation = response.truncated and response.stop_reason == "length"
 
             # ── Empty response guard ──────────────────────────────────────────
@@ -928,6 +935,13 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         report, turns,
                     )
 
+                if self.finish_base and _batch_has_mutation:
+                    from .completion import check_twice
+                    green = check_twice(self)
+                    if green:
+                        self.finish_base = None
+                        return self._result("completed", "Acceptance contract and protected tests passed twice.", green, turns)
+
                 # v4: Immediate revalidation in repair mode after mutation ──────
                 if _repair_mode and _batch_has_mutation:
                     report = self._verify()
@@ -1073,6 +1087,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             if report.verdict == "PASS":
                 follow_up = self.session.take_follow_up()
                 if follow_up:
+                    self.finish_base = None
                     confirmation_used = True
                     self._verification_cache = None
                     report = None
@@ -1134,6 +1149,14 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 + ("; ".join(details[:4]) if details else "Inspect verification evidence."))
 
     def _result(self, status: str, final: str, report: Any, turns: int) -> HarnessResult:
+        if self.finish_base and status == "completed":
+            from .completion import check_twice
+            green = check_twice(self)
+            if green:
+                report = green
+            else:
+                status, final = "needs_attention", "Could not confirm a stable, scoped repair twice."
+                report = None
         verification = report.as_dict() if report else {"verdict": "MISSING", "checks": []}
         if status == "completed" and verification["verdict"] != "PASS":
             status, final = "needs_attention", self._failure_summary(report)

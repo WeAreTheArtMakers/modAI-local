@@ -347,9 +347,13 @@ def test_checkpoint_recovery_ignores_later_failed_edits(tmp_path):
     rejected = b"def total(items): return -1\n"
     journal.before_write(target, rejected)
     target.write_bytes(rejected)
-    report = combine(root, runs, ["lost"], "guarded", 1, checkpoint=True)
-    assert report["passed"] and report["stable"]
-    git(root, "apply", "--check", report["patch"])
+    from modai.orchestration.recovery import salvage
+
+    state.update(auto_mode=True, write_allowed=True)
+    patch = salvage(root, runs, folder, state, "guarded")
+    assert state["status"] == "needs_attention"
+    assert state["recovery"]["status"] == "verified_candidate"
+    git(root, "apply", "--check", patch)
     assert target.read_bytes() == rejected and not git(root, "status", "--porcelain")
     (journal.folder / journal.data["hashes"]["prices.py"]).write_text("tampered")
     with pytest.raises(ValueError, match="missing or changed"):

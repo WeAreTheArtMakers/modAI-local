@@ -86,7 +86,16 @@ def trial(args, key, bug, url, runtime):
     choices = proposals(rows, log, tests)
     memory = FailureMemory(args.output, key, row["sha256"], row["image"], tests, url)
     seen = memory.known()
-    edits = [c for c in choices if fingerprint(c) not in seen][:10]
+    from collections import Counter
+    from modai.quality.strategies import family, diversify
+
+    def kind(c):
+        return family(c["before"], c["after"])
+
+    penalties = Counter(kind(c) for c in choices if fingerprint(c) in seen)
+    edits = diversify(
+        [c for c in choices if fingerprint(c) not in seen], kind, penalties
+    )[:10]
     result.update(
         sites=len(rows),
         options=len(choices),
