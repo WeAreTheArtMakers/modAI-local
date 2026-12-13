@@ -1,4 +1,6 @@
-# MODAI Local · 12–13 Aralık 2026 deney raporu
+# MODAI Local · 12–14 Aralık 2026 deney raporu
+
+[Teslim süresi, bağımsız depo onarımı ve Python ile Rust değerlendirmesi](parallel-delivery.md)
 
 [İkinci tur kurtarma ve mevcut testlerle kuyruk onarımı](independent-review.md)
 

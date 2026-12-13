@@ -3,6 +3,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -294,8 +295,22 @@ class CodingTools:
         descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(descriptor, "wb") as log:
-                process = subprocess.run(argv, cwd=self.workspace, env=env, stdout=log, stderr=subprocess.STDOUT,
-                                         timeout=max(1, min(int(timeout), 900)), check=False)
+                limit = max(1, min(int(timeout), 900))
+                options = dict(cwd=self.workspace, env=env, stdout=log, stderr=subprocess.STDOUT)
+                if clean_env and is_pytest and os.name == "posix":
+                    # A timed-out pytest controller must not leave workers running
+                    # against the temporary checkout while it is removed.
+                    with subprocess.Popen(argv, start_new_session=True, **options) as process:
+                        try:
+                            process.wait(timeout=limit)
+                        except BaseException:
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            raise
+                else:
+                    process = subprocess.run(argv, timeout=limit, check=False, **options)
         finally:
             # Also scrub timeout/failure logs; keep auxiliary output bounded.
             size = log_path.stat().st_size

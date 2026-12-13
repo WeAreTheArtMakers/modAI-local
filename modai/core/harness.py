@@ -682,7 +682,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     self.events.emit("review_failure", **self.review_case)
                     review_lines.add(self.review_case["line"])
                     try:
-                        response = propose_review(self, self.review_case, turns)
+                        response = propose_review(self, self.review_case, turns, retry=True)
                     except (ValueError, OSError, RuntimeError) as exc:
                         return self._timeout_result(exc, report, turns, completion_candidate=False)
                     if not response:

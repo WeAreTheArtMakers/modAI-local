@@ -6,6 +6,7 @@ import hashlib
 from contextvars import copy_context
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -14,6 +15,7 @@ from modai.orchestration.durable import git, isolated_copy
 from modai.quality.independent import integrity, snapshot
 from modai.quality.probes import run_cases
 from modai.quality.project import ProjectVerifier
+from modai.quality.pytest_policy import delivery_workers
 from modai.quality.test_plan import discover_commands
 from modai.security import redact
 from modai.tools.coding import CodingTools
@@ -35,6 +37,7 @@ def _replay(source, patch, state, profile, trusted, deadline):
         base_commit=state["base_commit"],
         checks=[],
         commands=[],
+        timings={},
     )
 
     def check_time(seconds):
@@ -93,19 +96,32 @@ def _replay(source, patch, state, profile, trusted, deadline):
                 folder / "checks",
                 privacy_profile=profile,
             )
+            report["timings"]["prepare"] = round(time.monotonic() - started, 3)
+            commands = discover_commands(root, full=True)
+            report["commands"] = [name for name, _ in commands]
 
             def execute(argv, timeout):
-                return runner.bash(argv, check_time(timeout), clean_env=True)
+                label = next((name for name, args in commands if args == argv), "other")
+                before = time.monotonic()
+                try:
+                    if label == "pytest" and argv == [sys.executable, "-m", "pytest", "-q"]:
+                        workers, mode = delivery_workers(root, baseline)
+                        report["pytest_workers"] = workers
+                        report["pytest_mode"] = mode
+                        if workers > 1:
+                            argv = [*argv, "-n", str(workers), "--dist=loadfile", "--max-worker-restart=0"]
+                    return runner.bash(argv, check_time(timeout), clean_env=True)
+                finally:
+                    report["timings"][label] = round(time.monotonic() - before, 3)
 
-            report["commands"] = [
-                name for name, _ in discover_commands(root, full=True)
-            ]
             verifier = ProjectVerifier(
                 root, state["task"], execute, privacy_profile=profile, full_suite=True
             )
             if state.get("review_case"):
                 from modai.quality.review import replay as replay_pytest
+                before = time.monotonic()
                 confirmation = replay_pytest(root, baseline, state["review_case"], trusted=True, deadline=deadline)
+                report["timings"]["pytest_replay"] = round(time.monotonic() - before, 3)
                 record(confirmation)
                 if confirmation.verdict != "PASS":
                     raise ValueError("Reproduced test did not pass in clean delivery")

@@ -259,3 +259,28 @@ def test_delivery_cannot_be_masked_by_deleted_previous_workspace(project, tmp_pa
         assert get_workspace() == previous and not previous.exists()
 
     copy_context().run(run)
+
+
+@pytest.mark.parametrize("first, second, calls, accepted", [
+    (ModelResponse("not JSON"), '{"replacement":"n + 2"}', 2, True),
+    (ModelResponse('{"replacement":"n + 3"}', truncated=True), '{"replacement":"n + 2"}', 2, True),
+    (ModelResponse('{"replacement":"0"}'), '{"replacement":"1"}', 2, False),
+    (ModelResponse('{"replacement":""}'), '{"replacement":"n + 2"}', 1, False),
+])
+def test_review_invalid_reply_has_only_one_fresh_attempt(project, tmp_path, first, second, calls, accepted):
+    from modai.core.review_repair import propose
+
+    runtime = ScriptedRuntime([first, ModelResponse(second)])
+    agent = CodingHarness(
+        workspace=project, run_dir=tmp_path / "session", task="Find and fix a bug", runtime=runtime
+    )
+    agent.coding_tools.protected = snapshot(project, "guarded")
+    case = dict(node="test_example.py::test_result", path="totals.py", line=2,
+                columns=[11, 18], exception="TypeError")
+    before = (project / "totals.py").read_bytes()
+    proposed = propose(agent, case, 1, retry=True)
+    assert len(runtime.requests) == agent._model_calls == calls
+    assert bool(proposed) == accepted
+    if accepted:
+        assert proposed.tool_calls[0].arguments["edits"][0]["new"] == "    return n + 2"
+    assert (project / "totals.py").read_bytes() == before

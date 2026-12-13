@@ -336,3 +336,31 @@ def test_bounded_recovery_rejects_ambiguous_or_protected_sites(root):
 def test_contract_accepts_file_before_sentence_period_without_matching_backup():
     from modai.core.contracts import infer_contract
     assert infer_contract("Fix a.py and lib/b.py. Do not touch c.py.bak").files == ["a.py", "lib/b.py"]
+
+
+def test_benchmark_round_trip_unicode_sources_in_c_locale(tmp_path):
+    """A mutation and its rollback must preserve source bytes on ASCII systems."""
+    import os
+    import subprocess
+    import sys
+
+    case = """
+import sys
+from pathlib import Path
+from scripts.benchmark_repo import LEFT, RIGHT, snapshot, evaluate
+
+folder = Path(sys.argv[1])
+sources = snapshot(folder, "HEAD")
+# These two modules contain Turkish UI strings and patterns.
+pair = (6, 0)
+answers = [LEFT[pair[0]].correct, RIGHT[pair[1]].correct]
+assert evaluate(folder, sources, pair, answers)["passed"]
+for name, text in sources.items():
+    assert (folder / "modai" / name).read_bytes() == text.encode("utf-8")
+"""
+    subprocess.run(
+        [sys.executable, "-B", "-X", "utf8=0", "-c", case, str(tmp_path)],
+        cwd=Path(__file__).resolve().parents[1],
+        env=dict(os.environ, LC_ALL="C", PYTHONCOERCECLOCALE="0", PYTHONUTF8="0"),
+        timeout=30, check=True,
+    )

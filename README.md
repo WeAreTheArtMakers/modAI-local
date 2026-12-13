@@ -115,6 +115,8 @@ The model receives the failing expression and parameter names when the runtime p
 
 **Optional input generation.** For a Python lookup that folds case and returns a list of labels, `--probe-inputs` can compare a tested string with a word from the root README. It checks the original and uppercase controls, then repeats a missing-label result separately. The writer can suggest a narrow character replacement. Review that assumption for your project's language with `modai --inspect-run RUN_ID`. A confirmed input failure skips the optional tracing pass. The isolated delivery check still runs the full discovered suite.
 
+**Independent follow-up.** With no file, error, test or generated input supplied, Auto Mode found a new failure while copying source code containing Turkish characters. Qwen2.5-Coder 1.5B chose a one-line UTF-8 fix using 197 local tokens. Clean delivery passed in 276.10 seconds out of 475.96 seconds total. [Attempts, developer changes and measurements](docs/experiments/parallel-delivery.md).
+
 **Measured on MODAI itself.** With no generated inputs, file hints or test selection, the harness reproduced a queue failure. Qwen2.5-Coder 1.5B in LM Studio chose two UTF-8 edits over two turns using 411 local tokens. The clean delivery check took 543.29 of 653.24 seconds. [Results and limits](docs/experiments/independent-review.md).
 
 **Previous experiment with generated inputs.** On a 16 GiB M1 Pro, automatic selection chose Qwen2.5-Coder 1.5B in LM Studio. The general request alone did not produce a patch. After adding a targeted check for documented spellings, MODAI repaired a Turkish lookup in one line with 389 local tokens. Independent verification took 384.11 of 403.32 seconds. [Read the experiment and its limitations](docs/experiments/repository-self-review.md).
@@ -175,6 +177,21 @@ modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
 A pass covers the discovered checks. Inspect `delivery.commands` and `delivery.checks` for coverage. A project without a test suite needs explicit acceptance examples or manual review.
+
+### Faster clean delivery for independent pytest modules
+
+**Measured on a 16 GiB M1 Pro.** Rechecking the same patch on the same commit with all 604 tests took 428.20 seconds with one worker and 294.87 seconds with two. That is 31.1% less wall time in one comparison. [Method, limitations and self-review results](docs/experiments/parallel-delivery.md).
+
+MODAI's own `pytest.ini` opts into two local workers. Other projects keep their usual pytest command by default. To try parallel delivery for a saved patch, use a trusted checkout with independent test files and `pytest-xdist` installed in MODAI's Python environment.
+
+```bash
+MODAI_DELIVERY_WORKERS=2 modai --verify-delivery RUN_ID --trust-project-commands
+MODAI_DELIVERY_WORKERS=1 modai --verify-delivery RUN_ID --trust-project-commands
+```
+
+To opt in for a repository, commit a `[modai]` section with `delivery_workers = 2` in the root `pytest.ini`. The environment setting takes precedence. Choose 2–4 workers for independent modules. Keep 1 for suites that share ports, databases, session fixtures or ordering across files. On macOS, detected memory pressure can reduce the count to one. MODAI also avoids nested workers and falls back to the original command when xdist is unavailable.
+
+Parallel delivery assigns whole files to workers. The targeted reproduction, full suite, protected-file checks and acceptance cases still run. A worker or test failure blocks delivery. No previous test result substitutes for a fresh run. Use `modai --inspect-run RUN_ID` to see `delivery.timings`, `pytest_workers` and `pytest_mode`. The recheck command prints its own measurements without changing the original report.
 
 ## Overnight coding with a small model
 
@@ -402,6 +419,8 @@ Python hata kaydında varsa modele hatanın oluştuğu ifade ve işlevin paramet
 
 **İsteğe bağlı girdi üretimi.** `--probe-inputs`, büyük ve küçük harfleri eşleştiren ve etiket listesi döndüren Python işlevlerinde testteki bir sözcüğü README'deki yazımıyla da dener. Özgün girdi ve büyük harfli biçimi geçmeli, belgede kullanılan biçim aynı etiketi iki denemede de kaybetmelidir. Küçük modelin önerdiği karakter değişikliğini ve dil varsayımını `modai --inspect-run RUN_ID` ile inceleyin. İlgili satır belirlendiğinde ek izleme adımı atlanır. Temiz kopyadaki teslim kontrolü tüm testleri çalıştırır.
 
+**Yeni bağımsız deneme.** Auto Mode, dosya, hata, test ipucu ve üretilmiş girdi olmadan Türkçe karakter içeren kaynak kodunu kopyalarken oluşan bir hatayı buldu. Qwen2.5-Coder 1.5B tek satırlık UTF-8 düzeltmesi için 197 yerel token kullandı. 475,96 saniyenin 276,10 saniyesi temiz teslim kontrolünde geçti. [Denemeler, ek düzeltmeler ve ölçümler](docs/experiments/parallel-delivery.md).
+
 **MODAI kendi deposunda denedi.** Dosya ipucu, test seçimi ve üretilmiş girdi olmadan görev kuyruğundaki bir hatayı tekrar üretti. LM Studio'daki Qwen2.5-Coder 1.5B, iki turda 411 yerel token kullanarak iki UTF-8 düzenlemesi seçti. 653,24 saniyenin 543,29 saniyesi temiz teslim kontrolüne gitti. [Sonuçlar ve deneyin sınırları](docs/experiments/independent-review.md).
 
 **Üretilen girdilerle önceki deney.** 16 GiB M1 Pro üzerinde MODAI, LM Studio'daki Qwen2.5-Coder 1.5B modelini seçti. Genel istek tek başına yama üretmedi. Belgelerdeki yazımları sınayan denetimi ekledikten sonra MODAI Türkçe konu eşleştirmesini 389 yerel tokenla tek satırda düzeltti. 403,32 saniyenin 384,11 saniyesi bağımsız doğrulamaya gitti. [Deneyin kapsamı ve sonuçları](docs/experiments/repository-self-review.md).
@@ -457,6 +476,21 @@ modai --verify-delivery RUN_ID --trust-project-commands
 **Ölçüm** · 16 GB M1 Pro üzerinde Gemma 4 E4B Q4_K_M ile düzeltmesi açıkça verilen tek iş, izole solo modda 31,34 saniyede tamamlandı. Auto Mode aynı bilgisayarda yoğun takas belleği kullanımı nedeniyle durakladı. [Tekrar çalıştırılabilir örnek ve sınırlar](docs/experiments/gguf-delivery.md)
 
 Teslimden önce MODAI yamayı temiz bir Git kopyasına uygular. Algılanan testleri, üst görevlerden gelen kabul örneklerini ve korunan dosyaları yeniden denetler. `--verify-delivery` aynı kontrolü model çağırmadan tekrarlar. Proje komutlarına yalnızca güvendiğin depolarda izin ver. Yama otomatik olarak asıl projeye uygulanmaz.
+
+### Tam test paketini koruyarak teslimi hızlandırma
+
+**16 GiB M1 Pro ölçümü.** Aynı Git sürümünde aynı yamayı 604 testle tekrar doğrulamak tek işçiyle 428,20 saniye, iki işçiyle 294,87 saniye sürdü. Bu karşılaştırmada süre %31,1 kısaldı. [Ölçüm yöntemi, sınırlamalar ve otonom onarım sonuçları](docs/experiments/parallel-delivery.md).
+
+MODAI kendi deposunda test dosyalarını iki işçiye dağıtır. Başka projelerde varsayılan pytest komutu korunur. Bağımsız test dosyaları olan güvenilir bir depoda, aynı yamayı iki ve tek işçiyle karşılaştırabilirsin. MODAI'nin Python ortamında `pytest-xdist` kurulu olmalıdır.
+
+```bash
+MODAI_DELIVERY_WORKERS=2 modai --verify-delivery RUN_ID --trust-project-commands
+MODAI_DELIVERY_WORKERS=1 modai --verify-delivery RUN_ID --trust-project-commands
+```
+
+Kalıcı seçim için depodaki `pytest.ini` dosyasına `[modai]` bölümü altında `delivery_workers = 2` ekleyip kaydet ve commit et. Ortam değişkeni önceliklidir. Bağımsız testler için 2–4 işçi seçebilirsin. Dosyalar arasında ortak veritabanı, port, oturum kaynağı veya sıra bağımlılığı varsa 1 kullan. macOS bellek baskısı algıladığında, iç içe işçi çalıştırıldığında veya xdist kullanılamadığında MODAI ek paralellik açmaz.
+
+Aynı dosyanın testleri birlikte çalışır. Hatanın ilk görüldüğü koşullarda tekrar testi, tam paket, korunan dosya kontrolleri ve kabul örnekleri korunur. İşçi veya test hatası teslimi durdurur. `modai --inspect-run RUN_ID` ile ilk koşunun `delivery.timings`, `pytest_workers` ve `pytest_mode` alanlarına bakabilirsin. Yeniden doğrulama kendi ölçümünü ekrana yazdırır ve ilk raporu korur.
 
 **Doğrulanmış onarım** · Git projesindeki `prices.py:total` işlevi listedeki bütün tutarları toplamalıysa ve korunan pytest testleri varsa aşağıdaki örneği kullan. Proje komutlarına yalnızca güvendiğin depoda izin ver.
 

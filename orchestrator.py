@@ -62,6 +62,7 @@ from modai.core.impact import simulate
 from modai.quality.shrink import reduce_failure
 from modai.quality.probes import ORACLES, compile_contract, challenge, run_cases
 from modai.quality.independent import snapshot as test_snapshot, finish_review
+from modai.quality import delivery as clean_delivery
 from modai.core.work_plan import FILE, task_language, advance, work_plan, evidence as plan_evidence
 from modai.models.semantic import semantic_search
 from modai.core.insights import estimate, model_size, patterns
@@ -1277,6 +1278,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             material_change = True
         if event.kind == "review_scan":
             self.event("score", "REVIEW · existing pytest cases · LC_ALL=C")
+        if event.kind == "review_retry":
+            state.setdefault("review_retries", []).append({"turn": data["turn"], "reason": data["reason"]})
+            material_change = True
+            self.event("warn", "REVIEW · discarded proposal · " + data["reason"])
         if event.kind == "review_failure":
             state["review_case"] = dict(data)
             material_change = True
@@ -2201,9 +2206,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                       "updated_at": datetime.now().isoformat(timespec="seconds")})
         if state.get("isolated") and result.status == "completed" and result.changed_paths:
             from modai.orchestration.durable import build_patch
-            from modai.quality.delivery import replay
             candidate = build_patch(get_workspace(), state, self.settings.privacy_profile)
             if candidate and self.settings.trust_project_commands:
+                # A targeted pass is not a delivered patch. Preserve a resumable
+                # checkpoint even when interrupted during a long clean replay.
+                state.pop("delivery", None)
+                state.pop("patch", None)
+                state.update(status="paused", phase="delivery_pending", final="Clean delivery pending.")
+                self._save_state(run_dir, state)
                 self.event("score", "DELIVERY · verifying patch in a clean Git copy")
                 if isinstance(self.client, LlamaCppClient):
                     self.client.close()
@@ -2211,11 +2221,16 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     slot.close()
                     self.client.instance = None
                 self._close_ollama_slot()
-                delivery = replay(Path(state["workspace"]), candidate, state, self.settings.privacy_profile,
-                                  trusted=True, deadline=self.deadline)
+                delivery = clean_delivery.replay(Path(state["workspace"]), candidate, state, self.settings.privacy_profile,
+                                                 trusted=True, deadline=self.deadline)
                 state["delivery"] = delivery
-                self.event("score", "DELIVERY · " + delivery["verdict"])
-                if delivery["verdict"] != "PASS":
+                summary = delivery["verdict"] + f" · {delivery['seconds']:.2f}s"
+                if "pytest_workers" in delivery:
+                    summary += f" · pytest x{delivery['pytest_workers']} ({delivery['pytest_mode']})"
+                self.event("score", "DELIVERY · " + summary)
+                if delivery["verdict"] == "PASS":
+                    state.update(status=result.status, phase="complete", final=result.final)
+                else:
                     failure = delivery.get("error") or ", ".join(c["name"] for c in delivery["checks"]
                                                                  if c["verdict"] == "FAIL")
                     result.status = "needs_attention"
@@ -4739,6 +4754,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'work_plan': state.get('work_plan'), 'semantic_hits': state.get('semantic_hits'),
                 'activity': state.get('activity'), 'long_memory': state.get('long_memory'),
                 'delivery': state.get('delivery'), 'handoff': state.get('handoff'),
+                'review_retries': state.get('review_retries', []),
                 'llamacpp': state.get('llamacpp'), 'research': state.get('research', []),
                 'effective_context': state.get('effective_context'),
                 'rollback': state.get('rollback'), 'dynamic_load': state.get('dynamic_load'),

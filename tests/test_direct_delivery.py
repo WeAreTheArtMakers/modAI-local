@@ -2,7 +2,10 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import signal
+import subprocess
 from unittest.mock import Mock
 
 import httpx
@@ -20,6 +23,7 @@ from modai.orchestration.durable import build_patch, export_patch, git, isolated
 from modai.quality.delivery import recheck, replay
 from modai.quality.independent import snapshot
 from modai.quality.probes import compile_contract
+from modai.quality.pytest_policy import delivery_workers
 
 
 def test_catalog_and_gguf_cli_are_local(tmp_path, monkeypatch):
@@ -289,7 +293,16 @@ def test_real_export_requires_clean_replay(cart, monkeypatch, passes, capsys):
     ]
     writer = orchestrator.Orchestrator(settings, client=client)
     writer.isolate = writer.protect_tests = True
-    writer.run_task("Fix prices.py", write_allowed=True)
+
+    def observe_pending(*args, **kwargs):
+        pending = json.loads(next(runs.glob("*/state.json")).read_text(encoding="utf-8"))
+        assert pending["phase"] == "delivery_pending" and pending["status"] != "completed"
+        assert not pending.get("patch") and not pending.get("delivery")
+        return replay(*args, **kwargs)
+
+    with monkeypatch.context() as watch:
+        watch.setattr(orchestrator.clean_delivery, "replay", observe_pending)
+        writer.run_task("Fix prices.py", write_allowed=True)
     record = next(runs.glob("*/state.json"))
     state = json.loads(record.read_text(encoding="utf-8"))
     assert (state["status"] == "completed") == passes
@@ -401,3 +414,112 @@ def test_handoff_works_when_saved_model_moved(tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {}
     with pytest.raises(ValueError, match="local .gguf"):
         local_client(settings, settings.model).start(4096)
+
+
+@pytest.fixture
+def parallel_machine(monkeypatch):
+    from modai.orchestration import scheduler
+
+    for key in ("MODAI_DELIVERY_WORKERS", "PYTEST_XDIST_WORKER", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(os, "cpu_count", lambda: 4)
+    monkeypatch.setattr(scheduler, "mac_resource_snapshot", lambda: scheduler.ResourceSnapshot(free_percent=45))
+    return scheduler
+
+
+def test_workers_require_opt_in_and_respect_resource_limits(tmp_path, monkeypatch, parallel_machine):
+    settings = tmp_path / "pytest.ini"
+    settings.write_text("[pytest]\n[modai]\ndelivery_workers = 2\n", encoding="utf-8")
+    baseline = {"pytest.ini": "protected"}
+    assert delivery_workers(tmp_path, {})[0] == 1
+    assert delivery_workers(tmp_path, baseline) == (2, "loadfile")
+    monkeypatch.setenv("MODAI_DELIVERY_WORKERS", "1")
+    assert delivery_workers(tmp_path, baseline)[0] == 1
+    for value in ("-k other", "0", "32", "auto"):
+        monkeypatch.setenv("MODAI_DELIVERY_WORKERS", value)
+        assert delivery_workers(tmp_path, baseline)[0] == 1
+    monkeypatch.setenv("MODAI_DELIVERY_WORKERS", "3")
+    assert delivery_workers(tmp_path, {})[0] == 3
+    for key in ("PYTEST_XDIST_WORKER", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"):
+        monkeypatch.setenv(key, "1")
+        assert delivery_workers(tmp_path, baseline)[0] == 1
+        monkeypatch.delenv(key)
+    with monkeypatch.context() as no_plugin:
+        no_plugin.setattr("importlib.util.find_spec", lambda name: None)
+        assert delivery_workers(tmp_path, baseline) == (1, "xdist unavailable")
+    monkeypatch.setattr(os, "cpu_count", lambda: 2)
+    assert delivery_workers(tmp_path, baseline)[0] == 2
+    monkeypatch.setattr(parallel_machine, "mac_resource_snapshot",
+                        lambda: parallel_machine.ResourceSnapshot(free_percent=12))
+    assert delivery_workers(tmp_path, baseline) == (1, "memory pressure")
+
+
+def test_parallel_delivery_cannot_hide_other_module_failure(cart, monkeypatch, parallel_machine):
+    root, run, state, checkout = cart
+    (root / "test_other.py").write_text(
+        "import os\nfrom prices import total\n"
+        "def test_other():\n"
+        "    assert os.environ['PYTEST_XDIST_WORKER_COUNT'] == '2'\n"
+        "    assert total([3, 4]) == 7\n", encoding="utf-8"
+    )
+    git(root, "add", "test_other.py")
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "add module")
+    state.pop("base_commit")
+    state["test_baseline"] = snapshot(root, "guarded")
+    checkout = isolated_copy(root, run / "parallel", state)
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k test_easy")
+    monkeypatch.setenv("MODAI_DELIVERY_WORKERS", "2")
+    for expr, expected in [("sum(items)", "PASS"), ("min(sum(items), 3)", "FAIL")]:
+        (checkout / "prices.py").write_text(f"def total(items): return {expr}\n", encoding="utf-8")
+        patch = build_patch(checkout, state, "guarded")
+        report = replay(root, patch, state, "guarded", trusted=True)
+        assert report["verdict"] == expected, report
+        assert report["pytest_workers"] == 2 and report["pytest_mode"] == "loadfile"
+        assert report["timings"]["pytest"] > 0
+        check = next(c for c in report["checks"] if c["name"] == "pytest")
+        assert check["verdict"] == expected
+        if expected == "FAIL":
+            assert "test_other" in str(check["errors"])
+    assert not git(root, "status", "--porcelain")
+
+
+def test_parallel_delivery_rejects_crashed_worker(cart, parallel_machine):
+    root, run, state, _ = cart
+    (root / "pytest.ini").write_text("[pytest]\n[modai]\ndelivery_workers = 2\n", encoding="utf-8")
+    (root / "test_crash.py").write_text(
+        "import os\ndef test_crash():\n"
+        "    if os.environ.get('PYTEST_XDIST_WORKER'):\n"
+        "        os._exit(3)\n",
+        encoding="utf-8",
+    )
+    git(root, "add", "pytest.ini", "test_crash.py")
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "crash")
+    state.pop("base_commit")
+    state["test_baseline"] = snapshot(root, "guarded")
+    checkout = isolated_copy(root, run / "crash", state)
+    (checkout / "prices.py").write_text("def total(items): return sum(items)\n", encoding="utf-8")
+    patch = build_patch(checkout, state, "guarded")
+    report = replay(root, patch, state, "guarded", trusted=True)
+    assert report["pytest_workers"] == 2
+    assert report["verdict"] == "FAIL" and "error" not in report
+    assert any(c["name"] == "pytest" and c["verdict"] == "FAIL" for c in report["checks"])
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
+def test_timeout_stops_delivery_process_group(tmp_path, monkeypatch):
+    from modai.tools.coding import CodingTools
+    from modai.tools.policy import Capabilities, ToolPolicy
+
+    runner = CodingTools(tmp_path, ToolPolicy(Capabilities()), tmp_path / "logs")
+    child = Mock(pid=123)
+    child.wait.side_effect = subprocess.TimeoutExpired("pytest", 1)
+    popen = Mock()
+    popen.return_value.__enter__ = Mock(return_value=child)
+    popen.return_value.__exit__ = Mock(return_value=False)
+    killpg = Mock()
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(os, "killpg", killpg)
+    with pytest.raises(subprocess.TimeoutExpired):
+        runner.bash(["pytest", "-q", "-n", "2"], timeout=1, clean_env=True)
+    assert popen.call_args.kwargs["start_new_session"]
+    killpg.assert_called_once_with(123, signal.SIGKILL)

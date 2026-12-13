@@ -10,9 +10,13 @@ import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
+if __package__:
+    from .field_lab import ask, live, options, resume, save
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts.field_lab import ask, live, options, resume, save
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from scripts.field_lab import ask, live, options, resume, save
 
 
 class Fault(NamedTuple):
@@ -96,7 +100,7 @@ def snapshot(root, revision):
         raw = subprocess.check_output(["git", "show", f"{revision}:modai/{path}"], cwd=ROOT).decode()
         p = root / "modai" / path
         p.parent.mkdir(exist_ok=True, parents=True)
-        p.write_text(raw)
+        p.write_text(raw, encoding='utf-8')
         sources[path] = raw
     if not all(run_suite(root)):
         raise ValueError("Unmodified baseline failed")
@@ -116,7 +120,7 @@ def evaluate(root, sources, pair, answers):
         for fault in faults:
             damaged = fault.apply(sources[fault.path], fault.broken)
             path = root / "modai" / fault.path
-            path.write_text(damaged)
+            path.write_text(damaged, encoding='utf-8')
             files[fault.path] = damaged
         before = run_suite(root)
         if before[pair[0]] or before[len(LEFT)+pair[1]]:
@@ -129,13 +133,13 @@ def evaluate(root, sources, pair, answers):
             repaired = fault.apply(sources[fault.path], answer.strip())
             patch.extend(difflib.unified_diff(files[fault.path].splitlines(True), repaired.splitlines(True),
                                               "a/modai/"+fault.path, "b/modai/"+fault.path, n=0))
-            path.write_text(repaired)
+            path.write_text(repaired, encoding='utf-8')
         after = run_suite(root)
         return dict(pair=pair, files=list(files), answers=answers, failed_before=before.count(False),
                     failed_after=after.count(False), patch="".join(patch), passed=all(after))
     finally:
         for name in files:
-            (root / "modai" / name).write_text(sources[name])
+            (root / "modai" / name).write_text(sources[name], encoding='utf-8')
 
 
 def fixture(folder, revision):
@@ -144,11 +148,11 @@ def fixture(folder, revision):
     folder.mkdir(mode=0o700)
     sources = snapshot(folder, revision)
     for fault in (LEFT[5], RIGHT[7]):
-        (folder / "modai" / fault.path).write_text(fault.apply(sources[fault.path], fault.broken))
+        (folder / "modai" / fault.path).write_text(fault.apply(sources[fault.path], fault.broken), encoding='utf-8')
     checks = SETUP.replace("sys.path.insert(0, '.')", "")
     for i, fault in enumerate(LEFT+RIGHT):
         checks += f"\n\ndef test_requirement_{i}():\n    assert {fault.test.split(';')[0]}\n"
-    (folder / "test_limits.py").write_text(checks)
+    (folder / "test_limits.py").write_text(checks, encoding='utf-8')
     if run_suite(folder).count(False) != 2:
         raise ValueError("Expected exactly two failures")
     git(folder, "init", "-q")
