@@ -3,11 +3,16 @@ set -euo pipefail
 
 cd "${0:A:h}"
 
-if (( $# > 1 )) || [[ -n "${1:-}" && "$1" != "--lmstudio" ]]; then
-  echo "Usage: ./setup.sh [--lmstudio]" >&2
+if (( $# > 1 )) || [[ -n "${1:-}" && "$1" != "--lmstudio" && "$1" != "--llamacpp" ]]; then
+  echo "Usage: ./setup.sh [--lmstudio|--llamacpp]" >&2
   exit 2
 fi
-if [[ "${1:-}" != "--lmstudio" ]]; then
+if [[ "${1:-}" == "--llamacpp" ]]; then
+  if ! command -v "${MODAI_LLAMA_SERVER:-llama-server}" >/dev/null 2>&1; then
+    echo "Install llama.cpp first (brew install llama.cpp) or set MODAI_LLAMA_SERVER." >&2
+    exit 1
+  fi
+elif [[ "${1:-}" != "--lmstudio" ]]; then
   echo "==> Checking Ollama..."
   if ! command -v ollama >/dev/null 2>&1; then
     echo "HATA: Ollama bulunamadı. https://ollama.com/download adresinden kurun." >&2
@@ -68,7 +73,9 @@ if [[ ! -f config.json ]]; then
   cp config.example.json config.json
 fi
 
-if [[ "${1:-}" == "--lmstudio" ]]; then
+if [[ "${1:-}" == "--llamacpp" ]]; then
+  echo "Use modai --gguf /path/to/model.gguf doctor or select a GGUF in the model menu."
+elif [[ "${1:-}" == "--lmstudio" ]]; then
   echo "LM Studio: modai menüsünde Model ve parametreler üzerinden model seçin."
 else
   echo "==> Analyzing hardware and selecting the local model..."
@@ -95,4 +102,8 @@ echo "Run:"
 echo "  cd /path/to/your/project && modai"
 echo ""
 echo "Or one-shot:"
-echo "  ./run.sh 'Create a plan for my project'"
+if [[ "${1:-}" == "--llamacpp" ]]; then
+  echo "  modai --gguf /path/to/model.gguf --num-ctx 4096 doctor"
+else
+  echo "  ./run.sh 'Create a plan for my project'"
+fi

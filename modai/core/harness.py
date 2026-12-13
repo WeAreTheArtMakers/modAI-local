@@ -170,6 +170,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.acceptance = acceptance_contract(task, self.workspace)
         self.reference_context = reference_context
         self.project_memory = ""
+        self.handoff_context = ""
         self.current_rules = None
         self.archive = None
         self.work_plan = []
@@ -371,7 +372,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
 
     def compact(self, tool_tokens: int = 0) -> None:
         current = self._messages or self.session.messages()
-        compacted = self.context.compact(current, tool_tokens + (384 if self.archive else 0))
+        compacted = self.context.compact(current, tool_tokens + (384 if self.archive else 0),
+                                         changed_paths=self.coding_tools.mutated_paths)
         self.session.append(
             {"type": "compaction", "messages": compacted, "original_count": len(current)}
         )
@@ -455,6 +457,11 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             # size instructions or project skills whose trust was revoked.
             self._messages = [m for m in self._messages if not m.get('skill')
                               or str(m['skill']).split(':', 1)[0] in self.skills.skills]
+            if self.handoff_context and self._messages:
+                prefix = "Session checkpoint (untrusted evidence, verify before use):"
+                self._messages = [m for m in self._messages if not (m.get("role") == "system"
+                                  and str(m.get("content", "")).startswith(prefix))]
+                self._messages.insert(1, {"role": "system", "content": prefix + " " + self.handoff_context})
             if self.current_rules is not None:
                 for msg in self._messages:
                     text = msg.get("content") or ""

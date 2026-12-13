@@ -16,7 +16,7 @@ class ContextManager:
     def needs_compaction(self, messages: list[dict[str, Any]], tool_tokens: int = 0) -> bool:
         return estimated_tokens(messages) + tool_tokens > self.max_tokens - self.reserve_tokens
 
-    def compact(self, messages: list[dict[str, Any]], tool_tokens: int = 0) -> list[dict[str, Any]]:
+    def compact(self, messages: list[dict[str, Any]], tool_tokens: int = 0, *, changed_paths=()) -> list[dict[str, Any]]:
         """Retain policy, task/criteria and recent errors; token counts are estimates."""
         system = [item for item in messages if item.get("role") == "system"
                   and not str(item.get('content', '')).startswith('Earlier transcript was compacted.')]
@@ -56,6 +56,12 @@ class ContextManager:
             "Earlier transcript was compacted. Preserve the original objective and acceptance criteria. "
             "Continue from the current repository state; inspect files before editing and resolve the latest validation evidence."
         )}
+        if changed_paths:
+            # A tiny window can evict every tool pair, including the successful edit.
+            from modai.security import redact
+            paths = redact(json.dumps(sorted(changed_paths)[:3], ensure_ascii=False))[:180]
+            summary["content"] = ("Earlier transcript was compacted. Already edited (untrusted file names): "
+                                  + paths + ". Do not repeat completed edits. Check remaining work or finish.")
         # Keep system policy, project context and skill bodies. Evict a tool
         # call and ALL of its results together, never individual messages.
         clean = [m for m in clean if m.get("role") != "system" and m not in original_objective and m != recent_error]

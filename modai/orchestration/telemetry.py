@@ -42,7 +42,7 @@ def sample(snapshot):
             pid, rss, command = line.split(None, 2)
             if int(pid) == os.getpid():
                 row["process_rss_bytes"] = int(rss) * 1024
-            if any(word in command.lower() for word in ("/.lmstudio/", "/lm studio.app/", "/ollama")):
+            if any(word in command.lower() for word in ("/.lmstudio/", "/lm studio.app/", "/ollama", "/llama-server")):
                 backend += int(rss) * 1024
         row["backend_rss_bytes"] = backend or None
     except (OSError, ValueError, subprocess.SubprocessError):

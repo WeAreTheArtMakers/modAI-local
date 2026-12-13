@@ -43,6 +43,8 @@ from modai.core.checkpoints import Checkpoints
 from modai.core.knowledge import Knowledge
 from modai.core.context import ContextManager
 from modai.core.session import SessionStore
+from modai.core.handoff import context as handoff_context, note_failure, summarize
+from modai.models.llamacpp import LlamaCppClient, PREFIX as CPP_PREFIX, catalog as gguf_catalog, identifier as gguf_id
 from modai.models.lmstudio import LMStudioClient, PREFIX as LM_PREFIX
 from modai.models.scores import score_lines, ranked_models, task_category
 from modai.core.project_history import TESTS, decisions, performance, project_memory
@@ -660,6 +662,8 @@ class Orchestrator:
     def _friendly_error(self, exc: Exception) -> str:
         message = str(exc)
         lowered = message.lower()
+        if self.settings.model.startswith(CPP_PREFIX):
+            return redact(message)
         if self.settings.model.startswith(LM_PREFIX):
             if "connection" in lowered or "refused" in lowered:
                 return f"LM Studio sunucusuna bağlanılamadı ({self.settings.lmstudio_host})."
@@ -1284,6 +1288,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 f"Local model did not respond; checkpoint preserved · retry {data.get('attempt')}/{data.get('maximum')}",
             ))
         elif event.kind == "model_failed":
+            note_failure(state, "model request", data.get("error", ""))
             self.event("warn", self.t("Yerel model isteği tamamlanamadı", "Local model request did not complete"))
         elif event.kind == "tool_started":
             args = data.get('arguments', {})
@@ -1355,6 +1360,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     state["reduced_failure"] = check["details"]["reduced_failure"]
             advance(state.get("work_plan"), state.get("changed_paths", []), verdict=verdict)
             failures = [c for c in data.get("checks", []) if c.get("name") in TESTS and c.get("verdict") == "FAIL"]
+            for check in failures:
+                note_failure(state, check["name"], check.get("errors", []))
             if state.get("long_memory") and failures:
                 state["failed_suites"] = [c["name"] for c in failures]
                 state["last_failure"] = redact(" ".join(f"{c['name']} {str(c.get('errors', []))[-280:]}" for c in failures))[:320]
@@ -1471,6 +1478,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if write_allowed is not None:
             state["write_allowed"] = bool(write_allowed)
             state["write_permission_source"] = "explicit"
+        if not state.get("handoff") and state.get("status") in ("paused", "needs_attention"):
+            note_failure(state, "interrupted attempt", state.get("final", ""))
+            state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
         self.change_workspace(state["workspace"])
         state.update(status="running", phase="execute")
         if self.explicit_model or "model_plan" not in state:
@@ -1487,7 +1497,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         fallback = self.settings.fallback_model.strip()
         primary = self.settings.model
         evidence, model_scope = {}, {}
-        if self.settings.dynamic_load and not self.settings.auto_model and not primary.startswith(LM_PREFIX):
+        if self.settings.dynamic_load and not self.settings.auto_model and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
             raise ValueError("Select an LM Studio model for dynamic loading, e.g. --model lmstudio:google/gemma-4-e2b")
         if self.settings.auto_model or review or fallback:
             try:
@@ -1499,6 +1509,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if self.settings.dynamic_load:
                 available = [m for m in available if m.startswith(LM_PREFIX)]
             for candidate in (review, fallback):
+                if candidate.startswith(CPP_PREFIX) and not self.settings.dynamic_load:
+                    gguf_id(candidate)
+                    continue
                 if candidate and candidate not in available:
                     raise ValueError(f"Unknown local model {candidate}. See modai --list-models")
             if self.settings.auto_model:
@@ -1511,7 +1524,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 if not quiet:
                     self.event("score", f"AUTO · {category} · {primary}" +
                            ("" if ranked else self.t(" · uygun ölçüm yok", " · no matching score")))
-        if self.settings.dynamic_load and not primary.startswith(LM_PREFIX):
+        if self.settings.dynamic_load and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
             raise ValueError("No matching LM Studio benchmark. Select an installed model with --model lmstudio:MODEL")
         if review and review in (primary, fallback):
             raise ValueError("Review requires a different local model from both coders")
@@ -1528,6 +1541,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         plan = state.get("model_plan", {})
         original = self.settings.model
         source = get_workspace()
+        state.setdefault("workspace", str(source.resolve()))
         if bool(state.get("cloud_coder")) != self.cloud_coder:
             raise ValueError("Writer type changed. Start a new task.")
         if self.isolate and resume and not state.get("isolated"):
@@ -1565,7 +1579,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["long_memory"] = True
         if self.settings.auto_rollback:
             state["auto_rollback"] = True
-        if self.settings.dynamic_load:
+        if state["model"].startswith(CPP_PREFIX) or (resume and self.explicit_model):
+            state["dynamic_load"] = False
+        if self.settings.dynamic_load and state["model"].startswith(LM_PREFIX):
             state["dynamic_load"] = True
         slot = None
         started = time.monotonic()
@@ -1646,6 +1662,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     if self.turn_control:
                         self.turn_control.close()
                         self.turn_control = None
+                if state.get("status") in ("paused", "needs_attention"):
+                    if not state.get("attempt_failures") or "pressure" in answer:
+                        note_failure(state, "interrupted attempt", answer)
+                    state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
                 retry = continuation(state, get_workspace(), self.deadline)
                 if retry:
                     state["cycles_left"] -= 1
@@ -1654,6 +1674,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     self._save_state(run_dir, state)
                     self.event("score", f"CONTINUE · {retry} · {state['cycles_left']}")
                     if retry == "pressure":
+                        if isinstance(self.client, LlamaCppClient):
+                            self.client.close()
                         if slot:
                             slot.close()
                             self.client.instance = None
@@ -1703,7 +1725,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     if state.get("isolated"):
                         patch = export_patch(get_workspace(), run_dir, state, self.settings.privacy_profile)
                         answer += "\n" + (f"PATCH · {patch}" if patch else f"ISOLATED · {get_workspace()}")
-                        if not patch and self.auto_mode and self.settings.trust_project_commands:
+                        if (not patch and self.auto_mode and self.settings.trust_project_commands
+                                and state.get("delivery", {}).get("verdict") != "FAIL"):
                             from modai.orchestration.recovery import salvage
                             recovered = salvage(source, RUNS, run_dir, state, self.settings.privacy_profile)
                             if recovered:
@@ -1732,8 +1755,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 if isinstance(self.client, LMStudioClient):
                     self.client.instance = None
             state["elapsed_seconds"] = round(state.get("elapsed_seconds", 0) + time.monotonic() - started, 3)
+            if isinstance(self.client, LlamaCppClient):
+                state["llamacpp"] = dict(self.client.stats)
+                self.client.close()
             if self.settings.model != original:
                 self.select_model(original)
+            state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
             self._save_state(run_dir, state)
 
     def _rollback_failed(self, run_dir, state, answer):
@@ -1804,15 +1831,30 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 raise ValueError("Cloud writer authorization missing")
             local_runtime = CloudCoder(self.settings)
         else:
+            if isinstance(self.client, LlamaCppClient):
+                self.client.low_memory = bool(state.get("low_memory"))
+                self.client.deadline = self.deadline
+                if self.client.cpu_only:
+                    self.event("score", "llama.cpp · CPU only")
             local_runtime = self._harness_runtime(context_size)
         if state.get("low_memory"):
             local_runtime.options["num_predict"] = min(2048, self.settings.model_max_output_tokens)
 
         from modai.orchestration.telemetry import monitor
         probe = monitor(self.resource_probe,state) if adaptive else self.resource_probe
+        active_gguf = None
         def scheduled(model_runtime):
             prepare = None
-            if slot:
+            if isinstance(getattr(model_runtime, "client", None), LlamaCppClient):
+                def prepare():
+                    nonlocal active_gguf
+                    if active_gguf is not None and active_gguf is not model_runtime.client:
+                        active_gguf.close()
+                    active_gguf = model_runtime.client
+                    active_gguf.deadline = self.deadline
+                    active_gguf.low_memory = bool(state.get("low_memory"))
+                    active_gguf.start(context_size, bool(model_runtime.options.get("think")))
+            elif slot:
                 def prepare():
                     slot.activate(model_runtime.client, model_runtime.model, context_size)
             return LocalInferenceScheduler(model_runtime, wait_timeout=self.settings.model_timeout_seconds,
@@ -1853,6 +1895,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             event=lambda item: self._harness_event(run_dir, state, item),
         )
         harness.recover_tools = not self.cloud_coder and bool(self.low_memory or getattr(self, "recover_tools", False))
+        if resume and state.get("handoff", {}).get("profile") == self.settings.privacy_profile:
+            harness.handoff_context = handoff_context(state["handoff"])
         harness.probes = state.get("probes")
         harness.parent_contracts = state.get("parent_contracts", [])
         harness.independent = bool(state.get("independent") and state.get("write_allowed"))
@@ -1974,9 +2018,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self._save_state(run_dir, state)
                 self.event("score", f"ACCEPTANCE · {initial.verdict} · {len(harness.probes['cases'])}")
             if state.get("finish_on_pass"):
-                if not (self.auto_mode and state.get("isolated") and self.settings.trust_project_commands
+                local_solo = (state.get("mode") == "solo" and not self.cloud_coder and not state.get("cloud_allowed"))
+                if not ((self.auto_mode or local_solo) and state.get("isolated") and self.settings.trust_project_commands
                         and harness.probes and state.get("test_baseline") and state.get("write_allowed")):
-                    raise ValueError("Contract completion needs isolated auto mode, protected tests and trusted commands")
+                    raise ValueError("Contract completion needs isolation, protected tests and trusted commands")
                 if not state["initial_acceptance"].get("details", {}).get("failures"):
                     raise ValueError("Need at least one reproducible failing acceptance case")
                 harness.finish_base = (state["base_commit"], state["finish_index"])
@@ -1997,7 +2042,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 workers = min(self.advisors, self.settings.max_parallel_agents or self.advisors)
                 if not self.cloud_coder:
                     resources = snapshot or self.resource_probe()
-                    if (state.get("low_memory") or slot or (resources.free_percent is not None and resources.free_percent < 30)
+                    if (state.get("low_memory") or slot or isinstance(self.client, LlamaCppClient) or (resources.free_percent is not None and resources.free_percent < 30)
                             or (resources.total_bytes and resources.total_bytes <= 16*2**30)):
                         workers = 1
                 if self.cloud_coder and state["cloud_token_budget"] < self.advisors*1024:
@@ -2064,6 +2109,31 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                       "verification": result.verification, "final": result.final,
                       "turns": result.turns, "metrics": result.metrics,
                       "updated_at": datetime.now().isoformat(timespec="seconds")})
+        if state.get("isolated") and result.status == "completed" and result.changed_paths:
+            from modai.orchestration.durable import build_patch
+            from modai.quality.delivery import replay
+            candidate = build_patch(get_workspace(), state, self.settings.privacy_profile)
+            if candidate and self.settings.trust_project_commands:
+                self.event("score", "DELIVERY · verifying patch in a clean Git copy")
+                if isinstance(self.client, LlamaCppClient):
+                    self.client.close()
+                delivery = replay(Path(state["workspace"]), candidate, state, self.settings.privacy_profile,
+                                  trusted=True, deadline=self.deadline)
+                state["delivery"] = delivery
+                self.event("score", "DELIVERY · " + delivery["verdict"])
+                if delivery["verdict"] != "PASS":
+                    failure = delivery.get("error") or ", ".join(c["name"] for c in delivery["checks"]
+                                                                 if c["verdict"] == "FAIL")
+                    result.status = "needs_attention"
+                    note_failure(state, "delivery", failure)
+                    result.final = "Clean delivery replay failed: " + failure
+                    result.verification["verdict"] = "FAIL"
+                    result.verification["checks"].append(dict(name="delivery", verdict="FAIL", errors=[failure]))
+                    state.update(status=result.status, phase="delivery_failed", final=result.final)
+            elif candidate and (state.get("auto_mode") or state.get("cloud_coder")):
+                result.status = "needs_attention"
+                result.final = "Review project commands and resume with --trust-project-commands for delivery."
+                state.update(status=result.status, phase="delivery_permission", final=result.final)
         if state.get("dynamic_context") and result.status == "paused" and "Context budget exhausted" in result.final:
             state["peak_context"] = max(state.get("peak_context", 0), context_size)
         if result.status == "completed":
@@ -3208,6 +3278,8 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
         name = name.strip()
         if not name:
             raise ValueError("Model kimliği boş olamaz.")
+        if name.startswith(CPP_PREFIX):
+            name = gguf_id(name)
         if self._owns_client:
             candidate = local_client(self.settings, name)
             local_http(self.client).close()
@@ -3248,6 +3320,7 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
             finally:
                 if client is not None and not borrowed:
                     local_http(client).close()
+        rows.extend(gguf_catalog(self.settings.model))
         if not rows and errors:
             raise RuntimeError("\n".join(errors))
         for error in errors:
@@ -3428,7 +3501,9 @@ def edit_model_parameters(orchestrator: Orchestrator, ui: TerminalUI, dashboard:
         raw = input(f"model_max_output [{orchestrator.settings.model_max_output_tokens}] (256–8192) › ").strip()
         if raw:
             set_orchestration_value(orchestrator, "model_max_output", raw)
-        if orchestrator.settings.model.startswith(LM_PREFIX):
+        if orchestrator.settings.model.startswith(CPP_PREFIX):
+            print(ui.t("GGUF, görev bitince bellekten çıkarılır.", "GGUF is unloaded when the task ends."))
+        elif orchestrator.settings.model.startswith(LM_PREFIX):
             print(ui.t("Bellekte tutma süresi ve düşünme modu LM Studio üzerinden yönetilir.",
                        "Set idle TTL and reasoning mode in LM Studio."))
         else:
@@ -3867,7 +3942,8 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
                     scores = score_lines(name, ui.language)
                     if scores:
                         detail = [detail, *scores]
-                    model_options.append((name, detail))
+                    label = Path(name).name if name.startswith(CPP_PREFIX) else name
+                    model_options.append((label, detail))
                 model_options.append((
                     tx("Model parametrelerini düzenle", "Edit model parameters"),
                     f"num_ctx {orchestrator.settings.context_size} · temperature {orchestrator.settings.temperature:g}",
@@ -4065,7 +4141,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--performance", action="store_true", help="Proje performansını göster")
     parser.add_argument("--memory", action="store_true", help="Proje bağlamını göster")
     parser.add_argument("--remember", help="Bu proje için yerel karar kaydet")
-    parser.add_argument("--model", help="Ollama modeli veya lmstudio:MODEL_KİMLİĞİ")
+    parser.add_argument("--verify-delivery", metavar="RUN_ID", help="Replay an exported patch and acceptance tests in a fresh checkout")
+    parser.add_argument("--handoff", action="store_true", help="Show the latest verified work, failed attempts and next action")
+    models = parser.add_mutually_exclusive_group()
+    models.add_argument("--model", help="Ollama, lmstudio:ID or llamacpp:/path/model.gguf")
+    models.add_argument("--gguf", help="Run a local GGUF directly with llama-server")
     parser.add_argument('--doctor', action='store_true', help='Real local model and environment diagnostics')
     parser.add_argument('--skills', action='store_true', help='List available domain skills and diagnostics')
     parser.add_argument('--skill', action='append', default=[], help='Force a domain skill (repeatable, maximum 3)')
@@ -4122,6 +4202,10 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.gguf or (args.model and args.model.startswith(CPP_PREFIX)):
+            if args.auto_model:
+                raise ValueError("Choose a GGUF or --auto-model, not both")
+            args.model = gguf_id(args.gguf or args.model)
         if args.background:
             from modai.orchestration.background import validate_options
             validate_options(args, parser.parse_args([]))
@@ -4148,8 +4232,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         if args.probe_inputs and (not args.auto_mode or not args.trust_project_commands or not args.task
                 or args.acceptance or args.allow_cloud or args.resume is not None or args.background):
             raise ValueError("--probe-inputs requires a new local --auto-mode task with --trust-project-commands and no --acceptance")
-        if args.finish_on_pass and (not args.acceptance or not (args.auto_mode or args.enqueue)):
-            raise ValueError("--finish-on-pass requires --acceptance and --auto-mode or --enqueue")
+        solo_contract = (args.mode == "solo" and args.isolate and args.trust_project_commands
+                         and args.allow_write and not args.cloud_coder and not args.allow_cloud
+                         and not args.alternatives and not args.review_model and not args.full_orchestra)
+        if args.finish_on_pass and (not args.acceptance or not (args.auto_mode or args.enqueue or solo_contract)):
+            raise ValueError("--finish-on-pass requires --acceptance with Auto Mode, a queued task or trusted isolated solo mode")
         if args.auto_mode:
             if (not args.allow_write or args.read_only or args.alternatives or args.enqueue or
                     not (args.task or args.queue_run or args.resume is not None)):
@@ -4209,6 +4296,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.auto_model = False
         elif args.auto_model:
             settings.auto_model = True
+        if settings.model.startswith(CPP_PREFIX):
+            settings.dynamic_load = False  # llama.cpp owns its process without LM Studio.
         for name in ("fallback_model", "review_model"):
             if getattr(args, name) is not None:
                 setattr(settings, name, getattr(args, name))
@@ -4273,6 +4362,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                     raise ValueError("Use --background --auto-mode --allow-write for a local project task")
                 child = argv.copy()
                 child.remove("--background")
+                if args.gguf:
+                    if "--gguf" in child:
+                        child[child.index("--gguf") + 1] = args.model.removeprefix(CPP_PREFIX)
+                    else:
+                        child = ["--gguf=" + args.model.removeprefix(CPP_PREFIX) if a.startswith("--gguf=") else a for a in child]
                 if "--workspace" in child:
                     child[child.index("--workspace") + 1] = str(workspace)
                 elif any(a.startswith("--workspace=") for a in child):
@@ -4464,6 +4558,15 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             print("\n".join(performance(get_workspace(), RUNS, orchestrator.resource_probe(), settings.language)))
         elif args.remember is not None:
             print(decisions(get_workspace(), args.remember)[-1])
+        elif args.verify_delivery:
+            from modai.quality.delivery import recheck
+            report = recheck(get_workspace(), orchestrator._resolve_run(args.verify_delivery),
+                             settings.privacy_profile, trusted=settings.trust_project_commands)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0 if report["verdict"] == "PASS" else 1
+        elif args.handoff:
+            from modai.core.handoff import recent
+            print(json.dumps(recent(get_workspace(), RUNS, settings.privacy_profile), ensure_ascii=False, indent=2))
         elif args.memory:
             print(project_memory(get_workspace(), RUNS, settings.privacy_profile) or "{}")
         elif args.compact is not None:
@@ -4488,6 +4591,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'strategy': state.get('strategy'),
                 'work_plan': state.get('work_plan'), 'semantic_hits': state.get('semantic_hits'),
                 'activity': state.get('activity'), 'long_memory': state.get('long_memory'),
+                'delivery': state.get('delivery'), 'handoff': state.get('handoff'),
+                'llamacpp': state.get('llamacpp'),
                 'rollback': state.get('rollback'), 'dynamic_load': state.get('dynamic_load'),
                 'model_plan': state.get('model_plan'), 'elapsed_seconds': state.get('elapsed_seconds'),
                 'model': state.get('model'), 'mode': state.get('mode', 'legacy'),

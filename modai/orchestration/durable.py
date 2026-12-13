@@ -41,7 +41,7 @@ def isolated_copy(source: Path, run_dir: Path, state):
     return target
 
 
-def export_patch(folder, run_dir, state, profile):
+def build_patch(folder, state, profile):
     if state["status"] != "completed" or state["verification"].get("verdict") != "PASS":
         return None
     paths = list(dict.fromkeys(state.get("inherited_paths", []) + state.get("changed_paths", [])))
@@ -56,8 +56,16 @@ def export_patch(folder, run_dir, state, profile):
     git(folder, "--literal-pathspecs", "add", "-N", "--", *paths)
     patch = git(folder, "--literal-pathspecs", "diff", "--binary", "--no-ext-diff", "--no-textconv",
                 state["base_commit"], "--", *paths)
+    return patch or None
+
+
+def export_patch(folder, run_dir, state, profile):
+    patch = build_patch(folder, state, profile)
     if not patch:
         return None
+    delivery = state.get("delivery")
+    if delivery and (delivery["verdict"] != "PASS" or delivery["sha256"] != hashlib.sha256(patch).hexdigest()):
+        raise ValueError("Patch changed after independent verification")
     path = run_dir / "changes.patch"
     replace_bytes(path, patch, 0o600)
     state["patch"] = str(path)

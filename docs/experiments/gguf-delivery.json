@@ -1,0 +1,98 @@
+{
+  "model": "Gemma 4 E4B instruct Q4_K_M",
+  "mode": "solo",
+  "auto_mode": false,
+  "supplied_replacement": true,
+  "server": {
+    "context": 4096,
+    "cpu_only": false,
+    "gpu_layers": "auto",
+    "startup_s": 10.767
+  },
+  "wall_s": 31.34,
+  "calls": 1,
+  "usage": {
+    "input_tokens": 2130,
+    "output_tokens": 39,
+    "total_tokens": 2169,
+    "local_tokens": 2169,
+    "cloud_tokens": 0,
+    "cloud_input_tokens": 0,
+    "cloud_output_tokens": 0
+  },
+  "verification_rounds": 2,
+  "acceptance_cases": 6,
+  "pytest_passed": 2,
+  "delivery": {
+    "verdict": "PASS",
+    "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13",
+    "base_commit": "0edb7e69e19fcbdf41832bbe87ca0302de456413",
+    "checks": [
+      {
+        "name": "artifact_contract",
+        "verdict": "PASS",
+        "errors": []
+      },
+      {
+        "name": "python_quality",
+        "verdict": "PASS",
+        "errors": []
+      },
+      {
+        "name": "pytest",
+        "verdict": "PASS",
+        "errors": []
+      },
+      {
+        "name": "acceptance",
+        "verdict": "PASS",
+        "errors": []
+      },
+      {
+        "name": "test_integrity",
+        "verdict": "PASS",
+        "errors": []
+      }
+    ],
+    "commands": [
+      "pytest"
+    ],
+    "seconds": 1.837
+  },
+  "manual_replay": {
+    "verdict": "PASS",
+    "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13",
+    "base_commit": "0edb7e69e19fcbdf41832bbe87ca0302de456413",
+    "checks": [
+      {
+        "name": "artifact_contract",
+        "verdict": "PASS",
+        "errors": []
+      },
+      {
+        "name": "python_quality",
+        "verdict": "PASS",
+        "errors": []
+      },
+      {
+        "name": "pytest",
+        "verdict": "PASS",
+        "errors": []
+      },
+      {
+        "name": "acceptance",
+        "verdict": "PASS",
+        "errors": []
+      },
+      {
+        "name": "test_integrity",
+        "verdict": "PASS",
+        "errors": []
+      }
+    ],
+    "commands": [
+      "pytest"
+    ],
+    "seconds": 1.539
+  }
+}

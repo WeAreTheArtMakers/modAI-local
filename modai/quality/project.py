@@ -94,7 +94,7 @@ def project_instructions(workspace: Path) -> str:
 
 class ProjectVerifier:
     def __init__(self, workspace: Path, task: str, command_runner: Callable[[list[str], int], dict[str, Any]],
-                 write_allowed: bool = True, allow_project_commands: bool = True, privacy_profile: str = 'guarded') -> None:
+                 write_allowed: bool = True, allow_project_commands: bool = True, privacy_profile: str = 'guarded', *, full_suite=False) -> None:
         self.workspace = workspace
         self.task = task
         self.command_runner = command_runner
@@ -102,16 +102,17 @@ class ProjectVerifier:
         self.allow_project_commands = allow_project_commands
         self.privacy_profile = privacy_profile
         self.sequence = 0
+        self.full_suite = full_suite
 
     def _command_checks(self) -> list[CheckResult]:
-        commands = discover_commands(self.workspace)
+        commands = discover_commands(self.workspace, full=True) if self.full_suite else discover_commands(self.workspace)
         if commands and not self.allow_project_commands:
             return [CheckResult("project_commands", "FAIL", [
                 "Project scripts/tests were not executed. Explicitly enable trust_project_commands "
                 "for this workspace after reviewing them."
             ], {"discovered": [name for name, _ in commands[:4]]})]
         results: list[CheckResult] = []
-        for name, command in commands[:4]:
+        for name, command in commands:
             try:
                 result = self.command_runner(command, pytest_seconds() if name == "pytest" else 300)
                 verdict = "PASS" if result.get("exit_code") == 0 else "FAIL"

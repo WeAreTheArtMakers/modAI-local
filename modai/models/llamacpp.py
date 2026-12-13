@@ -1,0 +1,234 @@
+"""Direct GGUF inference via one managed, offline llama.cpp process."""
+
+from __future__ import annotations
+
+import atexit
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+import httpx
+
+from modai.models.lmstudio import ChatCompletions
+from modai.security import redact
+
+PREFIX = "llamacpp:"
+
+
+def identifier(value: str) -> str:
+    path = Path(value.removeprefix(PREFIX)).expanduser().resolve()
+    if path.suffix.lower() != ".gguf" or not path.is_file():
+        raise ValueError(f"Expected a local .gguf file: {path}")
+    if re.search(r"(?:^|[-_.])(mmproj|mtp|projector)(?:[-_.]|$)", path.name, re.I):
+        raise ValueError(
+            "Select the main language model, not a projector or draft GGUF"
+        )
+    with path.open("rb") as model:
+        if model.read(4) != b"GGUF":
+            raise ValueError(f"Invalid GGUF header: {path.name}")
+    return PREFIX + str(path)
+
+
+def catalog(selected: str = ""):
+    roots = [Path.home() / ".lmstudio/models", Path.home() / "Models"]
+    roots += [
+        Path(p).expanduser()
+        for p in os.getenv("MODAI_GGUF_DIR", "").split(os.pathsep)
+        if p
+    ]
+    found = set()
+    if selected.startswith(PREFIX):
+        try:
+            found.add(identifier(selected))
+        except (ValueError, OSError):
+            pass
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*.gguf"):
+            part = re.search(r"-(\d+)-of-\d+\.gguf$", path.name)
+            if part and int(part[1]) != 1:
+                continue
+            try:
+                found.add(identifier(str(path)))
+            except (OSError, ValueError, RuntimeError):
+                continue
+    return [(name, "llama.cpp · GGUF") for name in sorted(found)]
+
+
+class LlamaCppClient(ChatCompletions):
+    """Start lazily. A private Unix socket requires neither a port nor an API key."""
+
+    service = "llama.cpp"
+
+    def __init__(self, model: str, timeout: float, context: int):
+        # A moved default file must not block the menu, handoff or patch verification.
+        self.model = model
+        self.timeout = timeout
+        self.context = context
+        self.instance = "modai-gguf"
+        self.reasoning_optional = set()
+        self._lock = threading.RLock()
+        self._process = self._directory = self.http = None
+        self._active = None
+        self.stats = {}
+        self.low_memory = False
+        self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
+        if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
+            raise ValueError("MODAI_LLAMA_GPU_LAYERS must be auto or a nonnegative layer count")
+        self.cpu_only = self.gpu_layers == "0"
+        self.deadline = None
+        self._timer = None
+
+    def list(self):
+        return {"models": [self.show(self.model)]}
+
+    def show(self, model):
+        if model != self.model:
+            raise ValueError("Unexpected llama.cpp model")
+        return {"model": model, "context": self.context, "loaded": self._running()}
+
+    def _running(self):
+        return self._process is not None and self._process.poll() is None
+
+    def close(self):
+        with self._lock:
+            atexit.unregister(self.close)
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            if self.http is not None:
+                self.http.close()
+                self.http = None
+            if self._running():
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self._process.kill()
+                    self._process.wait()
+            self._process = self._active = None
+            if self._directory:
+                self._directory.cleanup()
+                self._directory = None
+
+    def start(self, context, think=False):
+        with self._lock:
+            if self.deadline is not None and time.monotonic() >= self.deadline:
+                self.close()
+                raise RuntimeError("llama.cpp time budget exhausted")
+            if self._running() and self._active == (context, think):
+                return
+            self.close()
+            path = identifier(self.model).removeprefix(PREFIX)
+            binary = shutil.which(os.getenv("MODAI_LLAMA_SERVER") or "llama-server")
+            if not binary:
+                raise ValueError(
+                    "Install llama.cpp (brew install llama.cpp) or set MODAI_LLAMA_SERVER."
+                )
+            start = time.monotonic()
+            # Short socket path also on macOS, where TMPDIR can exceed sun_path.
+            self._directory = tempfile.TemporaryDirectory(prefix="modai-", dir="/tmp")
+            directory = Path(self._directory.name)
+            sock = str(directory / "model.sock")
+            cmd = [
+                str(Path(binary).resolve()),
+                "--model",
+                path,
+                "--alias",
+                self.instance,
+                "--host",
+                sock,
+                "--ctx-size",
+                str(context),
+                "--parallel",
+                "1",
+                "--jinja",
+                "--offline",
+                "--no-webui",
+                "--no-mmproj",
+                "--cache-ram",
+                "0",
+                "--reasoning",
+                "on" if think else "off",
+            ]
+            if self.low_memory:
+                cmd.extend(
+                    ["--batch-size", "256", "--ubatch-size", "128", "--no-warmup"]
+                )
+            if self.gpu_layers != "auto":
+                cmd.extend(["--gpu-layers", self.gpu_layers])
+            if self.cpu_only:
+                cmd.extend(["--threads", "4"])
+            env = {
+                k: os.environ[k]
+                for k in (
+                    "PATH",
+                    "HOME",
+                    "TMPDIR",
+                    "LANG",
+                    "CUDA_VISIBLE_DEVICES",
+                    "HIP_VISIBLE_DEVICES",
+                )
+                if k in os.environ
+            }
+            atexit.register(self.close)
+            try:
+                with (directory / "startup.log").open("w+b") as log:
+                    self._process = subprocess.Popen(
+                        cmd,
+                        cwd=directory,
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=log,
+                    )
+                    if self.deadline is not None:
+                        # Bind to this child only. Never stop another MODAI process on restart.
+                        self._timer = threading.Timer(
+                            max(0, self.deadline - time.monotonic()), self._process.kill
+                        )
+                        self._timer.daemon = True
+                        self._timer.start()
+                    self.http = httpx.Client(
+                        base_url="http://localhost",
+                        trust_env=False,
+                        timeout=self.timeout,
+                        transport=httpx.HTTPTransport(uds=sock),
+                    )
+                    while time.monotonic() - start < self.timeout:
+                        if not self._running():
+                            log.seek(max(0, log.seek(0, 2) - 700))
+                            raise RuntimeError(
+                                "llama.cpp startup failed: "
+                                + redact(log.read().decode(errors="replace"))
+                            )
+                        try:
+                            if self.http.get("/health", timeout=1).is_success:
+                                self._active = (context, think)
+                                self.stats = dict(
+                                    context=context,
+                                    cpu_only=self.cpu_only,
+                                    gpu_layers=self.gpu_layers,
+                                    startup_s=round(time.monotonic() - start, 3),
+                                )
+                                # Keep server output off the terminal and remove it after startup.
+                                (directory / "startup.log").unlink()
+                                return
+                        except httpx.TransportError:
+                            pass
+                        time.sleep(0.1)
+                    raise TimeoutError("llama.cpp startup timed out")
+            except BaseException:
+                self.close()
+                raise
+
+    def chat(self, *, model, messages, options, **kwargs):
+        self.show(model)
+        self.start(int(options.get("num_ctx", self.context)), bool(kwargs.get("think")))
+        return super().chat(model=model, messages=messages, options=options, **kwargs)

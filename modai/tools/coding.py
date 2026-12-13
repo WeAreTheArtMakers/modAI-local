@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import difflib
 import hashlib
-import json
 import os
 import sqlite3
 import subprocess
@@ -266,7 +265,7 @@ class CodingTools:
         return {"path": self._relative(target), "changed": True, "edits": len(edits),
                 "diff": self._diff(normalized, updated, path)}
 
-    def bash(self, argv: list[str], timeout: int | None = None) -> dict[str, Any]:
+    def bash(self, argv: list[str], timeout: int | None = None, *, clean_env: bool = False) -> dict[str, Any]:
         if argv and argv[0] == sys.executable:
             argv = ["python3", *argv[1:]]
         self.policy.validate_command(argv)
@@ -287,6 +286,11 @@ class CodingTools:
             # Isolate imports without deleting user caches or writing new bytecode.
             env = dict(os.environ, PYTHONPYCACHEPREFIX=str(log_path.with_suffix(".cache").resolve()),
                        PYTHONDONTWRITEBYTECODE="1")
+        if clean_env:
+            env = dict(env or os.environ, PYTEST_ADDOPTS="", PYTHONPATH="")
+            for key in list(env):
+                if key.startswith("GIT_"):
+                    env.pop(key)
         descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(descriptor, "wb") as log:

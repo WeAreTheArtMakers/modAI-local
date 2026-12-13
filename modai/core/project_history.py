@@ -103,6 +103,10 @@ def project_memory(workspace: Path, runs: Path, profile: str) -> str:
             break
     data = {"decisions": notes[-5:][::-1], "directories": layout,
             "dependencies": _dependencies(workspace), "verified_changes": changes}
+    from modai.core.handoff import recent
+    summary = recent(workspace, runs, profile)
+    if summary:
+        data = {"handoff": summary, **data}
     return redact(json.dumps(data, ensure_ascii=False)) if any(data.values()) else ""
 
 

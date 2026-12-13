@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-def discover_commands(workspace: Path) -> list[tuple[str, list[str]]]:
+def discover_commands(workspace: Path, *, full=False) -> list[tuple[str, list[str]]]:
     commands: list[tuple[str, list[str]]] = []
     package = workspace / 'package.json'
     if package.is_file():
@@ -22,13 +22,14 @@ def discover_commands(workspace: Path) -> list[tuple[str, list[str]]]:
                 if isinstance(scripts.get(name), str) and scripts[name].strip():
                     commands.append((f'{manager} {name}', [manager, 'run', name]))
     # A JS tests/ folder does not imply pytest. Inspect actual Python tests.
-    if any(workspace.glob('test*.py')) or any((workspace / 'tests').rglob('test*.py')):
+    if (any(workspace.glob('test*.py')) or any((workspace / 'tests').rglob('test*.py'))
+            or full and any(any(workspace.rglob(pattern)) for pattern in ('test_*.py', '*_test.py'))):
         commands.append(('pytest', [sys.executable, '-m', 'pytest', '-q']))
     if (workspace / 'go.mod').is_file():
         commands.append(('go test', ['go', 'test', './...']))
     if (workspace / 'Cargo.toml').is_file():
         commands.append(('cargo test', ['cargo', 'test']))
-    return commands[:4]
+    return commands if full else commands[:4]
 
 
 def verification_hint(workspace: Path, static: bool) -> str:

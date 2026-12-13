@@ -12,7 +12,7 @@
 
 **One prompt. One persistent coder. An orchestra only when the work earns it.**
 
-MODAI turns a local Ollama or LM Studio model into a practical coding harness that inspects the real project, edits files atomically, runs deterministic quality gates, repairs current failures in the same session, and resumes from an append-only transcript. It is designed for Apple Silicon laptops, stays local by default, and keeps the older multi-agent orchestra behind an explicit compatibility mode.
+MODAI turns a local GGUF via llama.cpp, an Ollama model or an LM Studio model into a practical coding harness that inspects the real project, edits files atomically, runs deterministic quality gates, repairs current failures in the same session, and resumes from an append-only transcript. It is designed for Apple Silicon laptops, stays local by default, and keeps the older multi-agent orchestra behind an explicit compatibility mode.
 
 **Code Virtuoso** owns the edits. Adaptive Orchestra adds read-only research and review. You can also request up to four planning roles or explicitly authorize a cloud model to write code.
 
@@ -32,11 +32,67 @@ Run `modai` in the project directory to pick a model or `modai --shell` for a te
 
 | Workflow | Writer | Good starting point |
 | --- | --- | --- |
+| Local GGUF | llama.cpp | [Open a model file directly](#run-a-gguf-directly-with-llamacpp). One private server process per active writer. |
 | Local, no API account | LM Studio or Ollama | [Solo repair](#overnight-coding-with-a-small-model) with `--low-memory` for LM Studio or `--adaptive-resources` for Ollama. On a longer project, [queue small tasks](#chain-small-tasks-in-one-project) with a test for each step. |
 | Local with optional cloud research | Local model | [Hybrid mode](#optional-cloud-assistance) with an explicit budget. Review the data you permit the provider to receive. |
 | Cloud API | OpenAI, Anthropic, Google or Groq | [Cloud writer](#use-an-api-model-as-the-writer) with protected tests and an isolated Git copy. Keep API keys out of prompts. |
 
 On a larger machine, add [read-only advisors](#multiple-advisors-and-one-writer) for independent suggestions. One writer still owns the changes. Only enable project commands after reviewing the repository's test scripts.
+
+## Run a GGUF directly with llama.cpp
+
+Use a **text or instruct GGUF** that you trust. MODAI runs the installed [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) over a private Unix socket. No Ollama or LM Studio service, model import, public port or account is required. Your original model stays in place.
+
+On a new Mac, install the runtime and run setup once from the MODAI source directory. Existing MODAI installations only need `llama-server` on PATH or the executable path in `MODAI_LLAMA_SERVER`.
+
+```bash
+brew install llama.cpp
+./setup.sh --llamacpp
+```
+
+From your project directory, set `MODEL` to an actual file. Check the model's response and tool support first. Only authorize commands in a clean Git project whose tests you trust.
+
+```bash
+MODEL="$HOME/Models/my-coder.gguf"
+modai --gguf "$MODEL" --num-ctx 4096 doctor
+modai --gguf "$MODEL" --num-ctx 4096 --mode solo --isolate --protect-tests \
+  --allow-write --trust-project-commands \
+  "Reproduce the failing test, fix the smallest cause and preserve the tests."
+```
+
+- `modai --list-models` and the model menu include GGUF files from `~/Models`, `~/.lmstudio/models` and directories in `MODAI_GGUF_DIR` (colon-separated). You can also use `--model "llamacpp:$MODEL"`. Select the main GGUF or its first shard. MLX weights still require a compatible backend such as LM Studio.
+- The server loads on demand with one inference slot. `--low-memory` limits the context to at most 8,192 tokens and uses smaller processing batches. Start at 4,096. MODAI releases its server on task exit and pressure cooldown. A persistent memory warning is a reason to use a smaller quantization or model. Use `MODAI_LLAMA_GPU_LAYERS` to limit the number of layers on the GPU. The default is `auto`. A value of `0` runs on four CPU threads and may be much slower.
+- Performance depends on quantization, available memory, prompt length and hardware. Compare the same task and model before changing defaults. A long project can span many small model calls.
+
+For one failing Python function whose specification is known, use the [reproducible cart example](docs/experiments/gguf-delivery.md). With `--mode solo --isolate --allow-write --trust-project-commands --acceptance prices.py:total --oracle sum --finish-on-pass`, a single edit passed both verification rounds and independent replay in **31.34 seconds** on a 16 GiB M1 Pro. The prompt supplied the exact fix. Auto Mode trials paused under active swap pressure.
+
+## Continue a project and verify delivery
+
+```bash
+modai --handoff
+modai --memory
+modai --list-runs
+modai --inspect-run RUN_ID
+```
+
+The handoff shows the latest recorded outcome, prior verified work, failed check names, pending files and next action for this workspace and privacy profile. Isolated patches are checked against their saved SHA-256 before being listed as verified. A verified patch can still be awaiting review and application. Inspect it before starting dependent work.
+
+To continue a paused local Auto Mode task with a different local writer, keep the same project and replace `RUN_ID` with its ID. Local-to-cloud promotion is never implicit. Cloud resumes require the same authorized provider and writer.
+
+```bash
+modai --gguf "$MODEL" --num-ctx 4096 --mode solo --low-memory \
+  --auto-mode --allow-write --trust-project-commands --resume RUN_ID
+```
+
+**Independent delivery check.** For an isolated repair with trusted project commands, MODAI applies the candidate patch in a second clean clone of the original Git commit. It reruns discovered project commands with inherited `PYTEST_ADDOPTS` removed, checks protected tests, and replays current and inherited acceptance cases. It rejects changed bases, failing checks and altered patches. Auto Mode and cloud writing require project command trust to deliver a patch. Only installed dependencies are available. The clone does not include untracked files, ignored dependency folders or credentials from project files.
+
+Repeat the check before applying the patch, from the same clean source revision. This command makes no model request. It accepts patches with a saved delivery fingerprint.
+
+```bash
+modai --verify-delivery RUN_ID --trust-project-commands
+```
+
+A pass covers the discovered checks. Inspect `delivery.commands` and `delivery.checks` for coverage. A project without a test suite needs explicit acceptance examples or manual review.
 
 ## Overnight coding with a small model
 
@@ -106,7 +162,7 @@ Use `--auto-model` in place of `--model` for history-based selection. With two o
 
 ### Stop when the repair is proven
 
-`--finish-on-pass` is for a single existing Python function with a reproducible failing case and protected pytest tests. In auto mode a changed target, unchanged Git base and index, and two fresh passing rounds are required. Each round includes pytest, the frozen acceptance cases, test integrity and all inherited contracts. Extra files, pending user input or a changed target between checks prevent the shortcut. A green result covers the specified behavior. Check the diff against any requirements outside those tests.
+`--finish-on-pass` is for a single existing Python function with a reproducible failing case and protected pytest tests. In Auto Mode or explicitly trusted isolated local solo mode, a changed target, unchanged Git base and index, and two fresh passing rounds are required. Each round includes pytest, the frozen acceptance cases, test integrity and all inherited contracts. Extra files, pending user input or a changed target between checks prevent the shortcut. A green result covers the specified behavior. Check the diff against any requirements outside those tests.
 
 On a 16 GiB M1 Pro, Gemma 4 E2B finished the background cart case in **62.281 seconds** with **5,170 local tokens**. In a separate four-step Git fixture it delivered one cumulative patch in **270.234 seconds** of summed task time, with **22,472 local tokens** and **zero cloud tokens**. The final replay passed all four tests and hidden integration checks. [Evidence, real-repository trials and scope](docs/experiments/completion.md).
 
@@ -223,11 +279,32 @@ modai --cloud-coder --internet --allow-cloud --allow-write \
 
 ## Gece modu ve yerel kodlama
 
-Terminalde proje klasörüne geçip `modai` yaz. **Model ve parametreler** menüsünden Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
+Terminalde proje klasörüne geçip `modai` yaz. **Model ve parametreler** menüsünden llama.cpp, Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
 
 Yerelde MODAI hesabı, üyelik veya API anahtarı gerekmez. LM Studio veya Ollama ile kendi modelini kullanabilirsin. İstersen yerel kodlayıcıya bulut üzerinden araştırma desteği ekleyebilirsin. Web sitesi komutları tarayıcı içinde hazırlar. Görevler kendi bilgisayarındaki terminalde çalışır.
 
 Metin tabanlı terminal için `modai --shell` kullan. Uzun projelerde her göreve bir kabul testi ekle ve doğrulanmış adımları sırayla ilerlet. 16 GB bellekte önce tek yerel yazıcıyla başla. Bulutta araştırma için [hibrit modu](#isteğe-bağlı-bulut-desteği), kodu API modelinin yazması için [bulut yazıcısını](#use-an-api-model-as-the-writer) seç. İki seçenekte de önce `/cloud setup` ile sağlayıcıyı kur ve bir token bütçesi belirle.
+
+### GGUF dosyasıyla doğrudan çalışma
+
+Mac'te `brew install llama.cpp` ile çalışma motorunu kur. İlk MODAI kurulumunda `./setup.sh --llamacpp` kullanabilirsin. Elindeki ana GGUF dosyasını seç. LM Studio ile indirilmiş GGUF dosyaları da aynı yerden açılır. MLX modellerini LM Studio ile kullanmaya devam et.
+
+```bash
+MODEL="$HOME/Models/kod-modelim.gguf"
+modai --gguf "$MODEL" --num-ctx 4096 doctor
+modai --gguf "$MODEL" --num-ctx 4096 --mode solo --low-memory \
+  --auto-mode --allow-write --trust-project-commands \
+  "Başarısız testi yeniden üret, hatayı düzelt ve mevcut testleri koru."
+modai --handoff
+modai --inspect-run RUN_ID
+modai --verify-delivery RUN_ID --trust-project-commands
+```
+
+`RUN_ID` yerine `modai --list-runs` çıktısındaki kimliği yaz. `--handoff` son doğrulanmış çalışmayı, başarısız denemeleri, bekleyen dosyaları ve sıradaki adımı gösterir. Duraklayan görevi başka bir yerel modelle sürdürmek için görev metni yerine `--resume RUN_ID` kullan. Bulut yazıcısına geçiş ayrı yetkilendirme gerektirir.
+
+**Ölçüm** · 16 GB M1 Pro üzerinde Gemma 4 E4B Q4_K_M ile düzeltmesi açıkça verilen tek iş, izole solo modda 31,34 saniyede tamamlandı. Auto Mode aynı bilgisayarda yoğun takas belleği kullanımı nedeniyle durakladı. [Tekrar çalıştırılabilir örnek ve sınırlar](docs/experiments/gguf-delivery.md)
+
+Teslimden önce MODAI yamayı temiz bir Git kopyasına uygular. Algılanan testleri, üst görevlerden gelen kabul örneklerini ve korunan dosyaları yeniden denetler. `--verify-delivery` aynı kontrolü model çağırmadan tekrarlar. Proje komutlarına yalnızca güvendiğin depolarda izin ver. Yama otomatik olarak asıl projeye uygulanmaz.
 
 **Doğrulanmış onarım** · Git projesindeki `prices.py:total` işlevi listedeki bütün tutarları toplamalıysa ve korunan pytest testleri varsa aşağıdaki örneği kullan. Proje komutlarına yalnızca güvendiğin depoda izin ver.
 
