@@ -69,7 +69,7 @@ from modai.core.conflicts import reconcile
 from modai.models.capabilities import capabilities, project_choices
 from modai.orchestration.durable import continuation, export_patch, isolated_copy
 from modai.ui.live import observe
-from modai.models.residency import ModelSlot
+from modai.models.residency import ModelSlot, OllamaSlot
 from modai.models.local import local_client, local_http, ollama_client
 from modai.models.ollama import OllamaRuntime
 from modai.security import redact, secure_atomic_text
@@ -290,6 +290,8 @@ class TerminalUI:
         self._flush_tool_event()
         attention = status is not None and status != "completed"
         heading = self.t("DİKKAT GEREKİYOR", "NEEDS ATTENTION") if attention else self.t("SONUÇ", "RESULT")
+        if status == "paused":
+            heading = self.t("DURAKLATILDI", "PAUSED")
         print("\n" + self.style(heading, "bold", "yellow" if attention else "green"))
         print(text.strip(), flush=True)
 
@@ -398,6 +400,9 @@ class Orchestrator:
         set_internet_enabled(settings.internet_enabled)
         set_privacy_profile(settings.privacy_profile)
         self.explicit_model = False
+        self.explicit_dynamic = False
+        self.research = []
+        self.ollama_slot = None
         self.low_memory = False
         self.decompose = False
         self.semantic = False
@@ -1459,7 +1464,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["strategy"] = self.candidate
             self.candidate_folder = run_dir
         state["model"] = plan["primary"]
-        if self.settings.internet_enabled:
+        if plan.get("calibration"):
+            state.update(context_cap=plan["calibration"]["context"], adaptive=True,
+                         dynamic_load=state["model"].startswith(LM_PREFIX))
+        if self.research:
+            state["research"] = self.research
+        elif self.settings.internet_enabled:
             for url in reference_urls(task):
                 try:
                     content = fetch_reference(url)
@@ -1497,6 +1507,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         fallback = self.settings.fallback_model.strip()
         primary = self.settings.model
         evidence, model_scope = {}, {}
+        profiles = []
         if self.settings.dynamic_load and not self.settings.auto_model and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
             raise ValueError("Select an LM Studio model for dynamic loading, e.g. --model lmstudio:google/gemma-4-e2b")
         if self.settings.auto_model or review or fallback:
@@ -1506,7 +1517,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 if review or fallback:
                     raise
                 available = []
-            if self.settings.dynamic_load:
+            if (self.settings.auto_model and not self.explicit_model and not self.cloud_coder
+                    and not self.hybrid_auto and not review and not fallback and self._owns_client):
+                from modai.models.calibration import recommended
+                pool = [m for m in available if not self.explicit_dynamic or m.startswith(LM_PREFIX)]
+                profiles = recommended(self.settings, pool, self.resource_probe)
+            if self.settings.dynamic_load and not profiles:
                 available = [m for m in available if m.startswith(LM_PREFIX)]
             for candidate in (review, fallback):
                 if candidate.startswith(CPP_PREFIX) and not self.settings.dynamic_load:
@@ -1517,20 +1533,27 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if self.settings.auto_model:
                 evidence, model_scope = project_choices(get_workspace(), RUNS, category, language, FILE.findall(task), self.oracle)
                 ranked = ranked_models([m for m in available if m not in (review, fallback)], category, evidence)
-                if ranked:
+                if profiles:
+                    # Preserve task-specific wins among measured, currently viable models.
+                    by_model = [p["model"] for p in profiles]
+                    winner = next((m for m in ranked if m in by_model), by_model[0])
+                    profiles.sort(key=lambda p: p["model"] != winner)
+                    primary = winner
+                elif ranked:
                     primary = ranked[0]
                     if not self.auto_mode and not fallback and len(ranked) > 1:
                         fallback = ranked[1]
                 if not quiet:
                     self.event("score", f"AUTO · {category} · {primary}" +
-                           ("" if ranked else self.t(" · uygun ölçüm yok", " · no matching score")))
-        if self.settings.dynamic_load and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
+                           (" · calibrated" if profiles else "" if ranked else self.t(" · uygun ölçüm yok", " · no matching score")))
+        if self.settings.dynamic_load and not profiles and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
             raise ValueError("No matching LM Studio benchmark. Select an installed model with --model lmstudio:MODEL")
         if review and review in (primary, fallback):
             raise ValueError("Review requires a different local model from both coders")
         if primary == fallback:
             raise ValueError("Fallback model must differ from the primary model")
         return {"primary": primary, "fallback": fallback, "review": review,
+                **({"calibration": profiles[0], "alternatives": profiles[1:]} if profiles else {}),
                 "category": category, "language": language, "switched": False,
                 "project_scope": model_scope,
                 "project_results": {m: [sum(rows), len(rows)] for m, rows in evidence.items()}}
@@ -1571,7 +1594,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if self.low_memory:
             state["low_memory"] = True
         if state.get("low_memory"):
-            state["context_cap"] = min(self.settings.context_size, state.get("context_cap", 8192))
+            state["context_cap"] = min(self.settings.context_size, 8192, state.get("context_cap", 8192))
         if not self.settings.internet_enabled or state.get("low_memory"):
             state["offline"] = True
             state["cloud_allowed"] = False
@@ -1579,7 +1602,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["long_memory"] = True
         if self.settings.auto_rollback:
             state["auto_rollback"] = True
-        if state["model"].startswith(CPP_PREFIX) or (resume and self.explicit_model):
+        if resume and self.explicit_model and plan.get("calibration"):
+            plan.pop("calibration")
+            plan.pop("alternatives", None)
+            if state.get("low_memory"):
+                state["context_cap"] = min(self.settings.context_size, 8192)
+            else:
+                state.pop("context_cap", None)
+        if not state["model"].startswith(LM_PREFIX) or (resume and self.explicit_model):
             state["dynamic_load"] = False
         if self.settings.dynamic_load and state["model"].startswith(LM_PREFIX):
             state["dynamic_load"] = True
@@ -1659,6 +1689,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 try:
                     answer = self._execute_attempt(run_dir, state, resume, slot)
                 finally:
+                    if self.ollama_slot:
+                        try:
+                            self.ollama_slot.close()
+                        except Exception:
+                            self.event("warn", "Ollama unload failed. Check ollama ps.")
+                        self.ollama_slot = None
                     if self.turn_control:
                         self.turn_control.close()
                         self.turn_control = None
@@ -1667,6 +1703,18 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         note_failure(state, "interrupted attempt", answer)
                     state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
                 retry = continuation(state, get_workspace(), self.deadline)
+                if (retry == "pressure" and self.auto_mode
+                        and not state.get("final", "").startswith("thermal pressure:")):
+                    from modai.models.calibration import reduce_pressure
+                    if not reduce_pressure(state, self.explicit_model):
+                        retry = None
+                        answer += "\n" + self.t(
+                            "Oturum kaydedildi. Belleği boşaltıp veya daha küçük bir yerel model seçip devam et.",
+                            "Session saved. Resume with a smaller local model or after freeing memory.",
+                        ) + f"  --resume {run_dir.name}"
+                        state["final"] = answer
+                    else:
+                        self.event("score", f"MEMORY · {state['model']} · CTX {state['context_cap']}")
                 if retry:
                     state["cycles_left"] -= 1
                     state["cycles_used"] = state.get("cycles_used", 0) + 1
@@ -1679,6 +1727,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         if slot:
                             slot.close()
                             self.client.instance = None
+                            slot = None
+                        if state.get("dynamic_load"):
+                            slot = ModelSlot(self.settings.lmstudio_host, self.settings.model_timeout_seconds, self.event)
                         time.sleep(min(20, max(0, self.deadline - time.monotonic())))
                     resume = True
                     continue
@@ -1762,6 +1813,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self.select_model(original)
             state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
             self._save_state(run_dir, state)
+            if state.get("research"):
+                from modai.core.research import remember
+                try:
+                    remember(source, state)
+                except (OSError, KeyError, TypeError, ValueError):
+                    self.event("warn", "Research cache unavailable. Run record preserved.")
 
     def _rollback_failed(self, run_dir, state, answer):
         try:
@@ -1825,6 +1882,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["context_budget"] = dict(selected=context_size, loaded=loaded_context,
                                            free_percent=snapshot.free_percent)
             self.event("score", f"CONTEXT · {context_size} · loaded {loaded_context or 'auto'}")
+        state["effective_context"] = context_size
+        profile = state.get("model_plan", {}).get("calibration")
         if self.cloud_coder:
             from modai.models.cloud_coder import CloudCoder
             if not network_enabled or not state.get("cloud_allowed"):
@@ -1832,11 +1891,17 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             local_runtime = CloudCoder(self.settings)
         else:
             if isinstance(self.client, LlamaCppClient):
-                self.client.low_memory = bool(state.get("low_memory"))
+                self.client.low_memory = bool(state.get("low_memory") or profile)
+                if profile and "MODAI_LLAMA_GPU_LAYERS" not in os.environ:
+                    self.client.gpu_layers = profile["gpu_layers"]
+                    self.client.cpu_only = self.client.gpu_layers == "0"
                 self.client.deadline = self.deadline
                 if self.client.cpu_only:
                     self.event("score", "llama.cpp · CPU only")
             local_runtime = self._harness_runtime(context_size)
+        if ((state.get("low_memory") or profile) and not self.cloud_coder and self._owns_client
+                and not isinstance(self.client, (LMStudioClient, LlamaCppClient))):
+            self.ollama_slot = OllamaSlot(self.client, self.settings.model)
         if state.get("low_memory"):
             local_runtime.options["num_predict"] = min(2048, self.settings.model_max_output_tokens)
 
@@ -1852,11 +1917,16 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         active_gguf.close()
                     active_gguf = model_runtime.client
                     active_gguf.deadline = self.deadline
-                    active_gguf.low_memory = bool(state.get("low_memory"))
+                    active_gguf.low_memory = bool(state.get("low_memory") or profile)
                     active_gguf.start(context_size, bool(model_runtime.options.get("think")))
             elif slot:
                 def prepare():
                     slot.activate(model_runtime.client, model_runtime.model, context_size)
+            elif self.ollama_slot and model_runtime is local_runtime:
+                def prepare():
+                    self.ollama_slot.prepare()
+                    if self.ollama_slot.owned:
+                        model_runtime.keep_alive = "30s"
             return LocalInferenceScheduler(model_runtime, wait_timeout=self.settings.model_timeout_seconds,
                                            probe=probe, prepare=prepare,
                                            pace=state.get("resource_policy") if adaptive else None)
@@ -1894,6 +1964,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             reference_context="\n\n".join(str(item.get("content", "")) for item in state.get("task_sources", []) if item.get("ok")),
             event=lambda item: self._harness_event(run_dir, state, item),
         )
+        if state.get("research"):
+            from modai.core.research import brief
+            harness.research_brief = brief(state["research"], context_size)
         harness.recover_tools = not self.cloud_coder and bool(self.low_memory or getattr(self, "recover_tools", False))
         if resume and state.get("handoff", {}).get("profile") == self.settings.privacy_profile:
             harness.handoff_context = handoff_context(state["handoff"])
@@ -2029,7 +2102,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if harness.probes:
                 harness._reduced_once = bool(state.get("reduced_failure"))
                 examples = state["initial_acceptance"]["errors"][:2]
-                if harness.probes.get("audit_line") and examples and not resume and state.get("low_memory"):
+                numeric_repair = (self.auto_mode and harness.finish_base and self._owns_client
+                                  and harness.probes.get("oracle") in ("sum", "gap"))
+                if (harness.probes.get("audit_line") or numeric_repair) and examples and not resume and (state.get("low_memory") or profile):
                     harness.audit_failure = examples[0]
                 if state.get("reduced_failure"):
                     small = state["reduced_failure"]
@@ -4132,9 +4207,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--graph", nargs="?", const="", help="Tanımlar ve yerel bağımlılıklar")
     parser.add_argument("--live", nargs="?", const="", metavar="RUN_ID", help="Görevi ikinci terminalden izle")
     parser.add_argument("--dynamic-load", action="store_true", help="LM Studio modellerini tek tek yükle ve boşalt")
-    parser.add_argument("--low-memory", action="store_true", help="Tek LM Studio yuvası, en fazla 8192 bağlam, çevrimdışı")
+    parser.add_argument("--low-memory", action="store_true", help="Yerel model, en fazla 8192 bağlam, çevrimdışı")
     parser.add_argument("--auto-rollback", action="store_true", help="Doğrulama başarısızlığında son kontrol noktasına dön")
     parser.add_argument("--explain-model", action="store_true", help="Model seçim kanıtını görev çalıştırmadan göster")
+    parser.add_argument("--research", action="store_true", help="Use primary references before coding, live only with --internet")
+    parser.add_argument("--research-only", action="store_true", help="Print a source brief without running a model")
+    parser.add_argument("--research-topic", action="append", default=[], metavar="NAME", help="Select a documentation topic (up to three)")
+    parser.add_argument("--research-topics", action="store_true", help="List supported primary sources without a network request")
+    parser.add_argument("--calibrate", action="store_true", help="Compare installed local writers with verified edits")
+    parser.add_argument("--calibration-model", action="append", metavar="ID", help="Local model to compare (repeatable)")
+    parser.add_argument("--calibration-contexts", metavar="4096,8192", help="Context sizes to test (default 4096)")
+    parser.add_argument("--calibration-layers", metavar="auto,0", help="llama.cpp GPU layer counts to compare")
     parser.add_argument("--auto-model", action="store_true", help="Görev türüne göre ölçülmüş yerel modeli seç")
     parser.add_argument("--fallback-model", help="Tekrarlanan hatalarda ikinci yerel kodlayıcı")
     parser.add_argument("--review-model", help="Orkestrada bağımsız yerel inceleme modeli")
@@ -4201,6 +4284,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
     args = parser.parse_args(argv)
+    explicit_dynamic = args.dynamic_load
     try:
         if args.gguf or (args.model and args.model.startswith(CPP_PREFIX)):
             if args.auto_model:
@@ -4210,6 +4294,29 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             from modai.orchestration.background import validate_options
             validate_options(args, parser.parse_args([]))
         settings = load_settings()
+        if args.calibrate:
+            from modai.models.calibration import run
+            allowed = {"calibrate", "calibration_model", "calibration_contexts", "calibration_layers",
+                       "context_size", "model", "gguf", "workspace", "language", "no_color", "no_internet"}
+            defaults = parser.parse_args([])
+            if (any(value != getattr(defaults, key) for key, value in vars(args).items() if key not in allowed)
+                    or (args.model and args.calibration_model) or (args.context_size and args.calibration_contexts)):
+                raise ValueError("Run --calibrate separately, using only local model and calibration options")
+            return run(settings, args)
+        if any(x is not None for x in (args.calibration_model, args.calibration_contexts, args.calibration_layers)):
+            raise ValueError("Calibration options require --calibrate")
+        if args.research_topics:
+            from modai.core.research import DOCS, urls
+            print(json.dumps({name: list(urls(name)) for name in DOCS}, indent=2))
+            return 0
+        if args.research_topic and not (args.research or args.research_only):
+            raise ValueError("Use --research-topic with --research or --research-only")
+        if args.research or args.research_only:
+            if (not args.task or args.task == ["doctor"] or args.background or args.enqueue or args.queue_run
+                    or args.resume is not None or args.alternatives or args.full_orchestra or settings.full_orchestra
+                    or args.research and args.research_only or args.research_only and (args.allow_write or args.auto_mode)
+                    or args.internet and args.low_memory):
+                raise ValueError("Research needs a fresh foreground task. Use cached references with --low-memory.")
         if args.internet:
             settings.internet_enabled = True
         if args.cloud_coder:
@@ -4281,7 +4388,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.long_memory = True
         if args.dynamic_context:
             args.adaptive_resources = True
-        if args.dynamic_load or args.low_memory:
+        if args.dynamic_load or (args.low_memory and (args.model or settings.model).startswith(LM_PREFIX)):
             settings.dynamic_load = True
         if args.auto_rollback or args.auto_mode:
             settings.auto_rollback = True
@@ -4338,6 +4445,24 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             if value is not None:
                 setattr(settings, name, value)
         settings.validate()
+        research = []
+        if args.research or args.research_only:
+            from modai.core.research import collect
+            workspace = Path(settings.workspace).expanduser()
+            if not workspace.is_absolute():
+                workspace = ROOT / workspace
+            research = collect(workspace, " ".join(args.task), args.research_topic, online=args.internet)
+            found = any(r.get("text") for r in research)
+            if args.research_only:
+                print(json.dumps(research, ensure_ascii=False, indent=2))
+                return 0 if found else 1
+            for row in research:
+                print(f'REFERENCE · {row["source"]} · {row["url"]}', file=sys.stderr)
+            if not found:
+                raise ValueError("No usable documentation. Check --research-topics or refresh with --internet.")
+            if not args.allow_cloud:
+                # Research is a bounded preflight, not permission to send arbitrary project queries.
+                settings.internet_enabled = False
         if args.doctor or args.task == ['doctor']:
             from modai.doctor import diagnose, render
             report = diagnose(settings)
@@ -4383,6 +4508,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         )
         orchestrator.forced_skills = args.skill[:3]
         orchestrator.explicit_model = bool(args.model)
+        orchestrator.explicit_dynamic = explicit_dynamic
+        orchestrator.research = research
         orchestrator.on_run = on_run
         orchestrator.finish_on_pass = args.finish_on_pass
         orchestrator.probe_inputs = args.probe_inputs
@@ -4592,7 +4719,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'work_plan': state.get('work_plan'), 'semantic_hits': state.get('semantic_hits'),
                 'activity': state.get('activity'), 'long_memory': state.get('long_memory'),
                 'delivery': state.get('delivery'), 'handoff': state.get('handoff'),
-                'llamacpp': state.get('llamacpp'),
+                'llamacpp': state.get('llamacpp'), 'research': state.get('research', []),
+                'effective_context': state.get('effective_context'),
                 'rollback': state.get('rollback'), 'dynamic_load': state.get('dynamic_load'),
                 'model_plan': state.get('model_plan'), 'elapsed_seconds': state.get('elapsed_seconds'),
                 'model': state.get('model'), 'mode': state.get('mode', 'legacy'),

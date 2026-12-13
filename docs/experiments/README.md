@@ -1,5 +1,7 @@
 # MODAI Local · 12–13 Aralık 2026 deney raporu
 
+[16 GiB M1 Pro üzerinde üç motorla kalibrasyon ve gerçek Git onarımı](local-calibration.md)
+
 [llama.cpp ile GGUF denemeleri ve bağımsız teslim doğrulaması](gguf-delivery.md)
 
 [MODAI depo denetimi ve 4.096 token bağlamda kesilen çağrıların kurtarılması](self-audit.md)

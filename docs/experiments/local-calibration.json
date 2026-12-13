@@ -1,0 +1,714 @@
+{
+  "date": "2026-12-13",
+  "machine": "Apple M1 Pro / 16 GiB / arm64",
+  "engines": {
+    "llama.cpp": "10964",
+    "LM Studio": "0.4.31+1",
+    "Ollama": "0.40.22"
+  },
+  "model": "Qwen2.5-Coder-1.5B-Instruct Q4_K_M",
+  "model_bytes": 1117320768,
+  "sha256": "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046",
+  "concurrency": 1,
+  "cloud_tokens": 0,
+  "calibration": {
+    "profiles": [
+      {
+        "engine": "llama.cpp",
+        "context": 4096,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 4.685,
+        "seconds_per_pass": 2.342,
+        "min_free": 29,
+        "swap_growth": 172102779,
+        "peak_backend_rss": 1514897408,
+        "peak_process_rss": 61603840,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.227
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 0.836
+          }
+        ]
+      },
+      {
+        "engine": "llama.cpp",
+        "context": 4096,
+        "gpu_layers": "0",
+        "status": "pass",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 11.685,
+        "seconds_per_pass": 5.843,
+        "min_free": 35,
+        "swap_growth": 0,
+        "peak_backend_rss": 2056273920,
+        "peak_process_rss": 28917760,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 9.332
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 1.71
+          }
+        ]
+      },
+      {
+        "engine": "llama.cpp",
+        "context": 8192,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 4.765,
+        "seconds_per_pass": 2.383,
+        "min_free": 29,
+        "swap_growth": 15466496,
+        "peak_backend_rss": 1572847616,
+        "peak_process_rss": 28688384,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.342
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 0.836
+          }
+        ]
+      },
+      {
+        "engine": "llama.cpp",
+        "context": 8192,
+        "gpu_layers": "0",
+        "status": "pass",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 10.181,
+        "seconds_per_pass": 5.09,
+        "min_free": 36,
+        "swap_growth": 249099715,
+        "peak_backend_rss": 2253488128,
+        "peak_process_rss": 26918912,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 7.408
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 1.947
+          }
+        ]
+      },
+      {
+        "engine": "LM Studio",
+        "context": 4096,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 4.702,
+        "seconds_per_pass": 2.351,
+        "min_free": 30,
+        "swap_growth": 34739323,
+        "peak_backend_rss": 1693679616,
+        "peak_process_rss": 31391744,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.01
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 0.803
+          }
+        ]
+      },
+      {
+        "engine": "LM Studio",
+        "context": 8192,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 5.994,
+        "seconds_per_pass": 2.997,
+        "min_free": 27,
+        "swap_growth": 516486594,
+        "peak_backend_rss": 1728135168,
+        "peak_process_rss": 29851648,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.268
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 1.324
+          }
+        ]
+      },
+      {
+        "engine": "Ollama",
+        "context": 4096,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 5.537,
+        "seconds_per_pass": 2.769,
+        "min_free": 29,
+        "swap_growth": 0,
+        "peak_backend_rss": 1502527488,
+        "peak_process_rss": 49676288,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.668
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 0.96
+          }
+        ]
+      },
+      {
+        "engine": "Ollama",
+        "context": 8192,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 4.925,
+        "seconds_per_pass": 2.463,
+        "min_free": 28,
+        "swap_growth": 201190277,
+        "peak_backend_rss": 1596440576,
+        "peak_process_rss": 36519936,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.354
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 0.953
+          }
+        ]
+      }
+    ],
+    "selected": {
+      "engine": "LM Studio",
+      "context": 4096,
+      "gpu_layers": "auto"
+    }
+  },
+  "prior_calibration": {
+    "profiles": [
+      {
+        "engine": "llama.cpp",
+        "context": 4096,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 500,
+        "retries": 1,
+        "seconds": 6.603,
+        "seconds_per_pass": 3.302,
+        "min_free": 29,
+        "swap_growth": 1682314362,
+        "peak_backend_rss": 1397882880,
+        "peak_process_rss": 52707328,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 4.767
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 1.086
+          }
+        ]
+      },
+      {
+        "engine": "llama.cpp",
+        "context": 4096,
+        "gpu_layers": "0",
+        "status": "pass",
+        "tokens": 500,
+        "retries": 1,
+        "seconds": 37.789,
+        "seconds_per_pass": 18.895,
+        "min_free": 33,
+        "swap_growth": 0,
+        "peak_backend_rss": 2134261760,
+        "peak_process_rss": 28442624,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 31.453
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 5.063
+          }
+        ]
+      },
+      {
+        "engine": "llama.cpp",
+        "context": 8192,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 500,
+        "retries": 1,
+        "seconds": 8.067,
+        "seconds_per_pass": 4.033,
+        "min_free": 29,
+        "swap_growth": 392492482,
+        "peak_backend_rss": 1367785472,
+        "peak_process_rss": 26673152,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 6.055
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 1.093
+          }
+        ]
+      },
+      {
+        "engine": "llama.cpp",
+        "context": 8192,
+        "gpu_layers": "0",
+        "status": "pass",
+        "tokens": 500,
+        "retries": 1,
+        "seconds": 16.704,
+        "seconds_per_pass": 8.352,
+        "min_free": 32,
+        "swap_growth": 70516736,
+        "peak_backend_rss": 2082996224,
+        "peak_process_rss": 27394048,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 14.158
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 1.832
+          }
+        ]
+      },
+      {
+        "engine": "LM Studio",
+        "context": 4096,
+        "gpu_layers": "auto",
+        "status": "failed",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 7.296,
+        "seconds_per_pass": 7.296,
+        "min_free": 28,
+        "swap_growth": 431426109,
+        "peak_backend_rss": 1628667904,
+        "peak_process_rss": 29638656,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": false,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.763
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 2.192
+          }
+        ]
+      },
+      {
+        "engine": "LM Studio",
+        "context": 8192,
+        "gpu_layers": "auto",
+        "status": "failed",
+        "tokens": 518,
+        "retries": 1,
+        "seconds": 5.744,
+        "seconds_per_pass": 5.744,
+        "min_free": 29,
+        "swap_growth": 16378757,
+        "peak_backend_rss": 1738850304,
+        "peak_process_rss": 28606464,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": false,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.496
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 1.132
+          }
+        ]
+      },
+      {
+        "engine": "Ollama",
+        "context": 4096,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 500,
+        "retries": 1,
+        "seconds": 6.366,
+        "seconds_per_pass": 3.183,
+        "min_free": 29,
+        "swap_growth": 0,
+        "peak_backend_rss": 1420197888,
+        "peak_process_rss": 42106880,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 4.445
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 0.926
+          }
+        ]
+      },
+      {
+        "engine": "Ollama",
+        "context": 8192,
+        "gpu_layers": "auto",
+        "status": "pass",
+        "tokens": 500,
+        "retries": 1,
+        "seconds": 4.555,
+        "seconds_per_pass": 2.278,
+        "min_free": 29,
+        "swap_growth": 186971586,
+        "peak_backend_rss": 1497939968,
+        "peak_process_rss": 35766272,
+        "tasks": [
+          {
+            "task": "sum",
+            "pass": true,
+            "attempts": 2,
+            "cases": 8,
+            "seconds": 3.16
+          },
+          {
+            "task": "gap",
+            "pass": true,
+            "attempts": 1,
+            "cases": 8,
+            "seconds": 0.808
+          }
+        ]
+      }
+    ],
+    "selected": {
+      "engine": "Ollama",
+      "context": 4096,
+      "gpu_layers": "auto"
+    }
+  },
+  "auto_mode": {
+    "cart": [
+      {
+        "engine": "llama.cpp",
+        "selection": "explicit",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 10.21,
+        "local_tokens": 422,
+        "model_calls": 2,
+        "checks": 2,
+        "acceptance_cases": 6,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.587,
+        "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+      },
+      {
+        "engine": "LM Studio",
+        "selection": "explicit",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 17.73,
+        "local_tokens": 422,
+        "model_calls": 2,
+        "checks": 2,
+        "acceptance_cases": 6,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 2.406,
+        "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+      },
+      {
+        "engine": "Ollama",
+        "selection": "explicit",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 11.12,
+        "local_tokens": 422,
+        "model_calls": 2,
+        "checks": 2,
+        "acceptance_cases": 6,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.76,
+        "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+      },
+      {
+        "engine": "LM Studio",
+        "selection": "automatic",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 11.35,
+        "local_tokens": 423,
+        "model_calls": 2,
+        "checks": 2,
+        "acceptance_cases": 6,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.641,
+        "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+      }
+    ],
+    "parser": [
+      {
+        "engine": "llama.cpp",
+        "selection": "explicit",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 7.3,
+        "local_tokens": 356,
+        "model_calls": 1,
+        "checks": 1,
+        "acceptance_cases": 12,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.512,
+        "sha256": "cad7d88fa4a07b291dcb897f7a44e89b5432303050efbe82ca11c76a55cc4771"
+      },
+      {
+        "engine": "LM Studio",
+        "selection": "explicit",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 8.34,
+        "local_tokens": 354,
+        "model_calls": 1,
+        "checks": 1,
+        "acceptance_cases": 12,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.655,
+        "sha256": "cad7d88fa4a07b291dcb897f7a44e89b5432303050efbe82ca11c76a55cc4771"
+      },
+      {
+        "engine": "Ollama",
+        "selection": "explicit",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 7.21,
+        "local_tokens": 356,
+        "model_calls": 1,
+        "checks": 1,
+        "acceptance_cases": 12,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.568,
+        "sha256": "cad7d88fa4a07b291dcb897f7a44e89b5432303050efbe82ca11c76a55cc4771"
+      }
+    ],
+    "previous_cart": [
+      {
+        "engine": "llama.cpp",
+        "selection": "explicit",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 10.45,
+        "local_tokens": 404,
+        "model_calls": 2,
+        "checks": 2,
+        "acceptance_cases": 6,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.606,
+        "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+      },
+      {
+        "engine": "LM Studio",
+        "selection": "explicit",
+        "status": "needs_attention",
+        "actual_context": 4096,
+        "wall_s": 11.63,
+        "local_tokens": 5450,
+        "model_calls": 4,
+        "checks": null,
+        "acceptance_cases": 6,
+        "search": null,
+        "delivery": null,
+        "delivery_s": null,
+        "sha256": null
+      },
+      {
+        "engine": "Ollama",
+        "selection": "explicit",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 11.45,
+        "local_tokens": 404,
+        "model_calls": 2,
+        "checks": 2,
+        "acceptance_cases": 6,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.964,
+        "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+      },
+      {
+        "engine": "Ollama",
+        "selection": "automatic",
+        "status": "completed",
+        "actual_context": 4096,
+        "wall_s": 10.54,
+        "local_tokens": 404,
+        "model_calls": 2,
+        "checks": 2,
+        "acceptance_cases": 6,
+        "search": null,
+        "delivery": "PASS",
+        "delivery_s": 1.969,
+        "sha256": "97bcd09b041f2d6b76d16c16035cd859a482b4a7ee310f8d9e3a189f181afe13"
+      }
+    ]
+  },
+  "simulated_pressure": [
+    {
+      "free_percent": 18,
+      "swapouts_per_second": 99,
+      "paused_s": 0.67,
+      "loads": 0,
+      "tokens": 0,
+      "patch": false
+    },
+    {
+      "free_percent": 9,
+      "swapouts_per_second": 0,
+      "paused_s": 0.62,
+      "loads": 0,
+      "tokens": 0,
+      "patch": false
+    }
+  ],
+  "live_research": {
+    "topic": "float",
+    "url": "https://docs.python.org/3/library/functions.html#float",
+    "digest": "8f6aa89b4941f7a34db25c68f2791b2f93f79c5c588b25a469e2a616bdaf3fb9",
+    "retrieved": 1797186991,
+    "offline_result": "verified-cache",
+    "local_tokens": 450,
+    "wall_s": 12.2,
+    "delivery": "PASS",
+    "patch_sha256": "cad7d88fa4a07b291dcb897f7a44e89b5432303050efbe82ca11c76a55cc4771"
+  }
+}

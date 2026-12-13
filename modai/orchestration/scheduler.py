@@ -28,6 +28,15 @@ class ResourceSnapshot:
     thermal: str | None = None
 
 
+def memory_pressure(snapshot, minimum_free_percent=12):
+    free, rate = snapshot.free_percent, snapshot.swapout_pages_per_second
+    if free is not None and free < minimum_free_percent:
+        return f"measured free memory {free}% below {minimum_free_percent}%"
+    if free is not None and free < 25 and rate is not None and rate >= 64:
+        return f"active swap pressure: {rate} pages/s at {free}% free memory"
+    return None
+
+
 def mac_resource_snapshot() -> ResourceSnapshot:
     """Best-effort macOS telemetry; no model load or global Ollama changes."""
     if sys.platform != "darwin":
@@ -171,6 +180,12 @@ class LocalInferenceScheduler:
         try:
             if self.prepare:
                 try:
+                    # Automatic runs must not load weights while the host is
+                    # already paging. Keep the post-load settling window below.
+                    if self.pace is not None:
+                        reason = memory_pressure(self.probe(), self.minimum_free_percent)
+                        if reason:
+                            raise InferencePaused(reason)
                     self.prepare()
                 except RuntimeError as exc:
                     self.paused_reason = str(exc)
@@ -186,12 +201,8 @@ class LocalInferenceScheduler:
                     raise
                 if getattr(snapshot,"thermal",None) == "serious":
                     max_output_tokens = min(max_output_tokens or 768, 768)
-                free, rate = snapshot.free_percent, snapshot.swapout_pages_per_second
-                if free is not None and free < self.minimum_free_percent:
-                    reason = f"measured free memory {free}% below {self.minimum_free_percent}%"
-                elif free is not None and free < 25 and rate is not None and rate >= 64:
-                    reason = f"active swap pressure: {rate} pages/s at {free}% free memory"
-                else:
+                reason = memory_pressure(snapshot, self.minimum_free_percent)
+                if not reason:
                     break
                 if attempt == retries:
                     self.paused_reason = reason

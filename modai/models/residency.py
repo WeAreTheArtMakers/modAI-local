@@ -97,3 +97,27 @@ class ModelSlot:
             if self.lock:
                 self.lock.close()
                 self.lock = None
+
+
+class OllamaSlot:
+    """Keep an idle server warm within an attempt and leave existing sessions alone."""
+
+    def __init__(self, client, name):
+        self.client = client
+        self.name = name
+        self.owned = self.started = False
+
+    def prepare(self):
+        if not self.started:
+            try:
+                self.owned = not self.client.ps().models
+            except Exception as exc:
+                raise InferencePaused("Cannot confirm local Ollama occupancy. Check ollama ps.") from exc
+            self.started = True
+
+    def close(self):
+        if self.started and self.owned:
+            self.started = False
+            aliases = {self.name, self.name + ":latest"}
+            if any(m.model in aliases for m in self.client.ps().models):
+                self.client.generate(model=self.name, prompt="", keep_alive=0)

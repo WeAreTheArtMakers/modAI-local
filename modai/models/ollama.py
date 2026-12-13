@@ -75,11 +75,11 @@ def _matches_schema(value: Any, schema: dict[str, Any]) -> bool:
         return (isinstance(value, str)
                 and len(value) <= schema.get("maxLength", float("inf")))
     if kind == "integer":
-        return type(value) is int
+        return isinstance(value, int) and not isinstance(value, bool)
     if kind == "number":
         return type(value) in {int, float}
     if kind == "boolean":
-        return type(value) is bool
+        return isinstance(value, bool)
     return True
 
 
@@ -146,7 +146,9 @@ class OllamaRuntime:
 
     def _consume(self, raw: Any, on_text: Any = None,
                  emitted: list[bool] | None = None) -> ModelResponse:
-        if isinstance(raw, Mapping) or not isinstance(raw, Iterable):
+        # ollama.ChatResponse is a single Pydantic object that also iterates
+        # over (field, value) pairs. Treat only actual streams as chunks.
+        if isinstance(raw, Mapping) or hasattr(raw, "message") or not isinstance(raw, Iterable):
             response = self._normalize(raw)
             if emitted is not None and (response.content or response.tool_calls or response.thinking):
                 emitted[0] = True

@@ -33,11 +33,69 @@ Run `modai` in the project directory to pick a model or `modai --shell` for a te
 | Workflow | Writer | Good starting point |
 | --- | --- | --- |
 | Local GGUF | llama.cpp | [Open a model file directly](#run-a-gguf-directly-with-llamacpp). One private server process per active writer. |
-| Local, no API account | LM Studio or Ollama | [Solo repair](#overnight-coding-with-a-small-model) with `--low-memory` for LM Studio or `--adaptive-resources` for Ollama. On a longer project, [queue small tasks](#chain-small-tasks-in-one-project) with a test for each step. |
+| Local, no API account | LM Studio or Ollama | [Solo repair](#overnight-coding-with-a-small-model) with `--low-memory` or [compare installed engines](#calibrate-a-local-writer). On a longer project, [queue small tasks](#chain-small-tasks-in-one-project) with a test for each step. |
 | Local with optional cloud research | Local model | [Hybrid mode](#optional-cloud-assistance) with an explicit budget. Review the data you permit the provider to receive. |
 | Cloud API | OpenAI, Anthropic, Google or Groq | [Cloud writer](#use-an-api-model-as-the-writer) with protected tests and an isolated Git copy. Keep API keys out of prompts. |
 
 On a larger machine, add [read-only advisors](#multiple-advisors-and-one-writer) for independent suggestions. One writer still owns the changes. Only enable project commands after reviewing the repository's test scripts.
+
+## Calibrate a local writer
+
+Run this once after installing a model or changing engines. The default compares one small installed model per available engine at 4,096 tokens. No account or API key is needed. This command uses built-in tasks and leaves the current project alone.
+
+```bash
+modai --list-models
+modai --calibrate
+modai --explain-model --low-memory --num-ctx 4096 "Fix invoice totals"
+```
+
+To compare specific models, repeat `--calibration-model` with IDs from the list. A single `--gguf` or `--model` also works. For a larger comparison, use the following command. It tests the contexts sequentially. The GPU layer list applies only to llama.cpp. The value `0` means CPU only.
+
+```bash
+modai --calibrate --calibration-contexts 4096,8192 --calibration-layers auto,0
+```
+
+- MODAI checks two Python expression repairs against eight cases each, including two held out from the retry prompt. An interpreter accepts only a small set of arithmetic operations. Calibration never executes generated source, invokes project tests, downloads weights or calls a cloud writer.
+- Progress goes to stderr. JSON on stdout includes retries, local tokens, elapsed seconds per accepted repair, sampled memory and swap growth. A successful profile needs both repairs. Ranking favors fewer retries, less swap growth in 128 MiB bands, then lower wall time and smaller weights. A nonzero exit indicates no recommendation or a command error.
+- The last measured batch lives in `~/.modai/calibration-v1.json` with owner-only permissions. Results are eligible for 30 days on matching hardware and installed model metadata. Busy services, insufficient headroom and contexts above the requested limit disqualify a profile. Leave LM Studio and Ollama running with their models unloaded for a cold comparison. Missing services are optional.
+- `--auto-model` uses eligible profiles for a local writer and prefers relevant project or task evidence among them. Without an eligible profile the previous routing rules apply. Explicit model, reviewer, fallback and cloud choices retain their own routes. `--dynamic-load` explicitly restricts routing to LM Studio. Recalibrate after changing the runtime or quantization.
+
+In a clean Git project, inspect its test commands before granting permission. Start with one reproducible failure.
+
+```bash
+modai --auto-model --auto-mode --mode solo --low-memory --num-ctx 4096 \
+  --allow-write --trust-project-commands "Fix invoice totals without changing tests"
+```
+
+Auto Mode checks memory before loading and before generation. Under sustained paging it can switch once to an automatically selected, verified model at least 10% smaller at the same or a smaller context. Otherwise it can lower a larger context to 4,096. If neither step helps, the run pauses with its checkpoint. Close other heavy processes and resume with the same permissions and `--resume RUN_ID` in place of the task. An explicit writer stays pinned.
+
+[Measured on a 16 GiB M1 Pro](docs/experiments/local-calibration.md) · [Measurement record](docs/experiments/local-calibration.json)
+
+## Look up primary sources before coding
+
+For a library migration or a change in algorithm behavior, preview current evidence without starting a writer. The following examples fetch selected documentation using public HTTPS requests.
+
+```bash
+modai --research-topics
+modai --research-only --internet "HTTPX timeouts and retry behavior"
+modai --research-only --internet --research-topic heapq "priority queue heappush"
+```
+
+To apply the findings, start a new foreground coding task in a clean repository. Review the test scripts before granting command permission.
+
+```bash
+modai --auto-model --auto-mode --mode solo --num-ctx 4096 \
+  --research --internet --allow-write --trust-project-commands \
+  "Fix HTTPX timeout handling. Preserve the supported versions and add regression coverage."
+```
+
+- The brief matches up to three topics locally, or you can repeat `--research-topic NAME`. It uses a curated [catalog](modai/core/research.py) including Python algorithms, React hooks, library documentation and release notes. For supported packages it reads [PyPI release metadata](https://docs.pypi.org/api/json/) and shows simple version constraints from the project's `requirements.txt`. Check the installed runtime and lockfile before adopting newer APIs.
+- Only fixed public addresses leave the reference collector. It does not send a prompt, project code or credentials as a search query. Local research alone grants no cloud access. Existing cloud authorization, general browsing outside this mode and project script permissions are separate. Test scripts can access the network.
+- The writer gets a bounded excerpt as untrusted reference data. The CLI prints the selected URLs. `modai --inspect-run RUN_ID` includes source status, fetch time, excerpt and digest. A source can be unavailable. If no usable reference is found, the research task stops before editing. A successful fetch does not establish applicability.
+- After a successful patch and independent delivery replay, live excerpts become eligible for reuse in the same project for 24 hours. `--research` without `--internet` reads only this cache, including with `--low-memory`. The standalone preview never trains a model or populates the delivery cache. Old run records preserve their original evidence.
+- Use vendor release information to plan supported updates and run regression tests. No dependency upgrade or installation takes place during research.
+
+[Live documentation and offline reuse experiment](docs/experiments/local-calibration.md#live-reference-and-offline-reuse)
 
 ## Run a GGUF directly with llama.cpp
 
@@ -64,7 +122,7 @@ modai --gguf "$MODEL" --num-ctx 4096 --mode solo --isolate --protect-tests \
 - The server loads on demand with one inference slot. `--low-memory` limits the context to at most 8,192 tokens and uses smaller processing batches. Start at 4,096. MODAI releases its server on task exit and pressure cooldown. A persistent memory warning is a reason to use a smaller quantization or model. Use `MODAI_LLAMA_GPU_LAYERS` to limit the number of layers on the GPU. The default is `auto`. A value of `0` runs on four CPU threads and may be much slower.
 - Performance depends on quantization, available memory, prompt length and hardware. Compare the same task and model before changing defaults. A long project can span many small model calls.
 
-For one failing Python function whose specification is known, use the [reproducible cart example](docs/experiments/gguf-delivery.md). With `--mode solo --isolate --allow-write --trust-project-commands --acceptance prices.py:total --oracle sum --finish-on-pass`, a single edit passed both verification rounds and independent replay in **31.34 seconds** on a 16 GiB M1 Pro. The prompt supplied the exact fix. Auto Mode trials paused under active swap pressure.
+For one failing Python function whose specification is known, use the [reproducible cart example](docs/experiments/gguf-delivery.md). With `--mode solo --isolate --allow-write --trust-project-commands --acceptance prices.py:total --oracle sum --finish-on-pass`, a single edit passed both verification rounds and independent replay in **31.34 seconds** on a 16 GiB M1 Pro. The prompt supplied the exact fix. The original Gemma E4B Auto Mode trials paused under active swap pressure. The [later local comparison](docs/experiments/local-calibration.md) uses smaller weights.
 
 ## Continue a project and verify delivery
 
@@ -279,7 +337,52 @@ modai --cloud-coder --internet --allow-cloud --allow-write \
 
 ## Gece modu ve yerel kodlama
 
-Terminalde proje klasörüne geçip `modai` yaz. **Model ve parametreler** menüsünden llama.cpp, Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
+Terminalde proje dizinine geçip `modai` yaz. [Yerel kalibrasyon](#yerel-modeli-ölç-ve-otomatik-seç) veya [belge araştırması](#kodlamadan-önce-güncel-belge-araştırması) ile başlayabilirsin.
+
+### Kodlamadan önce güncel belge araştırması
+
+```bash
+modai --research-topics
+modai --research-only --internet "HTTPX timeout ayarlarını kontrol et"
+modai --research-only --internet "İkili arama için bisect_left kullanımını incele"
+```
+
+İlk komut desteklenen konuları listeler. `--research-only` modeli başlatmadan ve projeyi değiştirmeden kaynakları gösterir. Konuyu elle seçmek için `--research-topic heapq` gibi bir seçenek ekleyebilirsin. Gerçek bir düzeltme için test betiklerine güvendiğin temiz bir Git projesinde aşağıdaki örneği kullan.
+
+```bash
+modai --auto-model --auto-mode --mode solo --num-ctx 4096 \
+  --research --internet --allow-write --trust-project-commands \
+  "HTTPX zaman aşımı davranışını düzelt. Desteklenen sürümleri koru ve testleri çalıştır."
+```
+
+Araştırma modülü görev metnini ve kaynak kodunu arama sorgusu olarak göndermez. En fazla üç başlık için belirlenmiş resmî adresleri okur. Desteklediği Python paketlerinde PyPI bilgisini `requirements.txt` içindeki basit sürüm sınırlarıyla birlikte gösterir. Kaynak tarihi, bağlantı, kısa alıntı ve içerik özeti `--inspect-run RUN_ID` ile incelenebilir. Yeni bir sürüm yayımlanmış olması otomatik yükseltme gerekçesi sayılmaz.
+
+Testlerden ve temiz kopyadaki teslim doğrulamasından geçen oturumların kaynakları aynı proje için 24 saat kullanılabilir. İnternetsiz çalışırken `--research --low-memory` kullan. Canlı araştırma için `--low-memory` seçeneğini kaldır ve `--internet` ekle. Yeterli kaynak bulunamazsa araştırma görevi dosya düzenlemeden durur. Kaynak belleği model ağırlıklarını değiştirmez.
+
+### Yerel modeli ölç ve otomatik seç
+
+```bash
+modai --calibrate
+modai --calibrate --calibration-contexts 4096,8192 --calibration-layers auto,0
+modai --explain-model --low-memory --num-ctx 4096 "Fatura toplamını düzelt"
+```
+
+İlk komut llama.cpp, LM Studio ve Ollama için bulabildiği en küçük yerel modelleri sırayla 4.096 token bağlamda ölçer. İkinci komut daha kapsamlı bir karşılaştırma yapar. `auto,0` yalnızca llama.cpp için otomatik GPU yerleşimi ile CPU kullanımını dener. Aynı ağırlıkları karşılaştırmak için `modai --list-models` çıktısından aldığın her kimliği ayrı bir `--calibration-model` ile ver. Komut model indirmez, buluta bağlanmaz ve proje dosyalarını kullanmaz. Ölçümden önce kullanmadığın modelleri boşalt. Servisler açık kalabilir.
+
+İki küçük Python onarımının her biri sekiz örnekle sınanır. İkinci denemede iki örnek gizli tutulur. İki onarımı da geçen profiller arasında önce az yeniden deneme, ardından düşük takas artışı ve kısa süre tercih edilir. JSON raporu `~/.modai/calibration-v1.json` dosyasına yazılır. `--auto-model` güncel profiller arasında projedeki başarı geçmişini de dikkate alır. Elle seçtiğin model korunur.
+
+Komutlarına güvendiğin temiz bir Git deposunda tek bir hatayla başla.
+
+```bash
+modai --auto-model --auto-mode --low-memory --num-ctx 4096 --mode solo \
+  --allow-write --trust-project-commands "Fatura toplamını düzelt, testleri koru"
+```
+
+Auto Mode model yüklemeden önce bellek baskısını kontrol eder. Baskı sürerse otomatik seçimde doğrulanmış en az %10 daha küçük bir modele bir kez geçebilir veya büyük bağlamı 4.096'ya düşürür. Aynı ayarlarla tekrar yükleme yapmak yerine oturumu kaydeder. Bellek rahatlayınca görev metninin yerine `--resume RUN_ID` yazarak aynı izinlerle devam edebilirsin. [M1 Pro ölçümleri ve deneyin sınırları](docs/experiments/local-calibration.md)
+
+### Terminalden başlama
+
+**Model ve parametreler** menüsünden llama.cpp, Ollama veya LM Studio modelini seç. Ajan dosyaları okuyabilir, kodu düzenleyebilir ve projenin testlerini çalıştırabilir. LM Studio ile ilk kurulum için `./setup.sh --lmstudio`, bağlantı ve araç çağrısını denemek için `modai --model 'lmstudio:MODEL_KİMLİĞİ' doctor` kullan. Model kimliklerini `modai --list-models` gösterir.
 
 Yerelde MODAI hesabı, üyelik veya API anahtarı gerekmez. LM Studio veya Ollama ile kendi modelini kullanabilirsin. İstersen yerel kodlayıcıya bulut üzerinden araştırma desteği ekleyebilirsin. Web sitesi komutları tarayıcı içinde hazırlar. Görevler kendi bilgisayarındaki terminalde çalışır.
 
@@ -341,7 +444,7 @@ modai --auto-mode --allow-write --low-memory --num-ctx 6144 \
   "prices.py içindeki toplam hatasını düzelt. Negatif indirimleri hesaba kat. Testleri koru."
 ```
 
-`--auto-mode` görevi planlar, Git kopyasında çalışır, testleri korur, geçmişi düzenler ve kaynaklara göre çıktı bütçesini ayarlar. Modeli sen seçersin. Yerel karşılaştırma sonuçlarına göre seçim istersen `--model ...` yerine `--auto-model` kullan. `--mode auto` tek kodlayıcı veya orkestra seçimini yönetir. Ollama kullanıyorsan `--low-memory` yerine `--adaptive-resources` kullan. Daha büyük makinelerde `--low-memory` zorunlu değildir. Seçtiğin modelin desteklediği `--num-ctx` ve kaynak profilini kullanabilirsin.
+`--auto-mode` görevi planlar, Git kopyasında çalışır, testleri korur, geçmişi düzenler ve kaynaklara göre çıktı bütçesini ayarlar. Modeli sen seçersin. Yerel karşılaştırma sonuçlarına göre seçim istersen `--model ...` yerine `--auto-model` kullan. `--mode auto` tek kodlayıcı veya orkestra seçimini yönetir. Ollama ile de `--low-memory` kullanabilirsin. Yalnızca kaynak izlemek için `--adaptive-resources` yeterli. Daha büyük makinelerde `--low-memory` zorunlu değildir. Seçtiğin modelin desteklediği `--num-ctx` ve kaynak profilini kullanabilirsin.
 
 **Bilgisayarı uyanık, terminali açık tut.** macOS'te gerekirse komutun önüne `caffeinate -i` ekle. Varsayılan süre ayarlardan alınır. `--max-hours` aktif çalışma için üst sınırdır. Başlamış bir model isteği veya test bu süreyi aşabilir. `--cycles` ek devam bütçesidir ve 1–12 aralığındadır. Ajan, tur sınırına ulaşınca dosyalarda yeni ilerleme varsa devam eder. Bellek baskısında bekler. Aynı dosya durumuna tekrar dönerse, doğrulama sağlanamazsa veya bütçe biterse durabilir. Sabah her görevin tamamlanması garanti edilmez.
 
@@ -862,7 +965,7 @@ Bu tekrar üretilebilir deney, geçici bir projede 1–1.000 görev yürütür. 
 ### Az bellekle güvenilir çalışma
 
 - `--low-memory` LM Studio için dinamik yüklemeyi ve uzun belleği açar, uygulamanın internet araştırmasını ve bulut kullanımını kapatır. Bir yanıta en fazla 2.048 token ayrılır. Proje betiklerinin ağ erişimi işletim sistemi düzeyinde engellenmez.
-- `--dynamic-load` tek başına da kullanılabilir. Yerel LM Studio sunucusu, varsayılan 1234 portu ve terminalde çalışan `lms` komutu gerekir. Model önceden indirilmiş olmalıdır. Tüm seçili modeller LM Studio kimliği kullanmalıdır. Ollama için `--long-memory --no-internet` kullan.
+- `--dynamic-load` tek başına da kullanılabilir. Yerel LM Studio sunucusu, varsayılan 1234 portu ve terminalde çalışan `lms` komutu gerekir. Model önceden indirilmiş olmalıdır. Tüm seçili modeller LM Studio kimliği kullanmalıdır. Ollama için `--low-memory` tek başına yeterli.
 - MODAI kendi yüklediği modele benzersiz kimlik ve bir işlem yuvası verir. Model değişirken ve görev biterken kendi örneğini boşaltır. Dışarıdan yüklenen aynı modeli mevcut ayarlarıyla kullanabilir. Başka bir model açıksa onu kapatmadan duraklar. Model geçişi için LM Studio'da gereksiz modelleri önceden boşalt.
 - `--auto-rollback` açıkken ajan, yazma, ekleme ve düzenleme araçlarıyla değiştirdiği dosyaların önceki baytlarını saklar. Proje testi veya tarayıcı denetimi geçtiğinde yeni kontrol noktası oluşur. Son doğrulama başarısız olur ve görev müdahale gerektirirse henüz doğrulanmamış değişiklikler geri alınır. İlk başarılı kontrolden önce başlangıç durumu kullanılır. Dışarıdan değişmiş bir dosya algılanırsa geri alma durur. Duraklatma sırasında dosyalar korunur.
 - Geri alma dosya başına atomiktir. Testlerin, kabuk komutlarının veya diğer süreçlerin yazdıkları ve yeni klasörler kapsam dışındadır. Önceden var olan 8 MB üzerindeki dosyalar bu modda değiştirilmez. Uzun çalışmalarda ayrıca Git kontrol noktaları oluştur.
@@ -970,7 +1073,7 @@ modai --performance
 
 `--auto-model` görev metninden geriye uyumluluk, çok dosyalı değişiklik veya hata onarımı türünü tahmin eder. Aynı proje ve görev türünde model başına son 12 uygun sonucu kullanır. Başarılı proje testleri veya tarayıcı kontrolleri ve tamamlanma durumu birlikte değerlendirilir. Salt okunur, bulutlu, yedek modele geçmiş veya bağımsız incelemeli görevler tek model puanına katılmaz. Son karşılaştırma grubunun ağırlığı en fazla altı deneme, her proje sonucunun ağırlığı iki denemedir. Eşitlikte kanıt miktarı, ardından medyan süre kullanılır. Karşılaştırma başarısı bulunmayan bir model için en az iki proje sonucu ve en az bir başarı gerekir. Uygun başarılı ölçüm yoksa seçili modeli korur. Elle verilen `--model` önceliklidir. Ölçümler donanım veya yükleme ayarları değişince eskir. Karşılaştırmayı aynı koşullarda tekrarla.
 
-Otomatik seçimde ikinci başarılı model varsa yedek olur. Elle de yedek belirleyebilirsin. Tekrarlanan boş veya hatalı araç yanıtları, geçici bağlantı denemelerinin tükenmesi ya da başarısız onarım sınırı sonrasında en fazla bir kez aynı oturumdan devam edilir. Dosyalar, izinler ve toplam token sayısı korunur. Duraklatma veya proje komutu izninin eksikliği model değişimini tetiklemez. `modai --inspect-run RUN_ID` çıktısındaki `model_plan` alanında seçim ve geçiş nedeni görünür.
+Kalibrasyon dışındaki standart otomatik seçimde, Auto Mode kapalıyken ikinci başarılı model yedek olabilir. Elle de yedek belirleyebilirsin. Tekrarlanan boş veya hatalı araç yanıtları, geçici bağlantı denemelerinin tükenmesi ya da başarısız onarım sınırı sonrasında en fazla bir kez aynı oturumdan devam edilir. Dosyalar, izinler ve toplam token sayısı korunur. Bellek baskısında ölçülmüş daha küçük bir modele geçiş istisnası dışında, duraklatma veya proje komutu izninin eksikliği model değişimini tetiklemez. `modai --inspect-run RUN_ID` çıktısındaki `model_plan` alanında seçim ve geçiş nedeni görünür.
 
 ```bash
 # MODEL_B ve MODEL_C yerine --list-models çıktısındaki farklı kimlikleri yaz.

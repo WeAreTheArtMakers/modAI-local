@@ -199,6 +199,8 @@ class LMStudioClient(ChatCompletions):
                 if isinstance(reasoning, dict) and "off" in (reasoning.get("allowed_options") or []):
                     self.reasoning_optional.update((key, model["key"]))
                 rows.append({"model": PREFIX + key, "loaded": instance is not None,
+                             **({"size_bytes": model["size_bytes"], "variant": model.get("selected_variant")}
+                                if model.get("size_bytes") else {}),
                              "context": ((instance.get("config") or {}).get("context_length") if instance else None),
                              "capabilities": features if "trained_for_tool_use" in caps else None})
         return {"models": sorted(rows, key=lambda row: not row["loaded"])}

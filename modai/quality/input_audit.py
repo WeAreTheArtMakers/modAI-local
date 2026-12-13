@@ -173,6 +173,7 @@ def discover(root, baseline, profile, *, trusted, deadline=None):
             and replay.details["failures"][0]["actual"] == failures[0]["actual"]
         ):
             return dict(
-                contract, cases=rows + errors, audit_line=replay.details["line"]
+                contract, cases=rows + errors, audit_line=replay.details["line"],
+                audit_exception=failures[0]["actual"],
             )
     return None
