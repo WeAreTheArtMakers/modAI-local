@@ -1,4 +1,14 @@
-# MODAI Local · 12 Aralık 2026 deney raporu
+# MODAI Local · 12–13 Aralık 2026 deney raporu
+
+## Gerçek depolarda test ve onarım
+
+[100 tarihsel kayıt](repository-replay.json) için özgün düzeltmenin bulunduğu sürüm ve düzeltmenin geri alındığı sürüm ayrı konteynerlerde sınandı. **98 kayıtta** aynı test hatalı kopyada başarısız oldu ve düzeltilmiş kopyada geçti. `scrapy-11` iki sürümde de geçti, `scrapy-13` testleri atlandı. Her konteyner bir CPU ve 1 GiB bellekle çalıştı. Bunlar konteyner sınırlarıdır. Mac’in toplam bellek kullanımını göstermez.
+
+Gemma 4 E2B’ye hatalı satırı ve başarısız testin çıktısını verdiğimiz on kayıtta ilk önerilerden hiçbiri geçmedi. Alternatiflerin sözdizimi ağacından üretildiği ikinci aşamada **3/10** yama iki temiz kopyada testi geçti. İki kayıtta yalnızca bir seçenek vardı. Üçüncüsünde model iki seçenek arasından geçen yamayı ilk sıraya koydu. Bu küçük deneyde hata konumu önceden verildi ve yalnızca seçilen testler çalıştırıldı.
+
+[Deney düzeni ve komutlar](replay.md) · [Gerçek Gemma oturumunun panel ve yama kaydı](panel-smoke.json)
+
+## Önceki deneyler
 
 Model `google/gemma-4-e2b`, MLX 8 bit, LM Studio kataloğunda 5.919.250.702 bayt. Makine 16 GiB birleşik bellekli Apple Silicon. Yönetilen çıkarımda aynı anda bir model ve bir istek kullanıldı. 2.048 token iki yeni canlı deneyin bağlamıdır. Tam ajan için daha fazla bağlam gerekebilir. Deneyler tepe RAM ölçümü veya minimum donanım garantisi sunmaz.
 

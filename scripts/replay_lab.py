@@ -124,6 +124,11 @@ def execute(args, key, bug, tree, tests, stage, image, candidate=None, native=No
         container,
         "--init",
         "--network=none",
+        *(
+            ["--add-host=httpbin.org:127.0.0.1", "-e", "MODAI_LOOPBACK_HTTP=1"]
+            if key == "httpie-4"
+            else []
+        ),
         "--cpus=1",
         "--memory=1g",
         "--pids-limit=96",
@@ -196,6 +201,8 @@ def replay(args):
             image=image,
             tests=tests,
         )
+        if key == "httpie-4":
+            row["fixture"] = "HTTP /get on container loopback"
         with tempfile.TemporaryDirectory() as tmp:
             native = None
             if getattr(args, "compile_pandas", False):

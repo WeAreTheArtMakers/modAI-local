@@ -1,0 +1,1937 @@
+{
+  "summary": {
+    "benchmark": "BugsInPy",
+    "dataset_revision": "11c5f1eea954a42132cfd06bf257766a7963e0fd",
+    "cases": 100,
+    "controls": {
+      "fail / pass": 98,
+      "pass / pass": 1,
+      "skipped / skipped": 1
+    },
+    "reproduced": 98,
+    "proposals": 10,
+    "first_pass": 0,
+    "ranked_pass": 3
+  },
+  "results": [
+    {
+      "id": "youtube-dl-18",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/0396806f671e5828c2abdeb8048acf8b654507b6",
+      "sha256": "d751b55dba2838d4192deae455375ffbde9c35604b3803a34c0a80a15077b955",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_YoutubeDL.TestYoutubeDL.test_do_not_override_ie_key_in_url_transparent"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "youtube-dl-18",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 24.08,
+          "tokens": 551,
+          "loaded_context": 4096
+        },
+        "result": "blocked",
+        "prediction_sha256": "bd8981f1580c22996127b1d250c687d0c9c3a5f29d485ffe70f295816b550b34"
+      },
+      "ranked": {
+        "id": "youtube-dl-18",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 3,
+        "outcomes": [
+          {
+            "index": 1,
+            "verdict": "fail"
+          },
+          {
+            "index": 0,
+            "verdict": "fail"
+          },
+          {
+            "index": 2,
+            "verdict": "fail"
+          }
+        ],
+        "passed": false,
+        "first": 1,
+        "stats": {
+          "seconds": 20.17,
+          "tokens": 503,
+          "loaded_context": 4096
+        }
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "black-9",
+      "url": "https://codeload.github.com/psf/black/tar.gz/d6db1c12a8e14833fe22da377cddc2bd1f43dc14",
+      "sha256": "3c4745d567e0b7bd86021d7f8e69fb24233306c4e1695423d14910197788d82b",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_black.BlackTestCase.test_python2_print_function"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "luigi-25",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/040bbc9ef8d1703b64d13c60f271fded63e13601",
+      "sha256": "a7d0d8e7d1ffdd2a6cae3be4c522d260a302718af37b8ed302239b402579e684",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/contrib/redshift_test.py::TestS3CopyToTable::test_s3_copy_to_table"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "luigi-25",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 23.0,
+          "tokens": 742,
+          "loaded_context": 4096
+        },
+        "result": "fail",
+        "prediction_sha256": "4a630e4ed1c3b60643b73d4d508d5c45b0b3b5955f9c3b666af7734ecb8ea389"
+      },
+      "ranked": {
+        "id": "luigi-25",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 1,
+        "outcomes": [
+          {
+            "index": 0,
+            "verdict": "pass"
+          }
+        ],
+        "passed": true,
+        "replay": "pass"
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "pandas-59",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/8dd9fabd2ad9104e747084437b9ad436d5be087a",
+      "sha256": "0d359aeb7339b460876c25e04863a2c26f49fcb4bd3220f95110763a1604960a",
+      "image": "sha256:22675286d1ca82a8b2f76e9e53f6f60a9943eaf7c9846e8634db26891e99eddd",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/window/test_pairwise.py::TestPairwise::test_corr_freq_memory_error"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "luigi-18",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/c521d59c5eacf6c19ce3c17a62f73e042fa0556e",
+      "sha256": "cad1e757b9394e7d1c843460a2cc86a1c847199cc08a71882036eee5efe32ad2",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/central_planner_test.py::CentralPlannerTest::test_no_automatic_re_enable_after_auto_then_manual_disable"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "luigi-18",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 21.75,
+          "tokens": 832,
+          "loaded_context": 4096
+        },
+        "result": "invalid",
+        "prediction_sha256": "44e9fa3dfd96eeab2cb1090ac711d20ae27cdf1e89da92e51ec1ed1a769e6b99"
+      },
+      "ranked": {
+        "id": "luigi-18",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 1,
+        "outcomes": [
+          {
+            "index": 0,
+            "verdict": "pass"
+          }
+        ],
+        "passed": true,
+        "replay": "pass"
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "pandas-88",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/586bcb16023ae870b0ad7769f6d9077903705486",
+      "sha256": "5eaa936ba6261311971d91b788cd9c76b84b9e620ab150953452714c866a2981",
+      "image": "sha256:22675286d1ca82a8b2f76e9e53f6f60a9943eaf7c9846e8634db26891e99eddd",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/reshape/test_pivot.py::TestPivotTable::test_pivot_table_multiindex_only"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "spacy-5",
+      "url": "https://codeload.github.com/explosion/spaCy/tar.gz/3bd15055ce74b04dcaf3b9abe2adeb01fb595776",
+      "sha256": "731bef2ea62e172c54ee9968032ef67924a29cb5255db8997edc3e5abbbbbed3",
+      "image": "sha256:bdba776bb3072156416ef262b95302d7b02acc3150bca44070b491a3694339dc",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "spacy/tests/test_language.py::test_evaluate_no_pipe"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:nlp"
+    },
+    {
+      "id": "pandas-30",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/d857cd12b3ae11be788ba96015383a5b7464ecc9",
+      "sha256": "b87f9f57cd40e6a0d6eacdc52cf67e1e32e1f0d48c5d80ae25354e629a9f728c",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/io/json/test_pandas.py::TestPandasContainer::test_readjson_bool_series"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "pandas-10",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/e1ee2b0679e5999c993a787606d30e75faaba7a2",
+      "sha256": "ea15586586fd203bebaebeabcc30c19bfdfc7ee54e6a2ed45cc015e4ba1f5df3",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/series/methods/test_update.py::TestUpdate::test_update_extension_array_series"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "pandas-82",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/e83a6bddac8c89b144dfe0783594dd332c5b3030",
+      "sha256": "f62c8384eedd404858644f67be754f1ff6b669f30f05c8069b47d9ed28c918c6",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/reshape/merge/test_merge.py::test_merge_datetime_upcast_dtype"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "pandas-116",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/c4fa6a52f7737aecda08f6b0f2d6c27476298ae1",
+      "sha256": "30add706d8514c3f16d75254c0f145489347349753af6a0b73a2c369fa9cb6f1",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/reshape/merge/test_merge_asof.py::TestAsOfMerge::test_merge_index_column_tz"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "keras-14",
+      "url": "https://codeload.github.com/keras-team/keras/tar.gz/02bc5010a04bb11c8e91835cc9775c8149dec754",
+      "sha256": "1cde383f64cd992c1c88ef5499a58b156dc6877e3cb1fa5987d74ae12f5bb839",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/keras/metrics_test.py::test_sparse_top_k_categorical_accuracy[y_pred1-y_true1]"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "black-21",
+      "url": "https://codeload.github.com/psf/black/tar.gz/8e7848c63efe36f09e4651bece8c0efc34a1c3e1",
+      "sha256": "810e97809fa9fb92812c31d34ecd30a52f8577ca6d36a0de94e673909eb94a0f",
+      "image": "sha256:af6b62ef25292c7a7439b8811a483046d5ee0080fcbd66fae699a42ba4515bdd",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_black.BlackTestCase.test_expression_ff"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:locale"
+    },
+    {
+      "id": "youtube-dl-43",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/d6c7a367e88096bb17e323954002c084477fe908",
+      "sha256": "4c400885a7b59cd843eb7f631aba73dbd5b55a7effdc295d517e25bb9e2c63aa",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_utils.TestUtil.test_url_basename"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "youtube-dl-43",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 19.43,
+          "tokens": 371,
+          "loaded_context": 4096
+        },
+        "result": "fail",
+        "prediction_sha256": "e1ec578ff6678e930037cb66aadfb094ea2b0f0dbe48b21f315721bf3542f3d7"
+      },
+      "ranked": {
+        "id": "youtube-dl-43",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 0,
+        "outcomes": [],
+        "passed": false
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "thefuck-5",
+      "url": "https://codeload.github.com/nvbn/thefuck/tar.gz/c205683a8df8a57e2db1e9816a5a7ce3255b08fc",
+      "sha256": "6cc63ed3220f16bfa2ef4dac576ae2cf4c1f646d792583d51c1351b9f91252e4",
+      "image": "sha256:6e01248968cced0298fd82b1783cbcdeb5fa5565c6e981406ad13cd9b5bbc0da",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/rules/test_git_push.py::test_match_bitbucket"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:markers"
+    },
+    {
+      "id": "youtube-dl-12",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/e118a8794ffe5a3a414afd489726f34d753b0b23",
+      "sha256": "59ac64d47e59100d0136a92343179d5367a3274a988f4241faefcd6c3e82285e",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_YoutubeDL.TestFormatSelection.test_format_selection_string_ops"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "youtube-dl-12",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 19.89,
+          "tokens": 619,
+          "loaded_context": 4096
+        },
+        "result": "blocked",
+        "prediction_sha256": "da1981b1065be2e67754295b27cb6d573330d79d0ed88047f414101da82ef487"
+      },
+      "ranked": {
+        "id": "youtube-dl-12",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 2,
+        "outcomes": [
+          {
+            "index": 0,
+            "verdict": "pass"
+          }
+        ],
+        "passed": true,
+        "first": 0,
+        "stats": {
+          "seconds": 19.49,
+          "tokens": 622,
+          "loaded_context": 4096
+        },
+        "replay": "pass"
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "pandas-74",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/839e7f1416148caff518a5b75327a2480a2bbbb4",
+      "sha256": "e386c6d442bc619a24fdab45e0f1496661655e575d7d2e1e02a6afa4cc3225f1",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/indexes/timedeltas/test_constructors.py::TestTimedeltaIndex::test_infer_from_tdi_mismatch"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "sanic-5",
+      "url": "https://codeload.github.com/huge-success/sanic/tar.gz/b63c06c75a54752d7f3115d3c635580db44b8399",
+      "sha256": "75dc27c345f38d5cff38c092389007960c14b44e0efd1d2a76fa0e7fb085d82f",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_logging.py::test_logging_modified_root_logger_config"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "sanic-5",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 19.03,
+          "tokens": 586,
+          "loaded_context": 4096
+        },
+        "result": "blocked",
+        "prediction_sha256": "9fd8052434358ebdda0703b3a6818f41bd83b7495bf03e02ac3da9b2092bfa95"
+      },
+      "ranked": {
+        "id": "sanic-5",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 0,
+        "outcomes": [],
+        "passed": false
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "youtube-dl-15",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/c384d537f882efab10a78a56ce6dcb0a30f54b47",
+      "sha256": "93f9778657d898ffa7ab9363d1faa2064f453290901794655a555dabeb3737b3",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_utils.TestUtil.test_js_to_json_edgecases",
+        "test.test_utils.TestUtil.test_js_to_json_realworld"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "youtube-dl-15",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 18.22,
+          "tokens": 941,
+          "loaded_context": 4096
+        },
+        "result": "fail",
+        "prediction_sha256": "c3220934f8026f0d33e83ff433415a563c4a7b3be33e9dc5f5ef45577781fbd2"
+      },
+      "ranked": {
+        "id": "youtube-dl-15",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 0,
+        "outcomes": [],
+        "passed": false
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "pandas-150",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/d38627b5889db3f663cad339fe8f995af823b76b",
+      "sha256": "72943787c1bb716de7d9fd5cda0cbb6070802c25e8a7b1e2ce55695e0ca4e9b7",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/dtypes/test_missing.py::test_array_equivalent_nested"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "pandas-122",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/30059081e946a2020d08d49bf4fa7b771d10089a",
+      "sha256": "7a8c0b294c76d3b1423156be82cd9e2cc0708f19e7ca53c656bd59bdc9ac2ad4",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/internals/test_internals.py::test_dataframe_not_equal"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "black-3",
+      "url": "https://codeload.github.com/psf/black/tar.gz/7a14a37981862ef418f3cdb4a7e2375856f97529",
+      "sha256": "ef3fe6e07930efb7d0ac57170644b04a8acc5dafa5255ebd9f15a1ac26a6834c",
+      "image": "sha256:af1159eb2c7cd62812f51bff846f297019cff8ccb7051d8390840936e5337d8b",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_black.BlackTestCase.test_invalid_config_return_code"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:tools"
+    },
+    {
+      "id": "scrapy-20",
+      "url": "https://codeload.github.com/scrapy/scrapy/tar.gz/25c56159b86288311630cc0cf6db9d755aeeff1e",
+      "sha256": "10cdfc052f225c5186f5d05c209ae0ec250fb9e53282811e43e82f646e57a15d",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_spider.SitemapSpiderTest.test_get_sitemap_urls_from_robotstxt"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "tqdm-8",
+      "url": "https://codeload.github.com/tqdm/tqdm/tar.gz/cae9d139c6df5614be3bf6e25ccbd600ee3286dc",
+      "sha256": "bc401697f9e231ed26c4cc2f156d9eb1905febd59361f2910780f1c79aa51eb6",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tqdm/tests/tests_tqdm.py::test_format_meter"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "tqdm-8",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 18.9,
+          "tokens": 848,
+          "loaded_context": 4096
+        },
+        "result": "fail",
+        "prediction_sha256": "c764e02c9bdb3439fe4d93f12f3f32fda41b379812b3f2e985767472153c32fe"
+      },
+      "ranked": {
+        "id": "tqdm-8",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 0,
+        "outcomes": [],
+        "passed": false
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "luigi-7",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/daf9ce99a3a7ed4227d1564570c5fce8848357e5",
+      "sha256": "5265d66d743a11c3e7b7b6c24d4369a0058d57a3d6d2c82bed9a7dde8bc01734",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/scheduler_api_test.py::SchedulerApiTest::test_status_wont_override"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "keras-6",
+      "url": "https://codeload.github.com/keras-team/keras/tar.gz/4b54657ab4806b0aaef8f8eeb973edb83c3d3483",
+      "sha256": "97ececb6f63dcca7546d83d081cb2a827f29884ce741c57a4cb882deae5e7d3d",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_loss_masking.py::test_masking_is_all_zeros"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "tqdm-7",
+      "url": "https://codeload.github.com/tqdm/tqdm/tar.gz/4efd35246c924236f34d8130b1055a3c3ba78605",
+      "sha256": "a394bb75fa9c10f2745653ef1820635b4417ccdb8b2e1c5508af860c2ec2f9d4",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tqdm/tests/tests_main.py::test_main"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "tqdm-7",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 18.56,
+          "tokens": 1178,
+          "loaded_context": 4096
+        },
+        "result": "fail",
+        "prediction_sha256": "29cbd0b06a5157261802e7f0d053727d6fdd2a07970f43bf9ac20684306c4ab0"
+      },
+      "ranked": {
+        "id": "tqdm-7",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 0,
+        "outcomes": [],
+        "passed": false
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "youtube-dl-3",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/95f3f7c20a05e7ac490e768b8470b20538ef8581",
+      "sha256": "2d0ba1544db7d5ed327e948560171204a7bc35f039b7ab1477b9431e291f83e0",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_utils.TestUtil.test_unescape_html"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "attempt": {
+        "id": "youtube-dl-3",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "stats": {
+          "seconds": 19.35,
+          "tokens": 461,
+          "loaded_context": 4096
+        },
+        "result": "blocked",
+        "prediction_sha256": "c2a0efba051dad07799fbb75fc361bbc14dac60794c5771b8ff65b9f77e9ffbf"
+      },
+      "ranked": {
+        "id": "youtube-dl-3",
+        "model": "lmstudio:google/gemma-4-e2b",
+        "count": 0,
+        "outcomes": [],
+        "passed": false
+      },
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "PySnooper-3",
+      "url": "https://codeload.github.com/cool-RR/PySnooper/tar.gz/15555ed760000b049aff8fecc79d29339c1224c3",
+      "sha256": "6db5406ee788098a4ffe6e703712f274a82e1af1711981334868b065b981fe96",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_pysnooper.py::test_file_output"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "scrapy-29",
+      "url": "https://codeload.github.com/scrapy/scrapy/tar.gz/8d45b3c4810cb5304ba1193b45697a0df1157326",
+      "sha256": "9b5924974e7f1b981e92908624a4b39e6f4276c9a0efd2ccea96f5cece894819",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_utils_request.UtilsRequestTest.test_request_httprepr_for_non_http_request"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "scrapy-11",
+      "url": "https://codeload.github.com/scrapy/scrapy/tar.gz/9de6f1ca757b7f200d15e94840c9d431cf202276",
+      "sha256": "9b754c8fa11bec9e2bb9582d960fbdd9e90bc5dacce78b9fb00a1e63b6fd0a5f",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_utils_gz.GunzipTest.test_gunzip_illegal_eof"
+      ],
+      "fixed": "pass",
+      "broken": "pass",
+      "reproduced": false,
+      "recipe": "modai-replay:py38",
+      "note": "Both variants passed on Python 3.8."
+    },
+    {
+      "id": "httpie-4",
+      "url": "https://codeload.github.com/jakubroztocil/httpie/tar.gz/040d981f00c3f6830b2d0db3daf3c64c080e96e3",
+      "sha256": "ef880b1f34b80387c36872575d991197d4f033447760aa8de0e238e28ff40702",
+      "image": "sha256:e706e6213db9af2324764c8437cc013b9666fb70177e951eb670766d9b6fc7cc",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_regressions.py::test_Host_header_overwrite"
+      ],
+      "fixture": "HTTP /get on container loopback",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:requests"
+    },
+    {
+      "id": "luigi-28",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/e2be971226c34a193d7029c51206e488b6a037cd",
+      "sha256": "82c21e761208ef092e530b88bbd268100c40793bec87efb030c9f1b2ca325bb3",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/contrib/hive_test.py::HiveCommandClientTest::test_table_exists",
+        "test/contrib/hive_test.py::HiveCommandClientTest::test_apacheclient_table_exists"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "scrapy-4",
+      "url": "https://codeload.github.com/scrapy/scrapy/tar.gz/16dad81715d3970149c0cf7a318e73a0d84be1ff",
+      "sha256": "fdf081ab936cb5be2c1fca11277443fca6a4051004514342425c1ed5495e1785",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_contracts.ContractsManagerTest.test_errback"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "keras-17",
+      "url": "https://codeload.github.com/keras-team/keras/tar.gz/5a6af4bc6d44e9adbc2a21804bfcd18c4ce849ef",
+      "sha256": "73a2e36219f784994ea6b73d6b52c89cee0c194058e3be146ca6ca0733f80f67",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/keras/metrics_test.py::test_sparse_categorical_accuracy_correctness"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "thefuck-31",
+      "url": "https://codeload.github.com/nvbn/thefuck/tar.gz/1285303363bc420bd7606bd5f808e3f2b4f0e83f",
+      "sha256": "f7dee13ac51828a9bb153ff191841bd9ad17d73352d23b8010b08d8691389d28",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/rules/test_git_diff_staged.py::test_get_new_command"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "pandas-152",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/f61deb962ac0853595a43ad024c482b018d1792b",
+      "sha256": "06761c8bda753dbdd6a7891cce302badd7a3f0803f76c15486265d06c7fb3ccc",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/series/test_combine_concat.py::TestSeriesCombine::test_append_tuples"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "sanic-1",
+      "url": "https://codeload.github.com/huge-success/sanic/tar.gz/44973125c15304b4262c51c78b5a86bd1daafa86",
+      "sha256": "b25c75568c9ddd0495038ee66822a64de7a290137d30b41264775cf7d957658f",
+      "image": "sha256:b0a1a96f485a5bc17dc521563b45d0fd8e27f0f4b2fbf0e0f7e5578ce504e88c",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_blueprints.py::test_bp_middleware_order"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:compat"
+    },
+    {
+      "id": "fastapi-5",
+      "url": "https://codeload.github.com/tiangolo/fastapi/tar.gz/75a07f24bf01a31225ee687f3e2b3fc1981b67ab",
+      "sha256": "a138f1a0d1c0f79c1ed7c4f1dbb8b4195b3bdc37f67959422ebe54e6b40968b1",
+      "image": "sha256:b0a1a96f485a5bc17dc521563b45d0fd8e27f0f4b2fbf0e0f7e5578ce504e88c",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_filter_pydantic_sub_model.py::test_filter_sub_model"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:compat"
+    },
+    {
+      "id": "matplotlib-7",
+      "url": "https://codeload.github.com/matplotlib/matplotlib/tar.gz/ac400b51bb31b91920ee9aae02a0606a67983a8f",
+      "sha256": "141f2cfb08849c583c4a779f04843916437ed4665925ae268874d0167f1ef0f1",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "lib/matplotlib/tests/test_colors.py::test_light_source_shading_empty_mask"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "pandas-78",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/bd6b395a1e8fb7d099fa17a0e24f8fe3b628822c",
+      "sha256": "a0dc772342643463e9bf5b81338ebb87879fb2ef52fc68b29755e0e34398641a",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/frame/test_subclass.py::TestDataFrameSubclassing::test_subclassed_boolean_reductions"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "pandas-28",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/ef9b9387c88cf12b20dd8656dfedfc236e0f3352",
+      "sha256": "fc0d7e95b72b56118bead7dda9057fbf75f3ef86f4843afbe8ef8d67719109af",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/test_strings.py::test_cat_different_classes"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "youtube-dl-26",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/47212f7bcbd59af40f91796562a6b72ba0439ac4",
+      "sha256": "af2df195a526e153292882a050de4f8dbbd98252902c942e59533b9b63b043aa",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_utils.TestUtil.test_js_to_json_realworld"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "spacy-4",
+      "url": "https://codeload.github.com/explosion/spaCy/tar.gz/9fa9d7f2cb52ce6a70c264d4e57c7f190d7686bf",
+      "sha256": "5f0f2d0396c4ed8a0fa5fc500612de38413ce40fa8d0d5e651ca1cda7f867090",
+      "image": "sha256:bdba776bb3072156416ef262b95302d7b02acc3150bca44070b491a3694339dc",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "spacy/tests/regression/test_issue4665.py::test_issue4665"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:nlp"
+    },
+    {
+      "id": "tqdm-1",
+      "url": "https://codeload.github.com/tqdm/tqdm/tar.gz/c0dcf39b046d1b4ff6de14ac99ad9a1b10487512",
+      "sha256": "e651f36a6c6fabba920a4ffae295654080231a394e40e9cb1ae9a2247ea5aac9",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tqdm/tests/tests_contrib.py::test_enumerate"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38",
+      "additional_error": "Broken test also reported a leaked instance during teardown."
+    },
+    {
+      "id": "luigi-17",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/e38392a1381dd8daee0f180f0ac7f651edb88e0c",
+      "sha256": "0a7230bd23a2c271e2eb58277b0b5cc6e46d8e5fc5faebf4e679130198b9f3bc",
+      "image": "sha256:b0a1a96f485a5bc17dc521563b45d0fd8e27f0f4b2fbf0e0f7e5578ce504e88c",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/scheduler_test.py::SchedulerTest::test_local_scheduler_task_history_status"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:compat"
+    },
+    {
+      "id": "keras-38",
+      "url": "https://codeload.github.com/keras-team/keras/tar.gz/64f80d6077edd5f277a1181df94bf4510ea0517a",
+      "sha256": "01dbb5c3a34f2065f5962c9f6a47eafe5b5ade1bdfa7967872aa3d630051e2e7",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/keras/layers/recurrent_test.py::test_minimal_rnn_cell_layer"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "matplotlib-28",
+      "url": "https://codeload.github.com/matplotlib/matplotlib/tar.gz/94ac78a47cfaed9a09e5fd8295b88e8248b67f55",
+      "sha256": "873109891dffbe9ce94db377baf90c1f0590c813f02bed70eed854db986d16f0",
+      "image": "sha256:af1159eb2c7cd62812f51bff846f297019cff8ccb7051d8390840936e5337d8b",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "lib/matplotlib/tests/test_axes.py::test_log_scales_invalid"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:tools"
+    },
+    {
+      "id": "pandas-6",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/8cd8ed3657e52ad9f67e17b7f5c20f7340ab6a2c",
+      "sha256": "d4e23d2b2ffb4d16c3231f233e869b57c3dcf65610b7a09c62bc631e6cfb82f4",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/groupby/test_size.py::test_size_period_index"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "matplotlib-3",
+      "url": "https://codeload.github.com/matplotlib/matplotlib/tar.gz/2a3707d9c3472b1a010492322b6946388d4989ae",
+      "sha256": "1564fe998b672d40de0b067c79054ebd8b3420d63b366aca53082f2ac69bfb63",
+      "image": "sha256:af1159eb2c7cd62812f51bff846f297019cff8ccb7051d8390840936e5337d8b",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "lib/matplotlib/tests/test_marker.py::test_marker_fillstyle"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:tools"
+    },
+    {
+      "id": "pandas-139",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/0ffdbe36f0df732f2700cda4a84be758084ff901",
+      "sha256": "e1c2f6bf7a854471dce57b3f97e569f632c6ef9b7c0675e3e51c381c1810e553",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/groupby/test_categorical.py::test_preserve_categories"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "tqdm-6",
+      "url": "https://codeload.github.com/tqdm/tqdm/tar.gz/6dad2e89019317e875c46d5a3a82a811ad6de2f9",
+      "sha256": "275251800005b1627f3ea7b73daf0c786e68b7a0576a0231c59c71520da0bde6",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tqdm/tests/tests_synchronisation.py::test_imap"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "pandas-106",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/e46026ff4669a30192b91e362ce8cdcbc9693870",
+      "sha256": "76522c3c512e6b773630f74fc4ba61b4dbcdce8d34de9c8f376c33f5aa66d4ea",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/indexes/multi/test_drop.py::test_drop_with_non_unique_datetime_index_and_invalid_keys"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "cookiecutter-3",
+      "url": "https://codeload.github.com/cookiecutter/cookiecutter/tar.gz/7129d474206761a6156925db78eee4b62a0e3944",
+      "sha256": "ad16c1bd04ca4a7623ef986e07463d598c05f1607ced4855ed2013eb611c74f5",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_read_user_choice.py::test_click_invocation"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "spacy-6",
+      "url": "https://codeload.github.com/explosion/spaCy/tar.gz/afe4a428f78abe45d6104d74ef42a066570fa43d",
+      "sha256": "95c60461001c7abe1fe010c2ca8b2b7767418a5646dd78f8e037d273038ce4be",
+      "image": "sha256:bdba776bb3072156416ef262b95302d7b02acc3150bca44070b491a3694339dc",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "spacy/tests/pipeline/test_analysis.py::test_analysis_validate_attrs_remove_pipe"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:nlp"
+    },
+    {
+      "id": "pandas-141",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/411dd249e755d7e281603fe3e0ab9e0e48383df9",
+      "sha256": "ef084eb3cb48f2d7b659f8eb714361c8d9f8adcf2e5b928c560df17bc419fd42",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/indexes/test_range.py::TestRangeIndex::test_get_indexer_decreasing"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "luigi-4",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/8501e5dbb8d3040453a89bb0d3562526086d51e5",
+      "sha256": "796488ae84f1a06ff0cfd338327c1bf0667062288afc410d65fb5fae0289f7d8",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/contrib/redshift_test.py::TestS3CopyToTable::test_s3_copy_with_nonetype_columns"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "matplotlib-26",
+      "url": "https://codeload.github.com/matplotlib/matplotlib/tar.gz/557375ff91f64c1b827f6014da2d369513a69316",
+      "sha256": "f1f2c271d9db25a3534c3e0f1251864ae3b7938dfb0b850b3c6592f2d30d007f",
+      "image": "sha256:af1159eb2c7cd62812f51bff846f297019cff8ccb7051d8390840936e5337d8b",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "lib/matplotlib/tests/test_axes.py::test_set_ticks_inverted"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:tools"
+    },
+    {
+      "id": "pandas-117",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/f98d2b6587b74c9a640b062d94911b199d962119",
+      "sha256": "71d94ac2b3d6a5ea83ac1b128adec9166a6f3890a6d043e487966b31ec1fa392",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/series/test_analytics.py::TestSeriesAnalytics::test_count"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "youtube-dl-8",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/f5f4a27a964b41646303921104f4d6d6fd2098e4",
+      "sha256": "22b748bd5375f7294bdf7fb035cd99b7393899c4a2afe0b2d7a4463da6bf99a2",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_YoutubeDL.TestFormatSelection.test_youtube_format_selection"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "cookiecutter-1",
+      "url": "https://codeload.github.com/cookiecutter/cookiecutter/tar.gz/7f6804c4953a18386809f11faf4d86898570debc",
+      "sha256": "a36c6a7fac13bd5e3e70fe3833e9fa145a8863d5bd328732cd3732ca3c8fbeba",
+      "image": "sha256:af6b62ef25292c7a7439b8811a483046d5ee0080fcbd66fae699a42ba4515bdd",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_generate_context.py::test_generate_context_decodes_non_ascii_chars"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:locale"
+    },
+    {
+      "id": "pandas-133",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/c983d52e3a3a8a191359814417f375b1dc8b04c1",
+      "sha256": "07e7d876e4266aa3c54c67228d43e121d8234f9570a98aaa2b67a01e57972ef1",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/frame/test_missing.py::TestDataFrameInterpolate::test_interp_axis_names"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "pandas-61",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/f7e2b74f1bcc1d1cbebbc42481e33f0abb2843dc",
+      "sha256": "9faf306289b9947681a6edab4b4860ebb724173c22edf23e5b22521813b6eda1",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/indexing/test_indexing.py::TestFancy::test_getitem_ndarray_3d"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "keras-39",
+      "url": "https://codeload.github.com/keras-team/keras/tar.gz/a5ecde595c47f35fd7293d52eba48efd687ca94e",
+      "sha256": "8e1cd4e8da2bc95b06e66879074222161744253c0a4b72cd1eb52a6df7d53013",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/keras/utils/generic_utils_test.py::test_progbar"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "luigi-11",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/70d8734d60e168389f425082b41b1936d63c028e",
+      "sha256": "88b5ca7adda6b59da6633833b9f1c7855d3eeeffea6c821b9c0b2d5833e2680d",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/scheduler_api_test.py::SchedulerApiTest::test_batch_ignore_items_not_ready"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "keras-4",
+      "url": "https://codeload.github.com/keras-team/keras/tar.gz/4185cbb50bfcae9cc30b0fc7b67e81d67a50a8ac",
+      "sha256": "53f1614a9d10c3e16141b9d3861ed0b7b71d7e9e710973e6fd72319f21f6dfcc",
+      "image": "sha256:79853e3252e41bd3fcbdead1d0f78223340f996e25fc7eba9e5d502d59684838",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/keras/optimizers_test.py::test_tfoptimizer_pass_correct_named_params_to_native_tensorflow_optimizer"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:tf1"
+    },
+    {
+      "id": "keras-7",
+      "url": "https://codeload.github.com/keras-team/keras/tar.gz/c05ef1fd95a6024155ab59656fef8dac5a45c335",
+      "sha256": "7691472cc13f2e4dfc915a41f3708491c0962eb4c5f89c0dbd91f9cb62e7670c",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/keras/wrappers/scikit_learn_test.py::test_regression_predict_shape_correct_num_test_1"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "scrapy-18",
+      "url": "https://codeload.github.com/scrapy/scrapy/tar.gz/cabed6f183cfb2ab778c57be8c75802fec5e54d4",
+      "sha256": "872ec762211ceec60427b07be106c309c70a61252161414487c02d51127b2aac",
+      "image": "sha256:a59d391ba77fef3e3e74606d623c3228730ff3c4618867b76c52123770d61e7a",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_responsetypes.ResponseTypesTest.test_from_content_disposition"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:py38"
+    },
+    {
+      "id": "thefuck-7",
+      "url": "https://codeload.github.com/nvbn/thefuck/tar.gz/75d2c43997ca703150cbdb4c46ed7b2e2e71fd11",
+      "sha256": "d1bd23a71e552de7dd827fe7943014f946042f40d880f1c5e0f04180750bb485",
+      "image": "sha256:6e01248968cced0298fd82b1783cbcdeb5fa5565c6e981406ad13cd9b5bbc0da",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/rules/test_php_s.py::test_match"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:markers"
+    },
+    {
+      "id": "pandas-1",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/e41ee47a90bb1d8a1fa28fcefcd45ed8ef5cb946",
+      "sha256": "f0fc4279e5ccc2e8df803b5fa396cb5463ddfa142ed906769fdc35eb288c7c24",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/dtypes/test_dtypes.py::TestCategoricalDtype::test_not_string"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "youtube-dl-36",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/a6da7b6b9657f621a927cb4c7bc46cf7c6c27b11",
+      "sha256": "920447519b4b00ea00351be544c9463d8b1cdb71041831504f57bd3bb2c2820b",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_all_urls.TestAllURLsMatching.test_facebook_matching"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "luigi-16",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/96f2b5a97c2cc5f63bea0f422c57f93dcec0ebac",
+      "sha256": "0d285c580cdc7adaf26ab27fdaa288817fa7ceb98e367e45f123963ae079a038",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/central_planner_test.py::CentralPlannerTest::test_re_enable_failed_task_assistant"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "tornado-14",
+      "url": "https://codeload.github.com/tornadoweb/tornado/tar.gz/1d02ed606f1c52636462633d009bdcbaac644331",
+      "sha256": "1f1e4ee155e33b85441e28074d5773a0a282deba15b1ab3d481acbcb27d80cc5",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "unittest",
+        "-q",
+        "tornado.test.ioloop_test.TestIOLoopCurrent.test_force_current"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "thefuck-25",
+      "url": "https://codeload.github.com/nvbn/thefuck/tar.gz/298c04f89c081dc16c8653aa017ca85dd14bfad6",
+      "sha256": "2964f9cded1fc700dda3eb934386634ef4846b226cdc02d3a1f745aeebaab082",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/rules/test_mkdir_p.py::test_get_new_command"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "youtube-dl-13",
+      "url": "https://codeload.github.com/ytdl-org/youtube-dl/tar.gz/fad4ceb53404227f471af2f3544c4c14a5df4acb",
+      "sha256": "76a6d3cfe80e013a78f9f60cd9a3698be1276743f541d6c2c060322ba644f994",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "unittest",
+        "-q",
+        "test.test_utils.TestUtil.test_urljoin"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "pandas-69",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/948f95756c79543bb089a94a85e73011a3730b2d",
+      "sha256": "5e741dc8fe9ef4936379f8aae70ab0f9ce89dfa805db1f160061f9f8b27601c7",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/indexes/test_numeric.py::TestFloat64Index::test_lookups_datetimelike_values"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "matplotlib-27",
+      "url": "https://codeload.github.com/matplotlib/matplotlib/tar.gz/02f25d60139b160fd9b321802b4a2f6c6f3f8672",
+      "sha256": "5884fbad4c51ccce5b124e7165e6a894b2761277b338a7d492eb7325d17df8ca",
+      "image": "sha256:af1159eb2c7cd62812f51bff846f297019cff8ccb7051d8390840936e5337d8b",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "lib/matplotlib/tests/test_colorbar.py::test_colorbar_label"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:tools"
+    },
+    {
+      "id": "luigi-10",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/3c55acd2cd5cf9c6c760bec5bb3159e0bc48a614",
+      "sha256": "167b65613cc89e28e164bac1bd62bd97e3f5c8784be7b37a6e476621054f5f2e",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/scheduler_test.py::SchedulerWorkerTest::test_get_pending_tasks_with_many_done_tasks"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "ansible-15",
+      "url": "https://codeload.github.com/ansible/ansible/tar.gz/68de182555b185737353e780882159a3d213908c",
+      "sha256": "e492997aafb3de9c5c5951c031e800614d00b60481d432d2d45824ec5ce1079c",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/units/modules/network/eos/test_eos_eapi.py::TestEosEapiModule::test_eos_eapi_vrf"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "ansible-3",
+      "url": "https://codeload.github.com/ansible/ansible/tar.gz/9d48884e36fb4fd9551f000b87d264383de74e75",
+      "sha256": "7278e8ad629bef1e554b5ddcbab0ecc9e4485598bfec89931f49f56dc433f71e",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/units/module_utils/test_distribution_version.py::test_distribution_version"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "pandas-48",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/9e7cb7c102655d0ba92d2561c178da9254d5cef5",
+      "sha256": "9174eb3e8789565c588e387d3d9c46bd77f052e3fabe206b388d0f61f248a43b",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/groupby/test_function.py::test_apply_to_nullable_integer_returns_float"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "pandas-35",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/f10ec595eccaf86a9f52fe9683e1181a51ba675b",
+      "sha256": "38af0ee51a85327c352bca6b7291e87d389cf16c7e38d9c0d12a904b1b6f678a",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/indexes/multi/test_get_level_values.py::test_get_level_values_when_periods"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "matplotlib-24",
+      "url": "https://codeload.github.com/matplotlib/matplotlib/tar.gz/407a9fe71a4c0a8ba4914b8f54f21d32d6dd2d74",
+      "sha256": "8090262782ca8a2b167527f9ac65bd4e7ab3b1ed463b0a1a1d6d09bcdfe9f141",
+      "image": "sha256:b0a1a96f485a5bc17dc521563b45d0fd8e27f0f4b2fbf0e0f7e5578ce504e88c",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "lib/matplotlib/tests/test_axes.py::test_set_ticks_inverted"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:compat"
+    },
+    {
+      "id": "luigi-19",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/6cffbf438d023441f7f42c2019a51c62eecd9018",
+      "sha256": "e564104b032f7bfd9de4bc11d6f3dbc2961efd869fc68504fe3ae5301c5c3525",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/central_planner_test.py::CentralPlannerTest::test_automatic_re_enable_with_one_failure_allowed"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "luigi-13",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/a8e64fe7f83d69702166a44c7e8cb9470ff31040",
+      "sha256": "40c77202adfcc844eaee5a8d59bd22ec1434eda511332691e09c78ac56be77d3",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/file_test.py::FileSystemTest::test_move_to_new_dir"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "thefuck-2",
+      "url": "https://codeload.github.com/nvbn/thefuck/tar.gz/78ef9eec88f43d5727986be2237f6e0e250cbbbc",
+      "sha256": "cc41254b42f623bb5fbeebecb8de01367d8425ebaba28fb296b3b8bab840f04e",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/test_utils.py::test_get_all_executables_pathsep"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "luigi-33",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/fccb631a14e1d52138d39f06004be14ca8f3337d",
+      "sha256": "8876a7886ab70dedafcc03a0f9e927b26a66c23aa343a046dc3487ee091f4544",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/parameter_test.py::ParameterTest::test_local_insignificant_param",
+        "test/parameter_test.py::TestRemoveGlobalParameters::test_global_significant_param",
+        "test/parameter_test.py::TestRemoveGlobalParameters::test_mixed_params",
+        "test/parameter_test.py::TestRemoveGlobalParameters::test_mixed_params_inheritence"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "scrapy-13",
+      "url": "https://codeload.github.com/scrapy/scrapy/tar.gz/414857a593ad5b82fa21d6344928f43f93dc9f14",
+      "sha256": "9d436cdda395d41115ce3c12a2ec963cd398668418482edb067dd0ec27eb2fed",
+      "image": "sha256:fb40c3469fc33a06d0c8bcaa07b01b8f46acc1fa089980a07a990fc3f7e1825e",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_pipeline_images.ImagesPipelineTestCaseCustomSettings"
+      ],
+      "fixed": "skipped",
+      "broken": "skipped",
+      "reproduced": false,
+      "recipe": "modai-replay:images",
+      "note": "unittest skipped seven cases in both variants."
+    },
+    {
+      "id": "thefuck-19",
+      "url": "https://codeload.github.com/nvbn/thefuck/tar.gz/dc23d67a42dad54308a753639edd1ea0d15cb2e7",
+      "sha256": "fa8956b5216098b1b45bf6da191026170075be2a1075d7c5bb6d0a0b3a1e1279",
+      "image": "sha256:6e01248968cced0298fd82b1783cbcdeb5fa5565c6e981406ad13cd9b5bbc0da",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/rules/test_git_push_force.py::test_get_new_command"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:markers"
+    },
+    {
+      "id": "pandas-64",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/d0c84ce57d23a409169daf7232ec7681e42363fe",
+      "sha256": "1019b387dd060b191a16c1117e33e928e78869a912418b626f00eec7777987ed",
+      "image": "sha256:03b35aaa36207db0e592b5def76f7b202d5ad3437cba7ea0a40f89b657ddf509",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/io/excel/test_writers.py::TestExcelWriter::test_write_subset_columns"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:numpy"
+    },
+    {
+      "id": "pandas-34",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/cf9ec7854ecb80709804178e769425f02ddf8c64",
+      "sha256": "eada8e9efb43adb39fc0af7a8667a7750956abed711ba3d5f5e7d9272bc42d4d",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/resample/test_datetime_index.py::test_downsample_dst_at_midnight"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "luigi-31",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/c0857e9e06012b696017e0a353ae74f4f621d066",
+      "sha256": "24b28bffdbab86fd84ca4ab32b98bf76eb7d49ac621ffee669ed0854e1ec3c22",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/central_planner_test.py::CentralPlannerTest::test_assistant_get_work_external_task"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "pandas-33",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/89d8aba76a2bb930e520590d145e3d67b2046e39",
+      "sha256": "2140f9dd282b9ff056122a960d51d7b013ebf0606289babba8a877121dfa9824",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/arrays/integer/test_function.py::test_value_counts_empty"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "pandas-76",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/47922d3b00edfc264f73b1484589734bbd077c11",
+      "sha256": "2f6ac6af58063a1d74c65cd823c7d84324192982d40c4568a0fed66cf9828f09",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/io/json/test_pandas.py::TestPandasContainer::test_frame_int_overflow"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "keras-13",
+      "url": "https://codeload.github.com/keras-team/keras/tar.gz/a07253d8269e1b750f0a64767cc9a07da8a3b7ea",
+      "sha256": "f0df4113b2053d30cdcd42557080ad8d836df79b95ba0c2eb5e00c70d2bf0bae",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "tests/keras/engine/test_training.py::test_model_methods"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "tornado-11",
+      "url": "https://codeload.github.com/tornadoweb/tornado/tar.gz/1131c9b50a6a4c0868d0d6fa5e0be077cf8fd1ca",
+      "sha256": "d51f9bf128752bbb6944bf36c43177f45938daa6a1f7df28909e8320f42586f4",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "unittest",
+        "-q",
+        "tornado.test.httpserver_test.HTTPServerRawTest.test_chunked_request_uppercase"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "pandas-89",
+      "url": "https://codeload.github.com/pandas-dev/pandas/tar.gz/feaa5033b7810f7775fd4806c27b2f9f1e9b5051",
+      "sha256": "d79ca7fa8606be78e931cfc3a5955f34803b20a8c891e018521aa9d8cf6f584d",
+      "image": "sha256:a2897435e202fcdb62a8043f77ebccfd46c7084f6a0e9eec24f2defa841070d8",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "pandas/tests/frame/test_reshape.py::test_unstacking_multi_index_df"
+      ],
+      "build": "pass",
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:pandas"
+    },
+    {
+      "id": "luigi-22",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/2db9768958c9665c2bb78f040054a25534205fc4",
+      "sha256": "44057685cab2a01e8a7eabc7b8ca31733a24c0a18f1a7726414dd02db71e99fc",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/scheduler_test.py::SchedulerTest::test_worker_prune_after_init"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "luigi-24",
+      "url": "https://codeload.github.com/spotify/luigi/tar.gz/8a4f73296f237fcf8182c342e62c2cb201c717df",
+      "sha256": "6be4640395accec4a88de1987ff100edfdb11c95c572e4ad393b6728cc2eafad",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "test/contrib/spark_test.py::SparkSubmitTaskTest::test_run",
+        "test/contrib/spark_test.py::SparkSubmitTaskTest::test_defaults"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    },
+    {
+      "id": "scrapy-37",
+      "url": "https://codeload.github.com/scrapy/scrapy/tar.gz/f701f5b0db10faef08e4ed9a21b98fd72f9cfc9a",
+      "sha256": "18aacf0e41034cd948fe1f465dcb3a82594092d082ebec8351b03edbc8ff22aa",
+      "image": "sha256:1ae1afd4a5aa9a1174c3a9b639f315bffe8da687c7572fd03bba59682e00cc6e",
+      "tests": [
+        "unittest",
+        "-q",
+        "tests.test_http_request.RequestTest.test_url_no_scheme"
+      ],
+      "fixed": "pass",
+      "broken": "fail",
+      "reproduced": true,
+      "recipe": "modai-replay:extended"
+    }
+  ]
+}

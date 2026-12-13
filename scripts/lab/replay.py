@@ -107,7 +107,35 @@ def run(stage, tests):
             PYTHONCOERCECLOCALE="0",
             PYTHONIOENCODING="utf-8",
         )
-    os.execv(sys.executable, [sys.executable, "-B", "-m", *tests])
+    command = [sys.executable, "-B", "-m", *tests]
+    if os.environ.get("MODAI_LOOPBACK_HTTP") == "1":
+        # Provide only the GET endpoint expected by the historical HTTP client.
+        # No outbound network, redirects, files, forwarded requests or host port.
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from threading import Thread
+
+        class Fixture(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                if self.path != "/get":
+                    self.send_error(404)
+                    return
+                body = json.dumps({"headers": dict(self.headers)}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(body)
+
+        with HTTPServer(("127.0.0.1", 80), Fixture) as http:
+            Thread(target=http.serve_forever, daemon=True).start()
+            try:
+                sys.exit(sp.call(command))
+            finally:
+                http.shutdown()
+    os.execv(sys.executable, command)
 
 
 if __name__ == "__main__":

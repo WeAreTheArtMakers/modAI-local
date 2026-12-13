@@ -54,6 +54,8 @@ Auto mode keeps a journal of managed writes. After failed checks it restores the
 
 Use `--auto-model` in place of `--model` for history-based selection. To approve one local escalation, add `--fallback-model lmstudio:SECOND_MODEL_ID` using an installed model you have tested on your machine. Auto mode only switches once and requires that choice again on resume if the switch is still pending. It cannot infer model strength from size alone. Low-memory mode keeps network tools off. Cloud research remains available separately with [explicit authorization](#optional-cloud-assistance).
 
+[Repository results](docs/experiments/repository-replay.json) show that 98 of 100 historical faults reproduced with their upstream fixes. In a separate ten-case experiment with the faulty line identified, Gemma’s free-form proposals passed 0/10. Bounded edit search passed 3/10 on repeat testing. Two had only one candidate. The model ranked the passing option first in the third.
+
 [Run the 100-case repository lab and eight-hour soak](docs/experiments/replay.md). These optional experiments require additional disk space and time. The repository lab uses Docker.
 
 ### Monitor from another device
