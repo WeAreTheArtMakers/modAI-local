@@ -54,6 +54,14 @@ Auto mode keeps a journal of managed writes. After failed checks it restores the
 
 Use `--auto-model` in place of `--model` for history-based selection. To approve one local escalation, add `--fallback-model lmstudio:SECOND_MODEL_ID` using an installed model you have tested on your machine. Auto mode only switches once and requires that choice again on resume if the switch is still pending. It cannot infer model strength from size alone. Low-memory mode keeps network tools off. Cloud research remains available separately with [explicit authorization](#optional-cloud-assistance).
 
+### What ran overnight
+
+[Eight-hour results](docs/experiments/soak-8h.json) · [Method and limitations](docs/experiments/replay.md) · [Live panel run](docs/experiments/panel-smoke.json)
+
+On a 16 GiB M1 Pro, LM Studio and Gemma 4 E2B completed **48/48** scheduled cart repairs over eight hours. Each ran in a fresh Git copy at a 6,144-token context. All 48 patches passed hidden-input replay and applied cleanly in dry runs. The originals stayed clean. Median trial time was 75 seconds. Local usage totaled 501,655 tokens across requests, with zero cloud tokens.
+
+The clock included idle time between ten-minute starts. Active trial time totaled about 79 minutes. These were variations of one fault with a known sum oracle. The soak used the frozen [starting revision](https://github.com/WeAreTheArtMakers/modAI-local/commit/fe9fae602b6adb5627132143ba92a7e6845688f9). The new controls and recovery paths were tested separately. One continuous eight-hour coding task and a million-token native context remain untested here.
+
 [Repository results](docs/experiments/repository-replay.json) show that 98 of 100 historical faults reproduced with their upstream fixes. In a separate ten-case experiment with the faulty line identified, Gemma’s free-form proposals passed 0/10. Bounded edit search passed 3/10 on repeat testing. Two had only one candidate. The model ranked the passing option first in the third.
 
 [Run the 100-case repository lab and eight-hour soak](docs/experiments/replay.md). These optional experiments require additional disk space and time. The repository lab uses Docker.

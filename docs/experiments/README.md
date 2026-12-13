@@ -1,5 +1,24 @@
 # MODAI Local · 12–13 Aralık 2026 deney raporu
 
+## Sekiz saatlik yerel dayanıklılık ölçümü
+
+12 Aralık 23.32.16 ile 13 Aralık 07.32.16 arasında İstanbul saatiyle çalıştı. [Ham sonuç dosyası](soak-8h.json) UTC zamanlarını içeriyor. Kaynak uygulama sürümü `fe9fae6` idi. Yeni özelliklerin ayrı [canlı panel testi](panel-smoke.json) ve otomatik testleri bu süreye dahil edilmedi.
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Sistem | M1 Pro, 16 GiB, LM Studio, Gemma 4 E2B |
+| Çalışma süresi | 28.800,01 saniye |
+| Toplam etkin deneme süresi | 4.731,5 saniye |
+| Deneme aralığı | 10 dakika |
+| Geçen yama ve ayrı kopyada ek test | 48/48 |
+| Temiz kalan kaynak depo | 48/48 |
+| En kısa, ortanca ve en uzun deneme | 52,64 / 75 / 284,11 saniye |
+| İstek başına bağlam üst sınırı | 6.144 token |
+| Toplam yerel / bulut token | 501.655 / 0 |
+| Gözeticinin devraldığı oturum | 0 |
+
+Her turda yeni bir Git projesinde aynı kesme hatasının değişen girdilerle beş biçiminden biri kullanıldı. Beklenti `sum` olarak belirtildi. Her oturumun doğrulama kaydı, yaması ve kaynak deposu sonradan yeniden kontrol edildi. Modelin tüm düzeltmeleri `return sum(items)` oldu. Süreye bekleme aralıkları dahildir. Sonuç, farklı hatalarla dolu bir projeyi sekiz saat boyunca tek oturumda çözme olasılığını ölçmez. Başlangıç örneklerinde sistem genelindeki takas belleği 2,52–9,66 GiB arasındaydı. Eşzamanlı başka uygulamalar ve bazı derlemeler çalıştığı için bu ölçüm MODAI'nin kendi bellek tüketimini veya anlık tepe değerini vermez.
+
 ## Gerçek depolarda test ve onarım
 
 [100 tarihsel kayıt](repository-replay.json) için özgün düzeltmenin bulunduğu sürüm ve düzeltmenin geri alındığı sürüm ayrı konteynerlerde sınandı. **98 kayıtta** aynı test hatalı kopyada başarısız oldu ve düzeltilmiş kopyada geçti. `scrapy-11` iki sürümde de geçti, `scrapy-13` testleri atlandı. Her konteyner bir CPU ve 1 GiB bellekle çalıştı. Bunlar konteyner sınırlarıdır. Mac’in toplam bellek kullanımını göstermez.
