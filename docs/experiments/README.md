@@ -1,5 +1,7 @@
 # MODAI Local · 12–14 Aralık 2026 deney raporu
 
+[Kanıta dayalı görev yönetimi ve MODAI’nin kendi deposunda yaptığı onarımlar](evidence-review.md)
+
 [Kaldığı yerden test keşfi, artımlı proje dizini ve modeller arası onarım belleği](review-continuity.md)
 
 [Teslim süresi, bağımsız depo onarımı ve Python ile Rust değerlendirmesi](parallel-delivery.md)

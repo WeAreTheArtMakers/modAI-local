@@ -51,7 +51,7 @@ class Failures:
         if call.when != "call" or hasattr(report, "wasxfail"):
             return
         if report.passed:
-            if len(self.passed) < 2:
+            if len(self.passed) < 3:
                 self.passed.append(item.nodeid)
             return
         if not report.failed or not call.excinfo or item.nodeid.split("::")[0] not in self.protected:
@@ -100,9 +100,14 @@ if __name__ == "__main__":
     payload = json.load(sys.stdin)
     scan = Scan(**payload["scan"]) if payload.get("scan") and not nodes else None
     plugin = Failures(root, set(payload["protected"]), time.monotonic() + float(budget), scan)
+    options = []
+    if nodes and payload.get("warning_site"):
+        module, lines = payload["warning_site"]
+        for line in lines:
+            options.extend(["-W", f"error::EncodingWarning:{module}:{line}"])
     # An isolated writer may live below MODAI's own pytest.ini. Keep
     # node IDs relative to the reviewed repository in every checkout.
     rc = pytest.main(["-q", "--rootdir=.", "--confcutdir=.", "-p", "no:cacheprovider",
-                      "--tb=no", "--color=no", *nodes], plugins=[plugin])
+                      "--tb=no", "--color=no", *options, *nodes], plugins=[plugin])
     Path(output).write_text(json.dumps(dict(failure=plugin.found, passed=plugin.passed)), encoding="utf-8")
     sys.exit(rc)

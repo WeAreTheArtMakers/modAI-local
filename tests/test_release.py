@@ -238,7 +238,7 @@ def test_writer_and_advisors(repo, monkeypatch, provider):
         assert rc != 0 and not calls
         return
     assert rc == 0
-    state = json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text())
+    state = json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text(encoding="utf-8"))
     assert state["status"] == "completed" and state["verification"]["verdict"] == "PASS"
     assert state["usage"]["cloud_tokens"] == 100 and not state["usage"]["local_tokens"]
     assert state["advisors"]["workers"] == 3 and len(calls) == 4
@@ -327,7 +327,7 @@ def test_cloud_budget_stops_before_edit_and_reauthorizes(repo, monkeypatch):
         != 0
     )
     folder = next(orchestrator.RUNS.iterdir())
-    state = json.loads((folder / "state.json").read_text())
+    state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
     assert (
         state["phase"] == "cloud_budget"
         and not state["changed_paths"]
@@ -348,7 +348,7 @@ def test_cloud_budget_stops_before_edit_and_reauthorizes(repo, monkeypatch):
     )
     assert (
         len(replies) == 2
-        and json.loads((folder / "state.json").read_text())["usage"]["cloud_tokens"]
+        and json.loads((folder / "state.json").read_text(encoding="utf-8"))["usage"]["cloud_tokens"]
         == 2000
     )
 
@@ -401,7 +401,7 @@ def test_automatic_salvage_after_stalled_writer(repo, monkeypatch):
         ]
     )
     assert rc != 0
-    state = json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text())
+    state = json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text(encoding="utf-8"))
     assert state["status"] == "needs_attention" and not state.get("patch")
     assert state["recovery"]["status"] == "verified_candidate"
     git(repo, "apply", "--check", state["recovery"]["patch"])

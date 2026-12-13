@@ -107,7 +107,7 @@ def agent_for(tmp_path, monkeypatch, replies, **options):
 
 
 def state_for(tmp_path):
-    return json.loads(next((tmp_path / "runs").glob("*/state.json")).read_text())
+    return json.loads(next((tmp_path / "runs").glob("*/state.json")).read_text(encoding="utf-8"))
 
 
 def test_fallback_preserves_files_context_usage_and_model_preference(tmp_path, monkeypatch):

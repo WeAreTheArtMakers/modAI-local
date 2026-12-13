@@ -134,7 +134,7 @@ def propose(harness, failure):
     ):
         return None
     try:
-        source = path.read_text()
+        source = path.read_text(encoding='utf-8')
         (fn,) = [
             n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == symbol
         ]

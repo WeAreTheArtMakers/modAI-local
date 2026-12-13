@@ -22,7 +22,7 @@ def choices(tools, task, targets):
         if (path != tools.workspace / name or path.suffix != ".py" or name in tools.protected
                 or path.stat().st_size > 64000):
             return [], []
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         local = []
         for token in tokenize.generate_tokens(io.StringIO(text).readline):
             if token.type != tokenize.NUMBER or not re.fullmatch(r"\d{1,9}", token.string):
@@ -76,7 +76,7 @@ def propose(harness, targets, turns):
     edits = {}
     for key, number in zip(keys, numbers):
         index = result[key]
-        if type(index) is not int or not 1 <= index <= len(rows):
+        if isinstance(index, bool) or not isinstance(index, int) or not 1 <= index <= len(rows):
             return None
         _, path, old, start, end = rows[index-1]
         if path in edits or number == old[start:end]:

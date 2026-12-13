@@ -34,7 +34,7 @@ def live(model, context):
 
 def resume(path, **identity):
     if path.exists():
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding='utf-8'))
         if data.get("identity") != identity:
             raise ValueError("Incompatible report. Choose a different path.")
         return data

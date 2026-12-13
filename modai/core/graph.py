@@ -15,6 +15,9 @@ from modai.security import PRIVACY_PROFILES, redact, secure_atomic_text, sensiti
 
 SUFFIXES = (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs")
 SKIP = {"node_modules", "vendor", "dist", "coverage", "build", "__pycache__", "venv"}
+# Only the installation's own generated checkouts. Other projects can have
+# legitimate packages named memory/runs or memory/validation.
+RUNTIME_MEMORY = Path(__file__).resolve().parents[2] / "memory"
 
 
 def _parse(name, text):
@@ -110,9 +113,13 @@ def project_graph(workspace: Path, query: str, profile="guarded", *, limit=20, f
     budget = 8_000_000
     scanned = 0
     skipped = 0
+    own_installation = workspace.resolve() == RUNTIME_MEMORY.parent
     for directory, dirs, files in os.walk(workspace):
         base = Path(directory)
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP and not (base / d).is_symlink())
+        if own_installation and base == workspace / "memory":
+            dirs[:] = [d for d in dirs if d not in {"runs", "validation"}]
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP
+                         and not (base / d).is_symlink())
         for filename in sorted(files):
             path = base / filename
             if path.suffix not in SUFFIXES or path.is_symlink() or sensitive_path(path, workspace, profile):

@@ -109,7 +109,15 @@ modai --auto-model --auto-mode --research --internet \
   "Find and reproduce one user-facing bug. Make the smallest fix. Keep existing tests unchanged."
 ```
 
-For an open-ended request to find and fix a bug, trusted local solo Auto Mode can run the repository's existing Python tests. It tries the C locale with Python UTF-8 mode disabled to catch platform-dependent failures. Each discovery pass runs for up to 180 seconds and stops at an application exception. MODAI reruns that exact test in a fresh copy before asking the model for an edit. Test-only failures are excluded from repair targets. If there is no reproducible exception, ordinary inspection continues.
+**How MODAI decides what to repair.** For a new, untargeted local solo review, MODAI connects Python functions to existing tests through imports and calls. It checks up to four hypotheses, with up to three related tests each. The first pass looks for locale-dependent reads of structured text, variable divisors and input conversions. It has a shared 45-second budget. Static matches only set priorities.
+
+A test must fail consistently in separate clean checkouts before the model gets an edit request. If a normal control passes, MODAI can run the same tests with Python's `EncodingWarning` treated as an error only at the selected parser input lines. This checks a portability risk that a normal run may miss. MODAI replays the group after each edit, follows the same failure across up to three lines and runs the full suite for clean delivery. It skips the priority pass on resume, with a pytest selector or with `MODAI_REVIEW_MAX_TESTS` set.
+
+If no candidate is confirmed, the resumable scan below continues. Repeated searches are skipped. A model claiming success without a reproduced failure cannot complete an open-ended repair. Use `modai --inspect-run RUN_ID` and look at `review_evidence` for the last 32 steps, including the hypothesis, test IDs, result and next action. An example sequence is `control → strict_encoding → clean_replay → candidate_verification → clean_delivery`.
+
+On a 16 GiB M1 Pro, three separate reviews of MODAI produced five verified UTF-8 edits across the supervisor, report reader and Python repair code. Auto selection used Qwen2.5-Coder 1.5B in LM Studio. The first attempt missed a restart branch, which led to grouped replay. [Measurements and limits of the experiment](docs/experiments/evidence-review.md)
+
+For an open-ended request to find and fix a bug, trusted local solo Auto Mode can run the repository's existing Python tests. It tries the C locale with Python UTF-8 mode disabled to catch platform-dependent failures. Each discovery pass runs for up to 180 seconds and stops at an application exception. MODAI reruns that exact test in a fresh copy before asking the model for an edit. Test-only failures are excluded from repair targets. If there is no reproducible exception, MODAI can inspect the source for further evidence.
 
 The model receives the failing expression and parameter names when the runtime provides them. MODAI can follow up to three distinct lines in the same file if the same exception moves. Clean delivery replays the selected test under the original failure conditions and runs the full discovered suite in the normal environment. Review the result with `modai --inspect-run RUN_ID`.
 
@@ -428,6 +436,14 @@ modai --auto-model --auto-mode --research --internet \
   --mode solo --num-ctx 4096 --cycles 3 \
   "Kullanıcıyı etkileyen bir hatayı bul, yeniden üret ve en küçük düzeltmeyi yap. Mevcut testleri değiştirme."
 ```
+
+**MODAI hangi hatayı onaracağına nasıl karar veriyor?** Hedef belirtilmeyen yeni bir yerel solo incelemede MODAI, Python işlevleriyle mevcut testleri içe aktarmalar ve işlev çağrıları üzerinden eşleştirir. Yapılandırılmış metinlerin sistem diline bağlı okunmasını, değişken bölenleri ve girdi dönüşümlerini inceler. Öncelikli incelemede toplam 45 saniyelik süre içinde en fazla dört olası sorun ve her biri için en fazla üç ilişkili test seçilir. Kodda bir örüntü bulunması yalnızca kontrol sırasını belirler.
+
+Modelden düzenleme istemeden önce MODAI hatayı ayrı temiz kopyalarda doğrular. Normal kontrol geçtiğinde aynı testlerde Python'un `EncodingWarning` uyarısını yalnızca seçilen dosya okuma satırlarında hataya dönüştürebilir. Böylece farklı sistemlerde ortaya çıkabilecek bir kodlama sorununu sınar. Düzenleme sonrasında test grubunu yineler, aynı hatayı üç ayrı satıra kadar izler ve temiz teslimde tüm test paketini çalıştırır. Devam eden bir oturumda, pytest filtresi varken veya `MODAI_REVIEW_MAX_TESTS` ayarlandığında bu ön incelemeyi atlar.
+
+Ön incelemede hata doğrulanamazsa aşağıdaki taramaya geçilir. Aynı arama tekrarlanmaz. Modelin başarı beyanı tek başına görevi tamamlamaz. `modai --inspect-run RUN_ID` çıktısındaki `review_evidence` alanında son 32 adımı, incelenen varsayımı, test kimliklerini, sonucu ve sıradaki işlemi görebilirsiniz.
+
+16 GiB M1 Pro'da üç ayrı incelemede gözetici, rapor okuyucu ve Python onarım kodunda toplam beş UTF-8 düzenlemesi doğrulandı. MODAI, LM Studio'daki Qwen2.5-Coder 1.5B'yi seçti. İlk denemede gözden kaçan yeniden başlatma yolu, ilişkili testlerin birlikte sınanmasıyla bulundu. [Ölçümler ve deneyin sınırları](docs/experiments/evidence-review.md)
 
 Yerel Auto Mode, hedef dosya belirtilmeden bir hata bulup düzeltmesi istendiğinde mevcut Python testlerini ayrı bir Git kopyasında çalıştırabilir. Bu akışta `--probe-inputs` gerekmez. Sistem diline bağlı hataları yakalamak için `LC_ALL=C` ve `PYTHONUTF8=0` kullanır. Her keşif turu en fazla 180 saniye sürer. MODAI, uygulama koduna ulaşan ilk istisnayı yeni bir kopyada aynı testle doğrular. Sadece test kodunda oluşan hataları onarım hedefi olarak seçmez. Tekrarlanabilir bir hata bulamazsa normal incelemeye devam eder.
 

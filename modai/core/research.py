@@ -239,7 +239,7 @@ def project_topics(workspace):
         path = workspace / "requirements.txt"
         try:
             if path.stat().st_size <= 65536:
-                for line in path.read_text().splitlines():
+                for line in path.read_text(encoding="utf-8").splitlines():
                     package = re.fullmatch(r"([\w.-]+)\s*[=~!<>.,0-9* ]*", line.strip())
                     if package and package[1].lower() in PACKAGES:
                         return [package[1].lower()]
@@ -293,7 +293,7 @@ def collect(workspace, task, selected=(), *, online=False):
             and not requirements.is_symlink()
             and requirements.stat().st_size <= 65536
         ):
-            dependencies = requirements.read_text().splitlines()
+            dependencies = requirements.read_text(encoding="utf-8").splitlines()
             for row in records:
                 if row.get("topic") in PACKAGES and row.get("text"):
                     for line in dependencies:

@@ -73,7 +73,7 @@ class ProductivityTests(unittest.TestCase):
         self.assertIn(json.dumps(schemas, ensure_ascii=False), fallback['messages'][0]['content'])
 
     def test_readme_is_reference_not_deliverables_or_readonly_instruction(self):
-        document = Path(__file__).parents[1].joinpath('README.md').read_text()
+        document = Path(__file__).parents[1].joinpath('README.md').read_text(encoding="utf-8")
         prompt = 'MODAI için modern bir landing page oluştur. Ürün bilgisi: # MODAI\n' + document
         agent = Orchestrator(Settings(), client=object())
         plan = agent.plan(prompt)  # object has no chat method: zero planner calls.
@@ -142,7 +142,7 @@ class ProductivityTests(unittest.TestCase):
             agent = Orchestrator(Settings(workspace=directory, think=True, debate_rounds=3, max_agents=12), client=client)
             with patch('orchestrator.RUNS', root / 'runs'):
                 agent.run_task('Build a responsive MODAI landing page')
-            state = json.loads(next((root / 'runs').glob('*/state.json')).read_text())
+            state = json.loads(next((root / 'runs').glob('*/state.json')).read_text(encoding="utf-8"))
             self.assertEqual(state['status'], 'completed')
             self.assertEqual(state['engine'], 'coding-harness')
             self.assertEqual(state['mode'], 'solo')

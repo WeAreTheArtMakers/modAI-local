@@ -105,7 +105,7 @@ def trial(app, folder, model, index, timeout):
     if len(paths) != 1:
         return dict(passed=False, reason="missing run", code=proc.returncode)
     path = paths.pop()
-    state = json.loads(path.read_text())
+    state = json.loads(path.read_text(encoding="utf-8"))
     patch = path.parent / "changes.patch"
     result = dict(
         passed=False,
@@ -263,14 +263,14 @@ def supervise(out, pid, model):
     with (out / "supervisor.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         path = out / "report.json"
-        initial = json.loads(path.read_text())
+        initial = json.loads(path.read_text(encoding='utf-8'))
         if initial["model"] != model or not 0 < initial["duration_target"] <= 86400:
             raise ValueError("Invalid endurance identity")
         if not 60 <= initial["interval"] <= 3600:
             raise ValueError("Invalid interval")
         print(now(), "Monitoring existing endurance worker", pid, flush=True)
         while True:
-            state = json.loads(path.read_text())
+            state = json.loads(path.read_text(encoding='utf-8'))
             if state["status"] == "finished" or (out / "stop-supervisor").exists():
                 return
             try:
@@ -279,7 +279,7 @@ def supervise(out, pid, model):
                 break
             time.sleep(10)
         # A final atomic save can race the process exit.
-        state = json.loads(path.read_text())
+        state = json.loads(path.read_text(encoding='utf-8'))
         if state["status"] == "finished" or (out / "stop-supervisor").exists():
             return
         for key in ("started", "model", "duration_target", "revision", "interval"):

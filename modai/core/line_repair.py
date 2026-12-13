@@ -73,7 +73,7 @@ def propose(harness, failure):
         or path.stat().st_size > 128000
     ):
         return None
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     if not 1 <= site <= len(lines):
         return None

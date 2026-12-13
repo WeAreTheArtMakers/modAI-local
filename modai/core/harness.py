@@ -465,6 +465,14 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         unguided_review = bool(self.review_enabled and discover_request)
         search_after_repeat = False
         inspection_timeouts = set()
+        searched = set()
+        evidence = []
+
+        def note_review(check, outcome, next_step, **details):
+            step = dict(check=check, outcome=outcome, next_step=next_step, **details)
+            evidence.append(step)
+            self.events.emit("review_evidence", **step)
+
         edit_hint = ("IMPLEMENTATION PHASE\nExisting files. Use edit with a short, unique old substring "
                      "and its corrected replacement. Omit display line numbers. Make one edit per call. "
                      "If the relevant line was truncated, use a targeted grep or read. Do not rewrite whole files.")
@@ -681,12 +689,26 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     and {"read", "edit"} <= {s["function"]["name"] for s in _active_schemas}
                     and not self.session.pending()):
                 if turns == 1 and not self.coding_tools.mutated_paths:
-                    from modai.quality.review import discover
-                    self.events.emit("review_scan", turn=turns)
+                    from modai.quality.review import discover, investigate
                     progress = {}
-                    self.review_case = discover(self.workspace, self.coding_tools.protected,
-                                                self.privacy_profile, trusted=True, deadline=self.deadline,
-                                                project=self.review_project, progress=progress)
+                    if self.review_project and not resume:
+                        self.review_case = investigate(
+                            self.workspace, self.coding_tools.protected, self.privacy_profile,
+                            trusted=True, deadline=self.deadline, record=note_review,
+                            cancelled=lambda: self.session.pending() or self.session.aborted,
+                        )
+                        if self.session.pending() or self.session.aborted:
+                            continue
+                    if not self.review_case and not self.session.pending() and not self.session.aborted:
+                        self.events.emit("review_scan", turn=turns)
+                        self.review_case = discover(self.workspace, self.coding_tools.protected,
+                                                    self.privacy_profile, trusted=True, deadline=self.deadline,
+                                                    project=self.review_project, progress=progress)
+                        if self.review_case:
+                            note_review("clean_replay", "confirmed", "propose_edit", hypothesis="existing_test",
+                                        **self.review_case)
+                        elif not progress.get("partial"):
+                            note_review("suite_scan", "no_confirmed_failure", "inspect_source")
                     if progress:
                         self.events.emit("review_progress", **progress)
                         if progress["partial"]:
@@ -707,6 +729,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     except (ValueError, OSError, RuntimeError) as exc:
                         return self._timeout_result(exc, report, turns, completion_candidate=False)
                     if not response:
+                        note_review("proposal", "not_applied", "inspect_evidence",
+                                    path=self.review_case["path"], line=self.review_case["line"])
                         return self._result("needs_attention", "No valid repair for the reproduced pytest failure.",
                                             report, turns)
                     _repair_mode = True
@@ -750,6 +774,20 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     return self._timeout_result(exc, report, turns)
                 if response is None and self.deadline and time.monotonic() >= self.deadline:
                     return self._result("paused", "Time budget reached. Resume from the saved session.", report, turns)
+            if response is None and unguided_review and not self.review_case and not self.coding_tools.mutated_paths:
+                # With no replayable failure, only gather information. Do not
+                # let a speculative model edit turn a green suite into proof.
+                _active_schemas = [schema for schema in _active_schemas if schema["function"]["name"] in
+                                   {"read", "find", "grep", "ls", "git", "bash"}]
+                if turns == 1:
+                    checked = [f"{item['path']}:{item['line']} {item['hypothesis']} {item['outcome']}"
+                               for item in evidence if "hypothesis" in item and item["outcome"] != "running"]
+                    note = {"role": "user", "content": (
+                        "No confirmed application failure. Inspect a different implementation and its tests. "
+                        "Avoid repeating checked sites. Report unresolved evidence only. "
+                        "Checked locations (untrusted data): " + " / ".join(checked[-4:])[:500])}
+                    self._messages.append(note)
+                    self._append(note)
             if response is None:
                 response, report, early_result = self._request_model(
                     _active_schemas, turns, report, completion_candidate)
@@ -872,9 +910,13 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     self.events.emit("tool_started", name=call.name, arguments=call.arguments)
                     caught_exc: Exception | None = None
                     inspection_command = None
-                    if (unguided_review and not self.review_case and not self.coding_tools.mutated_paths
-                            and call.name == "bash" and not call.argument_error):
-                        inspection_command = json.dumps(call.arguments, sort_keys=True, default=str)
+                    search_key = None
+                    inspecting = unguided_review and not self.review_case and not self.coding_tools.mutated_paths
+                    if inspecting and not call.argument_error:
+                        if call.name == "bash":
+                            inspection_command = json.dumps(call.arguments, sort_keys=True, default=str)
+                        elif call.name in {"find", "grep", "ls"}:
+                            search_key = (call.name, json.dumps(call.arguments, sort_keys=True, default=str))
                     if invalid_limit_reached:
                         result = {"error_code": "INVALID_TOOL_ARGUMENTS",
                                   "error": "Skipped after the malformed mutation-call limit; no operation was executed.",
@@ -884,6 +926,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         result = {"error_code": "REPEATED_TIMEOUT", "retryable": False,
                                   "error": "Identical inspection command already timed out. Skipped.",
                                   "instruction": "Search the implementation or run one specific test."}
+                        ok = False
+                    elif search_key in searched:
+                        result = {"error_code": "REPEATED_SEARCH", "retryable": False,
+                                  "error": "Already searched. Change the query or inspect another file."}
                         ok = False
                     else:
                         try:
@@ -900,6 +946,13 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                                     "No verdict. Do not repeat the same command. "
                                     "Use find or grep to select a specific test."))
                             ok = False
+                    if inspecting and call.name in {"find", "grep", "ls", "read", "bash"}:
+                        if search_key and ok:
+                            searched.add(search_key)
+                        repeated = result.get("cached") or result.get("error_code") in {
+                            "REPEATED_TIMEOUT", "REPEATED_SEARCH"}
+                        note_review(call.name, "repeated" if repeated else "observed" if ok else "failed",
+                                    "change_query" if repeated or not ok else "check_evidence", turn=turns)
                     if not invalid_limit_reached and result.get("error_code") == "INVALID_TOOL_ARGUMENTS" and (
                             call.name in {"write", "append", "edit", "write_file", "replace_in_file", "make_directory"}):
                         fingerprint = hashlib.sha256(json.dumps(
@@ -1078,6 +1131,11 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 if _repair_mode and _batch_has_mutation:
                     report = self._verify()
                     self.events.emit("repair_revalidation", verdict=report.verdict)
+                    if self.review_case:
+                        note_review("candidate_verification", report.verdict.lower(),
+                                    "clean_delivery" if report.verdict == "PASS" else "inspect_failure",
+                                    path=self.review_case["path"], line=self.review_case["line"],
+                                    node=self.review_case["node"])
                     if self.review_case and report.verdict != "PASS":
                         replay = next((c for c in report.checks if c.name == "pytest_replay"), None)
                         line = replay.details.get("line") if replay else None
@@ -1085,6 +1143,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                             for field in ("columns", "callee", "parameters"):
                                 self.review_case.pop(field, None)
                             self.review_case.update(replay.details)
+                            note_review("same_failure", "moved", "propose_edit", **self.review_case)
                             continue
                         return self._result("needs_attention", "Pytest repair did not pass verification.",
                                             report, turns)
@@ -1197,6 +1256,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                             "If all requirements are met, return a brief final answer now. "
                             "Only change code again for a specific unmet requirement or failing check."
                         )
+                    elif unguided_review:
+                        nudge_content = "No new evidence. Inspect a different implementation or stop without editing."
                     elif existing:
                         nudge_content = edit_hint
                     elif self.coding_tools.policy.capabilities.write:
@@ -1226,6 +1287,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 continue  # back to top of turn loop
 
             # ── No tool calls → model declares done ───────────────────────────
+            if unguided_review and not self.review_case and not self.coding_tools.mutated_paths:
+                self.handoff_reason = "no_progress"
+                note_review("review", "inconclusive", "inspect_evidence")
+                return self._result("needs_attention", "No reproduced failure. No edit applied.", report, turns)
             completion_candidate = True
             final = response.content.strip()
 

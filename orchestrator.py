@@ -1276,6 +1276,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if event.kind == "tool_started":
                 activity["tool"] = data.get("name", "")
             material_change = True
+        if event.kind == "review_evidence":
+            state["review_evidence"] = [*state.get("review_evidence", []), dict(data)][-32:]
+            material_change = True
+            site = f" · {data['path']}:{data['line']}" if "path" in data else ""
+            self.event("score", f"EVIDENCE · {data['check']} · {data['outcome']}{site} → {data['next_step']}")
         if event.kind == "review_scan":
             state["review_progress"] = {"partial": True}
             material_change = True
@@ -2254,6 +2259,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 delivery = clean_delivery.replay(Path(state["workspace"]), candidate, state, self.settings.privacy_profile,
                                                  trusted=True, deadline=self.deadline)
                 state["delivery"] = delivery
+                if state.get("review_case"):
+                    state["review_evidence"] = [*state.get("review_evidence", []), dict(
+                        check="clean_delivery", outcome=delivery["verdict"].lower(),
+                        next_step="export_patch" if delivery["verdict"] == "PASS" else "inspect_failure",
+                        sha256=delivery["sha256"])][-32:]
                 summary = delivery["verdict"] + f" · {delivery['seconds']:.2f}s"
                 if "pytest_workers" in delivery:
                     summary += f" · pytest x{delivery['pytest_workers']} ({delivery['pytest_mode']})"
@@ -4786,6 +4796,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'delivery': state.get('delivery'), 'handoff': state.get('handoff'),
                 'review_retries': state.get('review_retries', []),
                 'review_progress': state.get('review_progress'),
+                'review_evidence': state.get('review_evidence', []),
                 'project_index': state.get('project_index'),
                 'repair_memory': state.get('repair_memory'),
                 'llamacpp': state.get('llamacpp'), 'research': state.get('research', []),

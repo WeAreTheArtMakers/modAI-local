@@ -14,7 +14,7 @@ def test_responsive_site_generates_cli_arguments_and_has_timed_chapters(lang):
     site = Path(__file__).resolve().parents[1] / "site"
     film = "modai-en.mp4" if lang == "en" else "modai.mp4"
     assert (site / film).read_bytes()[4:8] == b"ftyp"
-    assert (site / f"{lang}.vtt").read_text().startswith("WEBVTT")
+    assert (site / f"{lang}.vtt").read_text(encoding="utf-8").startswith("WEBVTT")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page(reduced_motion="reduce")

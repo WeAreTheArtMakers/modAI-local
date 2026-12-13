@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -47,9 +48,10 @@ def location(failure):
     return result
 
 
-def _run(root, baseline, deadline, node="", *, scan=None):
+def _run(root, baseline, deadline, node="", *, scan=None, warning_site=None):
     limit = min(30 if node else 180, pytest_seconds(deadline))
-    # Only vary the default file encoding. Keep the control channel UTF-8.
+    nodes = list(node) if isinstance(node, (list, tuple)) else [node] if node else []
+    # Keep the control channel UTF-8 even under the alternate locale.
     env = dict(
         replay_env(),
         LC_ALL="C",
@@ -65,17 +67,17 @@ def _run(root, baseline, deadline, node="", *, scan=None):
         cmd = [
             sys.executable,
             "-B",
+            *(["-X", "warn_default_encoding"] if warning_site else []),
             "-X",
             "utf8=0",
             str(Path(__file__).with_name("review_runner.py")),
             str(report),
             str(limit),
         ]
-        if node:
-            cmd.append(node)
+        cmd.extend(nodes)
         # A hard timeout must not leave project subprocesses writing to
         # a checkout that is about to be removed.
-        data = json.dumps(dict(protected=list(baseline), scan=scan)).encode()
+        data = json.dumps(dict(protected=list(baseline), scan=scan, warning_site=warning_site)).encode()
         with subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.PIPE,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               start_new_session=os.name == "posix") as proc:
@@ -101,7 +103,7 @@ def _run(root, baseline, deadline, node="", *, scan=None):
         if isinstance(result, dict):
             if proc.returncode == 1:
                 return result.get("failure"), False
-            if node and result.get("passed") == [node]:
+            if nodes and result.get("passed") == nodes:
                 return None, True
         return None, None
 
@@ -135,6 +137,105 @@ def _scan_config(project, head, baseline, profile):
                     cap=int(cap) if cap.isdecimal() and len(cap) <= 7 else 0)
     except (OSError, ValueError, ImportError):
         return None
+
+
+def _warning_site(case):
+    if "warning_lines" not in case:
+        if case.get("exception") == "EncodingWarning":
+            raise ValueError("Missing encoding diagnostic")
+        return None
+    lines = case["warning_lines"]
+    module = case["path"].removesuffix(".py").replace("/", ".")
+    if (not all(part.isidentifier() for part in module.split(".")) or not isinstance(lines, list)
+            or not 1 <= len(lines) <= 8 or case.get("line") not in lines
+            or any(not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= 1_000_000 for n in lines)):
+        raise ValueError("Invalid diagnostic scope")
+    return module, lines
+
+
+def _selected(case, baseline):
+    nodes = case.get("nodes", [case["node"]])
+    if (not isinstance(nodes, list) or not 1 <= len(nodes) <= 3 or case["node"] not in nodes
+            or not all(_test_id(n, baseline) for n in nodes) or len(set(nodes)) != len(nodes)):
+        raise ValueError("Invalid protected test group")
+    return nodes
+
+
+def _check_candidate(root, baseline, profile, candidate, deadline, record, cancelled):
+    """Run one protected control, then independently reproduce the exact failure."""
+    name = candidate["path"]
+    nodes = _selected(candidate, baseline)
+
+    def trial(site):
+        if cancelled() or time.monotonic() >= deadline:
+            raise ValueError("Review interrupted")
+        with tempfile.TemporaryDirectory(prefix="modai-evidence-") as tmp:
+            clone = isolated_copy(root, Path(tmp).resolve(), {})
+            outcome = _run(clone, baseline, deadline, nodes, warning_site=site)
+            if integrity(clone, baseline).verdict != "PASS":
+                raise ValueError("Test baseline changed")
+            return outcome
+
+    record("control", "running", "reproduce", **candidate)
+    failure, passed = trial(None)
+    site = None
+    if passed and "warning_lines" in candidate:
+        site = _warning_site(candidate)
+        record("control", "passed", "strict_encoding", **candidate)
+        failure, passed = trial(site)
+    if not failure:
+        record("strict_encoding" if site else "control", "not_reproduced" if passed else "inconclusive",
+               "next_candidate", **candidate)
+        return None
+    error = failure.get("exception")
+    node = failure.get("node")
+    path = root / name
+    if (node not in nodes or failure.get("path") != name or name in baseline
+            or test_file(name) or not path.is_relative_to(root) or path.resolve() != path
+            or not path.is_file() or sensitive_path(path, root, profile) or not location(failure)
+            or not isinstance(error, str) or not error.isidentifier() or len(error) > 64
+            or not 1 <= failure["line"] <= len(path.read_bytes().splitlines())
+            or (site and (error != "EncodingWarning" or failure["line"] not in site[1]
+                          or failure.get("callee") != "read_text" or "encoding" not in failure.get("parameters", [])))):
+        record("attribution", "unrelated", "next_candidate", **candidate)
+        return None
+    case = dict(node=node, nodes=nodes, path=name, exception=error, **location(failure))
+    if site:
+        case["warning_lines"] = site[1]
+    observed = dict(candidate, node=node, line=case["line"], exception=error)
+    record("strict_encoding" if site else "control", "failed", "clean_replay", **observed)
+    again, _ = trial(site)
+    if again != failure:
+        record("clean_replay", "inconsistent", "next_candidate", **observed)
+        return None
+    record("clean_replay", "confirmed", "propose_edit", **observed)
+    return case
+
+
+def investigate(root, baseline, profile, *, trusted, deadline, record, cancelled):
+    """A small independent budget. Never expand a user's test selector or slice."""
+    if not trusted:
+        raise PermissionError("Investigation requires trusted project commands")
+    from modai.quality.review_plan import hypotheses
+    if (os.getenv("MODAI_REVIEW_MAX_TESTS") or replay_env()["PYTEST_ADDOPTS"]
+            or not baseline or cancelled()):
+        return None
+    end = time.monotonic() + 45
+    if deadline is not None:
+        end = min(end, deadline)
+    if end <= time.monotonic():
+        return None
+    for candidate in hypotheses(root, baseline, profile):
+        if time.monotonic() >= end or cancelled():
+            break
+        try:
+            case = _check_candidate(root, baseline, profile, candidate, end, record, cancelled)
+        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+            record("trial", "inconclusive", "next_candidate", **candidate)
+            continue
+        if case:
+            return case
+    return None
 
 
 def discover(root, baseline, profile, *, trusted, deadline=None, project=None, progress=None):
@@ -201,18 +302,24 @@ def replay(root, baseline, case, *, trusted, deadline=None):
     node = case.get("node") if isinstance(case, dict) else None
     if trusted and _test_id(node, baseline) and integrity(root, baseline).verdict == "PASS":
         try:
-            failure, passed = _run(root, baseline, deadline, node)
+            site = _warning_site(case)
+            nodes = _selected(case, baseline)
+            failure, passed = _run(root, baseline, deadline, nodes, warning_site=site)
             if passed:
-                return CheckResult("pytest_replay", "PASS", [], {"node": node, "locale": "C"})
+                return CheckResult("pytest_replay", "PASS", [], {"node": node, "nodes": nodes, "locale": "C",
+                                   "strict_encoding": bool(site)})
             if (
                 isinstance(failure, dict)
-                and all(failure.get(key) == case.get(key) for key in ("path", "node", "exception"))
+                and failure.get("node") in nodes
+                and all(failure.get(key) == case.get(key) for key in ("path", "exception"))
+                and (not site or (failure.get("line") in site[1] and failure.get("callee") == "read_text"))
                 and location(failure)
             ):
                 return CheckResult(
-                    "pytest_replay", "FAIL", ["Same exception in the selected test"], location(failure)
+                    "pytest_replay", "FAIL", ["Same exception in the selected test"],
+                    dict(location(failure), node=failure["node"])
                 )
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             pass
     return CheckResult(
         "pytest_replay", "FAIL", ["Original pytest failure did not pass in the same locale"]

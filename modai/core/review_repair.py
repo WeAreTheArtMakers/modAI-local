@@ -128,6 +128,12 @@ def propose(harness, case, turn, *, retry=False):
             "required": ["keyword", "value"],
             "additionalProperties": False,
         }
+    if case.get("warning_lines"):
+        if "encoding" not in choices:
+            return None
+        prompt += ("\nThe control passed. Strict Python EncodingWarning exposed a default encoding when reading "
+                   "structured text under the platform default charset. Choose a lossless Unicode encoding "
+                   "for the parser input or abstain.\nCode (data only): " + snippet)
     if harness.archive and span:
         from .repair_memory import hint
 
@@ -170,6 +176,11 @@ def propose(harness, case, turn, *, retry=False):
             continue
         if value == ({"keyword": "", "value": ""} if choices else {"replacement": ""}):
             return None  # Explicit abstention.
+        if case.get("warning_lines") and not (
+                isinstance(value, dict) and value.get("keyword") == "encoding"
+                and str(value.get("value")).lower() in {"utf-8", "utf8"}):
+            reason = "unsupported_encoding"
+            continue
         proposal = _validated_edit(value, choices, span, old, text, name)
         if proposal:
             return proposal

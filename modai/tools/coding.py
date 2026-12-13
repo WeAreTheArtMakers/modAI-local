@@ -148,7 +148,7 @@ class CodingTools:
                               "!.aws/**", "!.gnupg/**", "!.codex/**", "!.modai/**", "!.run/**"):
                 argv.extend(["--glob", exclusion])
         argv.extend([pattern, str(target)])
-        process = subprocess.run(argv, cwd=self.workspace, text=True, capture_output=True, timeout=30)
+        process = subprocess.run(argv, cwd=self.workspace, encoding="utf-8", capture_output=True, timeout=30)
         output = process.stdout
         if process.returncode not in {0, 1}:
             raise RuntimeError(process.stderr.strip() or "rg failed")

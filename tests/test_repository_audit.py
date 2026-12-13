@@ -87,7 +87,7 @@ def test_doc_variant_reproduced_and_repaired(tmp_path, monkeypatch):
     )
     protected = {test.name: hashlib.sha256(test.read_bytes()).hexdigest()}
     assert discover(root, protected, "guarded", trusted=True) is None
-    (root / "README.md").write_text("Visit İstanbul")
+    (root / "README.md").write_text("Visit İstanbul", encoding="utf-8")
     with pytest.raises(PermissionError):
         discover(root, protected, "guarded", trusted=False)
     contract = discover(root, protected, "guarded", trusted=True)
@@ -115,7 +115,7 @@ def test_doc_variant_reproduced_and_repaired(tmp_path, monkeypatch):
 
 def test_no_repair_with_failing_control(tmp_path):
     root = tmp_path.resolve()
-    (root / "README.md").write_text("İstanbul")
+    (root / "README.md").write_text("İstanbul", encoding="utf-8")
     (root / "lookup.py").write_text(
         "def labels(value):\n    text = value.lower()\n    return ['city'] if value == 'istanbul' else []\n"
     )
@@ -139,7 +139,7 @@ def test_reject_wrong_or_overbroad_repair():
 @pytest.mark.parametrize("other", ["['foreign']", "['city', 'new']", "None"])
 def test_different_result_is_not_a_missing_label(tmp_path, other):
     root = tmp_path.resolve()
-    (root / "README.md").write_text("İstanbul")
+    (root / "README.md").write_text("İstanbul", encoding="utf-8")
     (root / "lookup.py").write_text(
         f"def labels(value):\n    text = value.lower()\n    return ['city'] if text == 'istanbul' else {other}\n"
     )
@@ -154,14 +154,14 @@ def test_documentation_must_be_local_and_small(tmp_path):
 
     root = tmp_path.resolve()
     source = root / "unrelated"
-    source.write_text("İstanbul")
+    source.write_text("İstanbul", encoding="utf-8")
     doc = root / "README.md"
     doc.symlink_to(source)
     assert not documented_words(root)
     doc.unlink()
-    doc.write_text("İstanbul" + " " * 512000)
+    doc.write_text("İstanbul" + " " * 512000, encoding="utf-8")
     assert not documented_words(root)
-    doc.write_text("İstanbul, Welcome")
+    doc.write_text("İstanbul, Welcome", encoding="utf-8")
     assert documented_words(root) == {"istanbul": "İstanbul"}
 
 

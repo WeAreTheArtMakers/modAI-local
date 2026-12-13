@@ -1,0 +1,111 @@
+"""Rank source/test relationships for a bounded, read-only investigation.
+
+Static signals only decide which existing tests to execute. A hypothesis is
+never a failure, and no project code is imported into the planner.
+"""
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+from modai.core.decisions import test_file
+from modai.core.graph import project_graph
+from modai.security import redact, sensitive_path
+
+
+def _functions(root, path, profile):
+    source = root / path
+    try:
+        if (not source.is_relative_to(root) or source.resolve() != source or source.suffix != ".py"
+                or source.stat().st_size > 256000 or sensitive_path(source, root, profile)
+                or not path.isprintable() or redact(path) != path):
+            return []
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        return [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    except (OSError, ValueError, SyntaxError, RecursionError, RuntimeError):
+        return []
+
+
+def _calls(fn):
+    for call in ast.walk(fn):
+        if isinstance(call, ast.Call):
+            yield call, getattr(call.func, "attr", None) or getattr(call.func, "id", "")
+
+
+def _signals(fn):
+    # A locale-sensitive file read feeding a source or structured text parser
+    # has an additional, independently runnable Python diagnostic.
+    readers = {}
+    supported = set()
+    for stmt in ast.walk(fn):
+        if isinstance(stmt, (ast.Assign, ast.Return, ast.Expr)) and stmt.lineno == stmt.end_lineno:
+            supported.add(stmt.lineno)
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            readers[stmt.targets[0].id] = stmt.value
+    for call, symbol in _calls(fn):
+        if symbol in {"parse", "loads"} and call.args and isinstance(call.func, ast.Attribute):
+            owner = call.func.value
+            if not isinstance(owner, ast.Name) or (owner.id, symbol) not in {
+                    ("ast", "parse"), ("json", "loads"), ("tomllib", "loads")}:
+                continue
+            arg = call.args[0]
+            read = readers.get(arg.id) if isinstance(arg, ast.Name) else arg
+            if (isinstance(read, ast.Call) and not read.args and not read.keywords
+                    and isinstance(read.func, ast.Attribute) and read.func.attr == "read_text"
+                    and read.lineno in supported and read.lineno == read.end_lineno):
+                yield 0, "implicit_text_encoding", read.lineno
+        if symbol in {"int", "float", "loads", "fromisoformat"} and call.args:
+            if not isinstance(call.args[0], ast.Constant):
+                yield 2, "input_conversion", call.lineno
+    for op in ast.walk(fn):
+        if (isinstance(op, ast.BinOp) and isinstance(op.op, (ast.Div, ast.FloorDiv, ast.Mod))
+                and not isinstance(op.right, ast.Constant)):
+            yield 1, "variable_divisor", op.lineno
+
+
+def hypotheses(root: Path, baseline, profile, *, limit=4):
+    """Favor direct calls in protected tests, then diversify across modules."""
+    rows = project_graph(root, "", profile, limit=600, full_edges=True)["matches"]
+    tests = {}
+    ranked = []
+    for row in rows:
+        name = row["path"]
+        if name in baseline or test_file(name) or not name.endswith(".py"):
+            continue
+        linked = [t for t in row["used_by"] if t in baseline and test_file(t) and t.endswith(".py")]
+        if not linked:
+            continue
+        for fn in _functions(root, name, profile):
+            signals = list(_signals(fn))
+            if not signals:
+                continue
+            rank, signal, line = min(signals)
+            lines = tuple(sorted({pos for _, reason, pos in signals if reason == signal}))[:8]
+            for path in linked:
+                if path not in tests:
+                    tests[path] = [(t.name, {s for _, s in _calls(t)})
+                                   for t in _functions(root, path, profile)
+                                   if t.name.startswith("test_") and not t.decorator_list]
+                for test, calls in tests[path]:
+                    if fn.name in calls:
+                        node = f"{path}::{test}"
+                        if len(node) <= 320 and redact(node) == node and not node.startswith(("-", "@")):
+                            ranked.append((rank, len(calls), name, line, node, signal, lines))
+    ranked.sort()
+    seen = set()
+    plan = []
+    for _, _, path, line, node, signal, lines in ranked:
+        if path in seen or node in seen:
+            continue
+        # Include sibling tests for the same call site. A short happy path
+        # can leave a restart or recovery branch completely unexercised.
+        nodes = list(dict.fromkeys(other[4] for other in ranked if other[4] not in seen
+                                  and other[2:4] == (path, line) and other[5] == signal))[:3]
+        seen.update([path, *nodes])
+        item = dict(path=path, line=line, node=node, nodes=nodes, hypothesis=signal)
+        if signal == "implicit_text_encoding":
+            item["warning_lines"] = list(lines)
+        plan.append(item)
+        if len(plan) >= limit:
+            break
+    return plan

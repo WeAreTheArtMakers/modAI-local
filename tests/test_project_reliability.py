@@ -149,7 +149,7 @@ def test_review_fresh_context_usage_and_rollback(root, review, passed):
     runner = agent(root, [write("total = 3\n"), reply("WRITER_CLAIM"), reply(review)])
     runner.independent = True
     runner.run_task("Fix prices.py", write_allowed=True)
-    state = json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text())
+    state = json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text(encoding="utf-8"))
     assert (state["status"] == "completed") == passed
     assert state["usage"]["local_tokens"] == 20
     assert (root / "prices.py").read_text() == ("total = 3\n" if passed else "total = 0\n")
