@@ -113,7 +113,7 @@ def inherit(root, state, runs, profile):
     if (Path(key).name!=key or key in (".","..") or patch.resolve()!=patch
             or (folder/"state.json").resolve()!=folder/"state.json"):
         raise ValueError("Invalid dependency path")
-    previous = json.loads((folder/"state.json").read_text())
+    previous = json.loads((folder/"state.json").read_text(encoding="utf-8"))
     if (previous["status"]!="completed" or previous["verification"].get("verdict")!="PASS"
             or previous["workspace"]!=state["workspace"] or previous["base_commit"]!=state["base_commit"]
             or hashlib.sha256(patch.read_bytes()).hexdigest()!=parent["sha256"]):

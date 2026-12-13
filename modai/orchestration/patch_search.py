@@ -31,7 +31,7 @@ def load_run(source, runs, key, *, checkpoint=False):
     path = folder / "state.json"
     if path.resolve() != path or path.stat().st_size > 2_000_000:
         raise ValueError("Invalid run path")
-    state = json.loads(path.read_text())
+    state = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(state, dict)
         or state.get("status")
@@ -115,7 +115,7 @@ def checkpoint_source(folder, state, target):
         or manifest.stat().st_size > 1_000_000
     ):
         raise ValueError("Invalid checkpoint journal")
-    saved = json.loads(manifest.read_text())
+    saved = json.loads(manifest.read_text(encoding="utf-8"))
     name = target.relative_to(folder / "checkout").as_posix()
     expected = saved.get("hashes", {}).get(name, "")
     if (

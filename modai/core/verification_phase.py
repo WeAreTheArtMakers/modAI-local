@@ -48,28 +48,35 @@ class VerificationPhase:
 
     def _verify(self) -> Any:
         baseline = self.coding_tools.protected
-        if baseline is not None:
+        if baseline is not None or self.review_case:
             from modai.quality.independent import integrity
             from modai.quality.project import VerificationReport
-            check = integrity(self.workspace, baseline)
+            check = integrity(self.workspace, baseline or {})
             if check.verdict == "PASS" and self.probes and self.probes.get("audit_line"):
                 # Reject a still-crashing edit before paying for an entire suite.
                 # A green preflight never replaces the independent checks below.
                 from modai.quality.probes import run_cases
                 check = run_cases(self.workspace, self.probes, self.privacy_profile,
                                   self.allow_project_commands)
+            if check.verdict == "PASS" and self.review_case:
+                from modai.quality.review import replay
+                check = replay(self.workspace, baseline or {}, self.review_case,
+                               trusted=self.allow_project_commands, deadline=self.deadline)
             if check.verdict == "FAIL":
                 report = VerificationReport("FAIL", [check], 0, sorted(self.coding_tools.mutated_paths))
                 self.session.append({"type": "verification", "report": report.as_dict()})
                 self.events.emit("verification_finished", **report.as_dict())
                 return report
-        key = None if self.probes or getattr(self, "parent_contracts", []) else self._verification_key()
+        key = None if self.probes or self.review_case or getattr(self, "parent_contracts", []) else self._verification_key()
         cached = getattr(self, '_verification_cache', None)
         if (key and cached and cached[0] == key and cached[2].verdict == 'PASS'
                 and time.monotonic() - cached[1] < 30):
             self.events.emit('verification_reused', sequence=cached[2].sequence, reason='unchanged content hash')
             return cached[2]
-        report = self.verifier.verify(sorted(self.coding_tools.mutated_paths))
+        options = {"pytest_node": self.review_case["node"]} if self.review_enabled and self.review_case else {}
+        report = self.verifier.verify(sorted(self.coding_tools.mutated_paths), **options)
+        if self.review_case:
+            report.checks.append(check)
         if (report.verdict == 'PASS' and self.max_write_chars > 4000
                 and 'landing-page-design' in self.active_skills):
             from modai.quality.calibration import calibrate
@@ -228,7 +235,6 @@ class VerificationPhase:
         # Extract class names and ID from selector
         class_names = re.findall(r"\.([\w-]+)", selector)
         id_match = re.search(r"#([\w-]+)", selector)
-        tag_match = re.match(r"^([a-z][\w-]*)", selector)
 
         candidates: list[tuple[int, str, int, int, str]] = []
         # priority bucket: 0=exact-full-selector, 1=class-in-css, 2=id-in-css, 3=style-block

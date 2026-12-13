@@ -50,7 +50,7 @@ DONE = {"message": {"content": "Verified.", "tool_calls": []}}
 
 
 def read_state():
-    return json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text())
+    return json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text(encoding="utf-8"))
 
 
 def test_hierarchy_and_scope(project):

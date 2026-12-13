@@ -89,7 +89,7 @@ def locate(root, profile, data_flow=False, *, deadline=None):
         or output.stat().st_size > 16000000
     ):
         raise ValueError("Check pytest collection, environment and trace size")
-    records, flow = json.loads(output.read_text())
+    records, flow = json.loads(output.read_text(encoding="utf-8"))
     report = dict(
         tests=len(records),
         failures=sum(r[1] for r in records),

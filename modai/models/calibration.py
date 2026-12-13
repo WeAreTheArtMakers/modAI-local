@@ -196,7 +196,7 @@ def recommended(settings, available, probe):
     try:
         if not path.is_file() or path.stat().st_size > 256000:
             return []
-        report = json.loads(path.read_text())
+        report = json.loads(path.read_text(encoding="utf-8"))
         if not any(row["model"] in available and row["status"] == "pass" for row in report["results"]):
             return []
         rows, _ = inventory(settings)

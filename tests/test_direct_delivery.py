@@ -291,7 +291,7 @@ def test_real_export_requires_clean_replay(cart, monkeypatch, passes, capsys):
     writer.isolate = writer.protect_tests = True
     writer.run_task("Fix prices.py", write_allowed=True)
     record = next(runs.glob("*/state.json"))
-    state = json.loads(record.read_text())
+    state = json.loads(record.read_text(encoding="utf-8"))
     assert (state["status"] == "completed") == passes
     assert (state["delivery"]["verdict"] == "PASS") == passes
     assert (record.parent / "changes.patch").exists() == passes
@@ -385,7 +385,7 @@ def test_isolated_solo_stops_after_one_edit_only_with_evidence(cart, monkeypatch
     assert not client.chat.called
     assert orchestrator.main(["--trust-project-commands", *args]) == 0
     assert client.chat.call_count == 1
-    record = json.loads(next(runs.glob("*/state.json")).read_text())
+    record = json.loads(next(runs.glob("*/state.json")).read_text(encoding="utf-8"))
     assert record["delivery"]["verdict"] == "PASS"
     assert record["verification"]["sequence"] >= 2
     assert not git(root, "status", "--porcelain")

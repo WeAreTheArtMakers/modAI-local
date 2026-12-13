@@ -97,11 +97,11 @@ def test_end_to_end_frozen_acceptance_and_learning(repo):
     runner.accept_target, runner.oracle, runner.counterexamples = "billing.py:total", "sum", True
     runner.run_task("Fix billing.py", write_allowed=True)
     folder = next(orchestrator.RUNS.iterdir())
-    state = json.loads((folder / "state.json").read_text())
+    state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
     assert state["status"] == "completed"
     assert state["initial_acceptance"]["verdict"] == "FAIL"
     assert any(c["name"] == "acceptance" and c["verdict"] == "PASS" for c in state["verification"]["checks"])
-    assert json.loads((folder / "acceptance.json").read_text()) == state["probes"]
+    assert json.loads((folder / "acceptance.json").read_text(encoding="utf-8")) == state["probes"]
     assert not git(repo, "status", "--porcelain")
     book = Continuity(LongMemory(repo, "guarded"), repo, "guarded")
     assert report(book, root=folder / "checkout")["repairs"][0]["valid"]

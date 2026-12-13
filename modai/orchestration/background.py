@@ -106,7 +106,7 @@ def jobs(base, workspace):
         file = folder / "status.json"
         if not file.is_file() or file.resolve() != file:
             continue
-        row = json.loads(file.read_text())
+        row = json.loads(file.read_text(encoding="utf-8"))
         if row["workspace"] != str(workspace):
             continue
         if sys.platform == "darwin":
@@ -119,7 +119,7 @@ def jobs(base, workspace):
                     timeout=5,
                 )
                 if info.returncode or "state = not running" in info.stdout:
-                    row = json.loads(file.read_text())
+                    row = json.loads(file.read_text(encoding="utf-8"))
                     if row["status"] in {"queued", "running"}:
                         row["status"] = "interrupted"
             elif (
@@ -141,9 +141,9 @@ def worker(folder):
     import orchestrator
 
     path = folder / "args.json"
-    argv = json.loads(path.read_text())
+    argv = json.loads(path.read_text(encoding="utf-8"))
     path.unlink()
-    state = json.loads((folder / "status.json").read_text())
+    state = json.loads((folder / "status.json").read_text(encoding="utf-8"))
     state.update(status="running", started=int(time.time()))
     save(folder, state)
 

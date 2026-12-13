@@ -30,7 +30,7 @@ class TaskQueue:
         for path in sorted(self.folder.glob("*.json")):
             if path.is_symlink():
                 raise ValueError("Invalid queue entry")
-            job = json.loads(path.read_text())
+            job = json.loads(path.read_text(encoding='utf-8'))
             if job["id"] != path.stem or job["workspace"] != str(self.root):
                 raise ValueError("Queue entry does not belong to this project")
             yield job
@@ -122,7 +122,7 @@ class TaskQueue:
                         if Path(run).name != run or run in (".", ".."):
                             raise ValueError("Invalid queued run")
                         folder = self.runs / run
-                        state = json.loads((folder / "state.json").read_text())
+                        state = json.loads((folder / "state.json").read_text(encoding='utf-8'))
                         if (
                             state.get("workspace") != job["workspace"]
                             or state.get("task") != job["task"]
@@ -140,7 +140,7 @@ class TaskQueue:
                         agent.oracle = opts.get("oracle")
                         agent.counterexamples = opts.get("counterexamples", False)
                         agent.run_task(job["task"], write_allowed=True, allow_cloud=False)
-                    state = json.loads((self.runs / job["run"] / "state.json").read_text())
+                    state = json.loads((self.runs / job["run"] / "state.json").read_text(encoding='utf-8'))
                     job.update(status=state["status"], patch=state.get("patch"))
                     if job["status"] == "completed":
                         patch = self.runs / job["run"] / "changes.patch"

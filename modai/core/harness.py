@@ -180,6 +180,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.budget = {}
         self.last_latency = 0
         self.probes = None
+        self.review_enabled = False
+        self.review_case = None
         self.confirm_repair = False
         self.finish_base = None
         self.parent_contracts = []
@@ -450,6 +452,13 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         editing = repair_request or re.search(r"\b(?:edit|update|change|refactor|değiştir|güncelle|düzenle)\w*\b", self.task, re.I)
         existing = writable and bool(editing) and all((self.workspace / t).is_file() for t in targets)
         self.open_review = bool(existing and repair_request and not targets and not self.probes and not resume)
+        self.review_listed = False
+        # Only a request to discover a bug justifies choosing a different
+        # failure from the test suite. Specific repairs keep their own scope.
+        discover_request = self.open_review and re.search(
+            r"\b(find|discover|identify|audit|inspect|bul|incele|tara|tespit)\b", self.task, re.I
+        ) and re.search(r"\b(bugs?|defects?|issues?|errors?|hata\w*|sorun\w*)\b", self.task, re.I)
+        review_lines = set()
         edit_hint = ("IMPLEMENTATION PHASE\nExisting files. Use edit with a short, unique old substring "
                      "and its corrected replacement. Omit display line numbers. Make one edit per call. "
                      "If the relevant line was truncated, use a targeted grep or read. Do not rewrite whole files.")
@@ -655,6 +664,31 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             self.recover_length = bool(existing or self.coding_tools.mutated_paths or _repair_mode)
             response = None
             recovered_constants = False
+            if (self.review_enabled and discover_request and not steering_items
+                    and self.allow_project_commands and self.coding_tools.protected
+                    and {"read", "edit"} <= {s["function"]["name"] for s in _active_schemas}
+                    and not self.session.pending()):
+                if turns == 1 and not self.coding_tools.mutated_paths:
+                    from modai.quality.review import discover
+                    self.events.emit("review_scan", turn=turns)
+                    self.review_case = discover(self.workspace, self.coding_tools.protected,
+                                                self.privacy_profile, trusted=True, deadline=self.deadline)
+                if self.review_case:
+                    from .review_repair import propose as propose_review
+                    if self.session.pending() or self.session.aborted:
+                        continue
+                    if self.deadline and time.monotonic() >= self.deadline:
+                        return self._result("paused", "Time budget reached.", report, turns)
+                    self.events.emit("review_failure", **self.review_case)
+                    review_lines.add(self.review_case["line"])
+                    try:
+                        response = propose_review(self, self.review_case, turns)
+                    except (ValueError, OSError, RuntimeError) as exc:
+                        return self._timeout_result(exc, report, turns, completion_candidate=False)
+                    if not response:
+                        return self._result("needs_attention", "No valid repair for the reproduced pytest failure.",
+                                            report, turns)
+                    _repair_mode = True
             can_recover = (existing and targets and _force_implementation and not constant_attempted
                            and self.allow_project_commands and self.coding_tools.protected is not None
                            and not self.coding_tools.mutated_paths and not _repair_mode
@@ -955,6 +989,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     if self._is_useful_discovery(call.name, ok, result):
                         _batch_discovery_success = True
                         _path_not_found_streak = 0
+                    if ok and call.name == "ls":
+                        self.review_listed = True
                     last_tool_name = call.name
                     last_args = dict(call.arguments) if isinstance(call.arguments, dict) else {}
 
@@ -985,6 +1021,16 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 if _repair_mode and _batch_has_mutation:
                     report = self._verify()
                     self.events.emit("repair_revalidation", verdict=report.verdict)
+                    if self.review_case and report.verdict != "PASS":
+                        replay = next((c for c in report.checks if c.name == "pytest_replay"), None)
+                        line = replay.details.get("line") if replay else None
+                        if line and line not in review_lines and len(review_lines) < 3:
+                            for field in ("columns", "callee", "parameters"):
+                                self.review_case.pop(field, None)
+                            self.review_case.update(replay.details)
+                            continue
+                        return self._result("needs_attention", "Pytest repair did not pass verification.",
+                                            report, turns)
                     if report.verdict == "PASS" and recovered_constants:
                         from .project_history import TESTS
                         if (not set(targets) <= self.coding_tools.mutated_paths or

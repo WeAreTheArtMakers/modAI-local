@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+from contextvars import copy_context
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 
-from runtime_context import get_workspace, set_workspace
+from runtime_context import set_workspace
 from modai.orchestration.durable import git, isolated_copy
 from modai.quality.independent import integrity, snapshot
 from modai.quality.probes import run_cases
@@ -21,8 +22,13 @@ from modai.tools.policy import Capabilities, ToolPolicy
 
 def replay(source, patch, state, profile, *, trusted, deadline=None):
     """No model, writer files, installed workspace packages or inherited pytest filter."""
+    # Project checks can change the workspace context. Discard their copy on
+    # return without re-opening a caller's possibly expired temporary directory.
+    return copy_context().run(_replay, source, patch, state, profile, trusted, deadline)
+
+
+def _replay(source, patch, state, profile, trusted, deadline):
     started = time.monotonic()
-    previous = get_workspace()
     report = dict(
         verdict="FAIL",
         sha256=hashlib.sha256(patch).hexdigest(),
@@ -58,6 +64,7 @@ def replay(source, patch, state, profile, *, trusted, deadline=None):
             folder = Path(tmp).resolve()
             clone = {}
             root = isolated_copy(source, folder, clone)
+            set_workspace(root)
             if clone["base_commit"] != state["base_commit"]:
                 raise ValueError("Project HEAD changed since the task started")
             baseline = snapshot(root, profile)
@@ -96,6 +103,12 @@ def replay(source, patch, state, profile, *, trusted, deadline=None):
             verifier = ProjectVerifier(
                 root, state["task"], execute, privacy_profile=profile, full_suite=True
             )
+            if state.get("review_case"):
+                from modai.quality.review import replay as replay_pytest
+                confirmation = replay_pytest(root, baseline, state["review_case"], trusted=True, deadline=deadline)
+                record(confirmation)
+                if confirmation.verdict != "PASS":
+                    raise ValueError("Reproduced test did not pass in clean delivery")
             for check in verifier.verify(paths).checks:
                 record(check)
             contracts = [
@@ -137,8 +150,6 @@ def replay(source, patch, state, profile, *, trusted, deadline=None):
         subprocess.SubprocessError,
     ) as exc:
         report["error"] = redact(str(exc))[:500]
-    finally:
-        set_workspace(previous)
     report["seconds"] = round(time.monotonic() - started, 3)
     return report
 
@@ -151,7 +162,7 @@ def recheck(source, run_dir, profile, *, trusted):
     record = run_dir / "state.json"
     if not trusted or run_dir.is_symlink() or patch.is_symlink() or record.is_symlink():
         raise ValueError("Recheck requires a trusted run and --trust-project-commands")
-    state = json.loads(record.read_text())
+    state = json.loads(record.read_text(encoding="utf-8"))
     if (
         state.get("workspace") != str(source)
         or state.get("status") != "completed"

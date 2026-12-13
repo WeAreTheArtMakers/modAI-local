@@ -1275,6 +1275,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if event.kind == "tool_started":
                 activity["tool"] = data.get("name", "")
             material_change = True
+        if event.kind == "review_scan":
+            self.event("score", "REVIEW · existing pytest cases · LC_ALL=C")
+        if event.kind == "review_failure":
+            state["review_case"] = dict(data)
+            material_change = True
+            self.event("score", f"REPRO · {data['exception']} · {data['path']}:{data['line']} · {data['node']}")
         if event.kind == "memory_unavailable":
             self.event("warn", str(data.get("error", "")))
         if event.kind == "harness_started":
@@ -1978,6 +1984,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         harness.parent_contracts = state.get("parent_contracts", [])
         harness.independent = bool(state.get("independent") and state.get("write_allowed"))
         harness.coding_tools.protected = state.get("test_baseline")
+        harness.review_enabled = bool(self.auto_mode and self._owns_client and not orchestra
+            and self.settings.trust_project_commands and state.get("isolated") and state.get("write_allowed")
+            and not (self.probe_inputs or self.cloud_coder or state.get("cloud_allowed") or state.get("parent_job"))
+            and not resume and not state.get("probes"))
+        harness.review_case = state.get("review_case")
         if adaptive:
             harness.adaptive_probe = self.resource_probe
             harness.resource_policy = state["resource_policy"]

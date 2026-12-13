@@ -58,18 +58,26 @@ class ModelPhase:
                         raise
                     # A rejected compatibility response can be Markdown, broken
                     # JSON or an unknown tool. Never salvage its arguments.
-                    if (not recovery and turns == 1 and getattr(self, "open_review", False)
+                    if (not recovery and getattr(self, "open_review", False)
                             and not self.coding_tools.mutated_paths):
-                        readers = [s for s in schemas if s["function"]["name"] in {"read", "ls", "find", "grep"}]
-                        if readers:
-                            schemas = readers
-                            inspect_only = True
+                        names = {"read", "find", "grep"}
+                        if not self.review_listed:
+                            names.add("ls")
+                        readers = [s for s in schemas if s["function"]["name"] in names]
+                        # No inspection tools left (e.g. edit-only phase) must
+                        # not turn a failed read into a forced mutation.
+                        schemas = readers
+                        inspect_only = True
                     invalid_tool = True
                 else:
                     # Without opt-in recovery the harness still drops truncated
                     # native batches. A malformed argument invalidates its peers.
                     invalid_tool = (any(c.argument_error for c in response.tool_calls)
                                     or bool(recover_tools and response.truncated and response.tool_calls))
+                    if inspect_only:
+                        allowed = {s["function"]["name"] for s in schemas}
+                        invalid_tool |= (len(response.tool_calls) != 1 or
+                                         response.tool_calls[0].name not in allowed)
                 length_cut = (response.truncated and not response.tool_calls
                               and (recovery is not None or (recover_tools and getattr(self, "recover_length", False))))
                 if invalid_tool or length_cut:

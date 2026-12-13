@@ -122,7 +122,7 @@ def test_rollback_after_exhausted_verification_only(home):
         repair_rounds=0, internet_enabled=False, auto_rollback=True, long_memory=True), client=client)
     answer = agent.run_task("Fix total.py", write_allowed=True)
     assert "ROLLBACK" in answer
-    state = json.loads(next((home.parent / "runs").glob("*/state.json")).read_text())
+    state = json.loads(next((home.parent / "runs").glob("*/state.json")).read_text(encoding="utf-8"))
     assert state["status"] == "needs_attention"
     assert state["rollback"]["failed_checks"]["verdict"] == "FAIL"
     assert state["verification"]["verdict"] == "MISSING" and state["changed_paths"] == []

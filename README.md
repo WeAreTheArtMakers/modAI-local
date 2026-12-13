@@ -104,16 +104,22 @@ Run this in a clean Git checkout whose code and test commands you trust. This ex
 
 ```bash
 modai --auto-model --auto-mode --research --internet \
-  --allow-write --trust-project-commands --probe-inputs \
+  --allow-write --trust-project-commands \
   --mode solo --num-ctx 4096 --cycles 1 \
   "Find and reproduce one user-facing bug. Make the smallest fix. Keep existing tests unchanged."
 ```
 
-For a Python lookup that folds case and returns a list of labels, `--probe-inputs` can compare a tested string with a word from the root README. It checks the original and uppercase controls, then repeats a missing-label result separately. The writer can suggest a narrow character replacement. Review that assumption for your project's language with `modai --inspect-run RUN_ID`. A confirmed input failure skips the optional tracing pass. The isolated delivery check still runs the full discovered suite.
+For an open-ended request to find and fix a bug, trusted local solo Auto Mode can run the repository's existing Python tests. It tries the C locale with Python UTF-8 mode disabled to catch platform-dependent failures. The initial scan is bounded to 180 seconds and stops at an application exception. MODAI reruns that exact test in a fresh copy before asking the model for an edit. Test-only failures are excluded from repair targets. If there is no reproducible exception, ordinary inspection continues.
 
-**What we measured.** On a 16 GiB M1 Pro, automatic selection chose Qwen2.5-Coder 1.5B in LM Studio. The general request alone did not produce a patch. After adding a targeted check for documented spellings, MODAI repaired a Turkish lookup in one line with 389 local tokens. Independent verification took 384.11 of 403.32 seconds. [Read the experiment and its limitations](docs/experiments/repository-self-review.md).
+The model receives the failing expression and parameter names when the runtime provides them. MODAI can follow up to three distinct lines in the same file if the same exception moves. Clean delivery replays the selected test under the original failure conditions and runs the full discovered suite in the normal environment. Review the result with `modai --inspect-run RUN_ID`.
 
-If a local model wraps its first tool request in Markdown during an open-ended repair, MODAI discards that invalid request and can retry once with read-only inspection tools. If the next response is invalid, check the saved run before retrying. Project tests and acceptance checks still determine whether a patch can be delivered.
+**Optional input generation.** For a Python lookup that folds case and returns a list of labels, `--probe-inputs` can compare a tested string with a word from the root README. It checks the original and uppercase controls, then repeats a missing-label result separately. The writer can suggest a narrow character replacement. Review that assumption for your project's language with `modai --inspect-run RUN_ID`. A confirmed input failure skips the optional tracing pass. The isolated delivery check still runs the full discovered suite.
+
+**Measured on MODAI itself.** With no generated inputs, file hints or test selection, the harness reproduced a queue failure. Qwen2.5-Coder 1.5B in LM Studio chose two UTF-8 edits over two turns using 411 local tokens. The clean delivery check took 543.29 of 653.24 seconds. [Results and limits](docs/experiments/independent-review.md).
+
+**Previous experiment with generated inputs.** On a 16 GiB M1 Pro, automatic selection chose Qwen2.5-Coder 1.5B in LM Studio. The general request alone did not produce a patch. After adding a targeted check for documented spellings, MODAI repaired a Turkish lookup in one line with 389 local tokens. Independent verification took 384.11 of 403.32 seconds. [Read the experiment and its limitations](docs/experiments/repository-self-review.md).
+
+During open-ended inspection, an invalid local JSON tool request can be retried once per turn, including the second and later turns. Until the first change, the compatibility retry is limited to available inspection tools. Once a directory listing succeeds, retries move on to reading or searching files. If the next response is invalid, check the saved run before retrying. Project tests and acceptance checks still determine whether a patch can be delivered.
 
 ## Run a GGUF directly with llama.cpp
 
@@ -385,16 +391,22 @@ Aşağıdaki komut proje kodunu ve testleri yerel bilgisayarınızda çalıştı
 
 ```bash
 modai --auto-model --auto-mode --research --internet \
-  --allow-write --trust-project-commands --probe-inputs \
+  --allow-write --trust-project-commands \
   --mode solo --num-ctx 4096 --cycles 1 \
   "Kullanıcıyı etkileyen bir hatayı bul, yeniden üret ve en küçük düzeltmeyi yap. Mevcut testleri değiştirme."
 ```
 
-`--probe-inputs`, büyük ve küçük harfleri eşleştiren ve etiket listesi döndüren Python işlevlerinde testteki bir sözcüğü README'deki yazımıyla da dener. Özgün girdi ve büyük harfli biçimi geçmeli, belgede kullanılan biçim aynı etiketi iki denemede de kaybetmelidir. Küçük modelin önerdiği karakter değişikliğini ve dil varsayımını `modai --inspect-run RUN_ID` ile inceleyin. İlgili satır belirlendiğinde ek izleme adımı atlanır. Temiz kopyadaki teslim kontrolü tüm testleri çalıştırır.
+Yerel Auto Mode, hedef dosya belirtilmeden bir hata bulup düzeltmesi istendiğinde mevcut Python testlerini ayrı bir Git kopyasında çalıştırabilir. Bu akışta `--probe-inputs` gerekmez. Sistem diline bağlı hataları yakalamak için `LC_ALL=C` ve `PYTHONUTF8=0` kullanır. İlk tarama en fazla 180 saniye sürer. MODAI, uygulama koduna ulaşan ilk istisnayı yeni bir kopyada aynı testle doğrular. Sadece test kodunda oluşan hataları onarım hedefi olarak seçmez. Tekrarlanabilir bir hata bulamazsa normal incelemeye devam eder.
 
-**Ölçüm sonucu.** 16 GiB M1 Pro üzerinde otomatik seçim LM Studio'daki Qwen2.5-Coder 1.5B modelini seçti. Genel istek tek başına yama üretmedi. Belgelerdeki yazımları sınayan denetimi ekledikten sonra MODAI Türkçe konu eşleştirmesini 389 yerel tokenla tek satırda düzeltti. 403,32 saniyenin 384,11 saniyesi bağımsız doğrulamaya gitti. [Deneyin kapsamı ve sonuçları](docs/experiments/repository-self-review.md).
+Python hata kaydında varsa modele hatanın oluştuğu ifade ve işlevin parametre adları verilir. Aynı istisna yeni bir satıra taşınırsa MODAI aynı dosyada en fazla üç ayrı satırı ele alır. Temiz teslim kontrolü önce aynı testi hatanın oluştuğu ortamda, ardından tüm testleri normal ortamda çalıştırır. Sonucu `modai --inspect-run RUN_ID` ile inceleyebilirsiniz.
 
-Yerel model genel bir onarım isteğindeki ilk araç çağrısını Markdown içine alırsa MODAI geçersiz çağrıyı atar. Yeniden denemede yalnızca okuma araçlarını sunabilir. İkinci yanıt da geçersizse oturum kaydını kontrol edin. Teslimden önce testlerin ve kabul örneklerinin geçmesi gerekir.
+**İsteğe bağlı girdi üretimi.** `--probe-inputs`, büyük ve küçük harfleri eşleştiren ve etiket listesi döndüren Python işlevlerinde testteki bir sözcüğü README'deki yazımıyla da dener. Özgün girdi ve büyük harfli biçimi geçmeli, belgede kullanılan biçim aynı etiketi iki denemede de kaybetmelidir. Küçük modelin önerdiği karakter değişikliğini ve dil varsayımını `modai --inspect-run RUN_ID` ile inceleyin. İlgili satır belirlendiğinde ek izleme adımı atlanır. Temiz kopyadaki teslim kontrolü tüm testleri çalıştırır.
+
+**MODAI kendi deposunda denedi.** Dosya ipucu, test seçimi ve üretilmiş girdi olmadan görev kuyruğundaki bir hatayı tekrar üretti. LM Studio'daki Qwen2.5-Coder 1.5B, iki turda 411 yerel token kullanarak iki UTF-8 düzenlemesi seçti. 653,24 saniyenin 543,29 saniyesi temiz teslim kontrolüne gitti. [Sonuçlar ve deneyin sınırları](docs/experiments/independent-review.md).
+
+**Üretilen girdilerle önceki deney.** 16 GiB M1 Pro üzerinde MODAI, LM Studio'daki Qwen2.5-Coder 1.5B modelini seçti. Genel istek tek başına yama üretmedi. Belgelerdeki yazımları sınayan denetimi ekledikten sonra MODAI Türkçe konu eşleştirmesini 389 yerel tokenla tek satırda düzeltti. 403,32 saniyenin 384,11 saniyesi bağımsız doğrulamaya gitti. [Deneyin kapsamı ve sonuçları](docs/experiments/repository-self-review.md).
+
+Genel incelemede geçersiz bir JSON araç çağrısı, ikinci ve sonraki turlar dahil her turda bir defa yeniden denenebilir. İlk değişikliğe kadar uyumluluk modundaki yeniden deneme yalnızca izinli okuma araçlarını kullanır. Dizin bir kez listelendikten sonra yeniden denemeler dosya okumaya ve aramaya yönelir. İkinci yanıt da geçersizse oturum kaydını kontrol edin. Teslimden önce testlerin ve kabul örneklerinin geçmesi gerekir.
 
 ### Yerel modeli ölç ve otomatik seç
 

@@ -1,5 +1,7 @@
 # MODAI Local · 12–13 Aralık 2026 deney raporu
 
+[İkinci tur kurtarma ve mevcut testlerle kuyruk onarımı](independent-review.md)
+
 [MODAI kendi kodunu düzeltebildi mi? Qwen 1.5B ile canlı araştırma ve destekli onarım](repository-self-review.md)
 
 [16 GiB M1 Pro üzerinde üç motorla kalibrasyon ve gerçek Git onarımı](local-calibration.md)

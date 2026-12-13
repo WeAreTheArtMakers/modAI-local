@@ -75,7 +75,7 @@ def jobs(runs, workspace):
                     continue  # stale metadata after a crash
                 except BlockingIOError:
                     pass
-                meta = json.loads(path.read_text())
+                meta = json.loads(path.read_text(encoding="utf-8"))
                 if meta["workspace"] != str(workspace) or not re.fullmatch(
                     "[a-f0-9]{32}", meta["key"]
                 ):

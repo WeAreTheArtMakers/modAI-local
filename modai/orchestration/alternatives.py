@@ -79,7 +79,7 @@ def compare(agent, source, task, count):
             try:
                 agent.run_task(task, write_allowed=True, allow_cloud=False)
                 folder = agent.candidate_folder
-                state = json.loads((folder / "state.json").read_text())
+                state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
                 trusted = state["mode"] != "orchestra" or agent.settings.trust_project_commands
                 row = evaluate(source, folder, state, base, agent.settings.privacy_profile, trusted)
             except (ValueError, RuntimeError, OSError) as exc:

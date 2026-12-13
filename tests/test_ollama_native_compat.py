@@ -279,3 +279,29 @@ def test_creation_intent_keeps_the_normal_tool_set(tmp_path):
     )
     agent.run()
     assert not agent.open_review
+
+
+@pytest.mark.parametrize("final", ["read", "write", "invalid"])
+def test_second_turn_in_open_review_recovers_independently(tmp_path, final):
+    (tmp_path / "README.md").write_text("Project marker")
+    write = '{"tool":"write","args":{"path":"unrelated.txt","content":"not allowed"}}'
+    bad = "```json\n" + write + "\n```"
+    read = '{"tool":"read","args":{"path":"README.md"}}'
+    replies = [bad, '{"tool":"ls","args":{"path":"."}}', bad,
+               {"read": read, "write": write, "invalid": bad}[final], "Done."]
+    client = Client([_reply(s) for s in replies], capabilities=["completion"])
+    agent = CodingHarness(runtime=_runtime(client), workspace=tmp_path, run_dir=tmp_path / ".run",
+                          task="Find and fix a bug in the project", max_turns=3, max_auto_skills=0)
+    agent.recover_tools = True
+    result = agent.run()
+    assert not (tmp_path / "unrelated.txt").exists()
+    for index in (1, 3):
+        variants = client.calls[index]["format"]["anyOf"]
+        names = {v["properties"]["tool"]["enum"][0] for v in variants if v["properties"]}
+        assert "read" in names and names <= {"read", "ls", "find", "grep"}
+        assert ("ls" in names) == (index == 1)
+        assert "unrelated.txt" not in str(client.calls[index]["messages"])
+    if final == "read":
+        assert len(client.calls) == 5 and "Project marker" in str(client.calls[-1]["messages"])
+    else:
+        assert result.status == "needs_attention" and len(client.calls) == 4

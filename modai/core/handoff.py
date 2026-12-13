@@ -118,7 +118,7 @@ def recent(workspace, runs, profile):
                 or path.stat().st_size > 2_000_000
             ):
                 continue
-            state = json.loads(path.read_text())
+            state = json.loads(path.read_text(encoding="utf-8"))
             summary = state.get("handoff")
             if (
                 state.get("workspace") != str(workspace.resolve())

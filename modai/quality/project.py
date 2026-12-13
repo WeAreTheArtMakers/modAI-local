@@ -104,7 +104,7 @@ class ProjectVerifier:
         self.sequence = 0
         self.full_suite = full_suite
 
-    def _command_checks(self) -> list[CheckResult]:
+    def _command_checks(self, *, pytest_node=None) -> list[CheckResult]:
         commands = discover_commands(self.workspace, full=True) if self.full_suite else discover_commands(self.workspace)
         if commands and not self.allow_project_commands:
             return [CheckResult("project_commands", "FAIL", [
@@ -113,6 +113,8 @@ class ProjectVerifier:
             ], {"discovered": [name for name, _ in commands[:4]]})]
         results: list[CheckResult] = []
         for name, command in commands:
+            if name == "pytest" and pytest_node and not self.full_suite:
+                command = [*command, pytest_node]
             try:
                 result = self.command_runner(command, pytest_seconds() if name == "pytest" else 300)
                 verdict = "PASS" if result.get("exit_code") == 0 else "FAIL"
@@ -124,7 +126,7 @@ class ProjectVerifier:
             results.append(CheckResult(name, verdict, errors, details))
         return results
 
-    def verify(self, changed_paths: list[str]) -> VerificationReport:
+    def verify(self, changed_paths: list[str], *, pytest_node=None) -> VerificationReport:
         self.sequence += 1
         contract = infer_contract(self.task, self.workspace)
         acceptance = acceptance_contract(self.task, self.workspace)
@@ -143,7 +145,7 @@ class ProjectVerifier:
             extras = sorted(set(changed_paths) - set(contract.files))
             if extras:
                 checks[0].details["warnings"] = ["Check scope of additional changes: " + ", ".join(extras[:10])]
-        checks.extend(self._command_checks())
+        checks.extend(self._command_checks(pytest_node=pytest_node))
         if is_static_site_task(self.task, self.workspace):
             from runtime_context import set_workspace
             from tools.browser_gate import validate_browser_quality

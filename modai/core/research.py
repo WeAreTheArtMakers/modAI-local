@@ -214,7 +214,7 @@ def cached(workspace, topic, url):
     try:
         if path.stat().st_size > 8192 or path.is_symlink():
             return None
-        row = json.loads(path.read_text())
+        row = json.loads(path.read_text(encoding="utf-8"))
         if (
             row["topic"] == topic
             and row["url"] == url
