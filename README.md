@@ -117,6 +117,8 @@ The model receives the failing expression and parameter names when the runtime p
 
 **Independent follow-up.** With no file, error, test or generated input supplied, Auto Mode found a new failure while copying source code containing Turkish characters. Qwen2.5-Coder 1.5B chose a one-line UTF-8 fix using 197 local tokens. Clean delivery passed in 276.10 seconds out of 475.96 seconds total. [Attempts, developer changes and measurements](docs/experiments/parallel-delivery.md).
 
+If a trusted, untargeted review keeps reading the same unchanged lines, MODAI asks for a search. If that search yields nothing useful or the inspection budget runs out without a confirmed failure, it stops for review. A follow-up scan of the fixed repository found no second reproducible defect within the time limit. This is an inconclusive result.
+
 **Measured on MODAI itself.** With no generated inputs, file hints or test selection, the harness reproduced a queue failure. Qwen2.5-Coder 1.5B in LM Studio chose two UTF-8 edits over two turns using 411 local tokens. The clean delivery check took 543.29 of 653.24 seconds. [Results and limits](docs/experiments/independent-review.md).
 
 **Previous experiment with generated inputs.** On a 16 GiB M1 Pro, automatic selection chose Qwen2.5-Coder 1.5B in LM Studio. The general request alone did not produce a patch. After adding a targeted check for documented spellings, MODAI repaired a Turkish lookup in one line with 389 local tokens. Independent verification took 384.11 of 403.32 seconds. [Read the experiment and its limitations](docs/experiments/repository-self-review.md).
@@ -420,6 +422,8 @@ Python hata kaydında varsa modele hatanın oluştuğu ifade ve işlevin paramet
 **İsteğe bağlı girdi üretimi.** `--probe-inputs`, büyük ve küçük harfleri eşleştiren ve etiket listesi döndüren Python işlevlerinde testteki bir sözcüğü README'deki yazımıyla da dener. Özgün girdi ve büyük harfli biçimi geçmeli, belgede kullanılan biçim aynı etiketi iki denemede de kaybetmelidir. Küçük modelin önerdiği karakter değişikliğini ve dil varsayımını `modai --inspect-run RUN_ID` ile inceleyin. İlgili satır belirlendiğinde ek izleme adımı atlanır. Temiz kopyadaki teslim kontrolü tüm testleri çalıştırır.
 
 **Yeni bağımsız deneme.** Auto Mode, dosya, hata, test ipucu ve üretilmiş girdi olmadan Türkçe karakter içeren kaynak kodunu kopyalarken oluşan bir hatayı buldu. Qwen2.5-Coder 1.5B tek satırlık UTF-8 düzeltmesi için 197 yerel token kullandı. 475,96 saniyenin 276,10 saniyesi temiz teslim kontrolünde geçti. [Denemeler, ek düzeltmeler ve ölçümler](docs/experiments/parallel-delivery.md).
+
+Hedefsiz incelemede aynı satırlar tekrar okunursa MODAI yeni kanıt aramak için dosya ya da içerik aramasına geçer. Arama sonuç vermezse veya hata doğrulanmadan inceleme sınırına ulaşılırsa oturum insan incelemesi için durur. Düzeltilen depoda ek tarama süresi içinde ikinci bir hata doğrulanamadı. Bu sonuç tüm hataların giderildiğini göstermez.
 
 **MODAI kendi deposunda denedi.** Dosya ipucu, test seçimi ve üretilmiş girdi olmadan görev kuyruğundaki bir hatayı tekrar üretti. LM Studio'daki Qwen2.5-Coder 1.5B, iki turda 411 yerel token kullanarak iki UTF-8 düzenlemesi seçti. 653,24 saniyenin 543,29 saniyesi temiz teslim kontrolüne gitti. [Sonuçlar ve deneyin sınırları](docs/experiments/independent-review.md).
 

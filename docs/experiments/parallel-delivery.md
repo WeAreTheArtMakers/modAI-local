@@ -57,9 +57,24 @@ MODAI'nin test çalıştırıcısı `tests/test_field_reliability.py::test_repo_
 
 **Ek geliştirici düzeltmeleri.** Türkçe içerikli iki modülü değiştiren ve eski haline döndüren yeni bir test, modelin yamasından sonra da ikinci yazma noktasında başarısız oldu. Aynı betikte dosya değiştirme, düzeltme, geri yükleme ve örnek proje oluşturma yollarını da UTF-8 ile çalışacak şekilde güncelledik. [İlgili modüldeki](../../tests/test_field_reliability.py) 25 test `C` ortamında geçti. Bu sonuç tüm paketin her dil ayarında çalıştığını göstermez.
 
+## Düzeltmeden sonraki ikinci hata araması
+
+Aynı genel görevle, dosya veya test adı vermeden [6dcabed](https://github.com/WeAreTheArtMakers/modAI-local/tree/6dcabed25b96d0b4d997697cd482fdcc95b6aa9a) sürümünün iki temiz kopyasını da inceledik. Yukarıdaki komuttan işçi sayısı değişkeni çıkarıldı. Projenin kendi pytest ayarı iki işçiyi seçiyor. İki tarama da keşif süresi içinde başka bir uygulama istisnasını doğrulayamadı.
+
+| İnceleme | Tur | Yerel token | Toplam süre | Sonuç |
+| --- | ---: | ---: | ---: | --- |
+| İlk deneme | 8 | 37.608 | 234,00 sn | Aynı README satırlarına döndü. Yama çıkmadı. |
+| Döngü önlemiyle deneme | 3 | 15.477 | 211,09 sn | Var olmayan bir dosya iki kez istendi. Düzenleme yapılmadan durdu. |
+
+İki oturum da `needs_attention` durumunda kaldı. İkinci bir onarım başarıyla sonuçlanmadı. Daha az tur ve token gözlendi, ancak iki koşunun araç seçimleri farklıydı. Bu gözlemlerden genellenebilir bir performans oranı çıkarılamaz.
+
+Aynı dosyaya giden yollar ve varsayılan satır aralıkları artık aynı içerik için tek önbellek kaydı kullanıyor. Hedefsiz bir incelemede yeni kanıt getirmeyen tekrarın ardından model yalnızca `grep` veya `find` seçebiliyor. Yeni bulgu yoksa ya da inceleme sınırı dolarsa yazmaya zorlanmıyor. Değişen içerik veya farklı satır aralığı tekrar sayılmıyor. [Denetimli testler](../../tests/test_independent_review.py) bu davranışı ve yeni bulgu gelirse incelemenin devam etmesini sınar.
+
+İlk uygulamada önbellek kuralı yeni dosya oluşturma görevlerini de etkiledi. 16 test başarısız oldu. Kuralı hedefsiz inceleme ile sınırladıktan sonra aynı 16 test ve 55 testlik ilgili grup geçti. Canlı ikinci denemede kullanılan inceleme kuralı korundu.
+
 ## Son regresyon koşusu
 
-Dokuz yeni test eklendikten sonra Mac üzerindeki **635 testin tamamı 241,63 saniyede** geçti. Doğrudan çalıştırılan bu komutun süresi, ayrı Git kopyası oluşturan teslim ölçümüyle karşılaştırılmamalıdır.
+Dokuz yeni test eklendikten sonra Mac üzerindeki **635 testin tamamı 241,63 saniyede** geçti. Bu sürümün Ubuntu 24.04 üzerindeki seri testleri 218,51 saniyede geçti. Üç inceleme testi daha eklendikten sonra Mac üzerindeki **638 testin tamamı 205,04 saniyede** geçti. Doğrudan çalıştırılan bu komutun süresi, ayrı Git kopyası oluşturan teslim ölçümüyle karşılaştırılmamalıdır.
 
 ```bash
 env -u PYTEST_ADDOPTS -u MODAI_DELIVERY_WORKERS .venv/bin/python -m pytest -q --tb=short -n 2 --dist=loadfile --max-worker-restart=0 --durations=6

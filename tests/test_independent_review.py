@@ -284,3 +284,74 @@ def test_review_invalid_reply_has_only_one_fresh_attempt(project, tmp_path, firs
     if accepted:
         assert proposed.tool_calls[0].arguments["edits"][0]["new"] == "    return n + 2"
     assert (project / "totals.py").read_bytes() == before
+
+
+def test_unguided_inspection_switches_from_repeated_read_to_search(project, tmp_path):
+    from modai.models.base import ToolCall
+
+    def call(name, **args):
+        return ModelResponse(tool_calls=[ToolCall(str(len(args)), name, args)])
+
+    # An inconclusive scan must not push a small model to edit a repeatedly read file.
+    runtime = ScriptedRuntime([
+        call("read", path="./totals.py"),
+        call("read", path="totals.py", start_line=1, end_line=400),
+        call("edit", path="totals.py", edits=[{"old": "total", "new": "bogus"}]),
+        ModelResponse("No evidence."),
+    ])
+    agent = CodingHarness(workspace=project, run_dir=tmp_path / "session",
+                          task="Find and fix a bug in the project", runtime=runtime,
+                          max_auto_skills=0, max_turns=4)
+    agent.coding_tools.protected = snapshot(project, "guarded")
+    agent.review_enabled = agent.recover_tools = True
+    with patch("modai.quality.review.discover", return_value=None):
+        result = agent.run()
+    assert result.metrics["duplicate_reads"] == 1
+    assert {s["function"]["name"] for s in runtime.requests[2]["tools"]} == {"grep", "find"}
+    assert result.status == "needs_attention" and len(runtime.requests) == 3
+    assert not git(project, "status", "--porcelain")
+
+
+def test_unguided_inspection_can_follow_new_evidence(project, tmp_path):
+    from modai.models.base import ToolCall
+
+    def call(name, **args):
+        return ModelResponse(tool_calls=[ToolCall(name, name, args)])
+
+    runtime = ScriptedRuntime([
+        call("read", path="totals.py", end_line=1),
+        call("read", path="totals.py", start_line=2),
+        call("read", path="./totals.py", start_line=2),
+        call("find", pattern="*.py"),
+        ModelResponse("No repair yet."),
+    ])
+    agent = CodingHarness(workspace=project, run_dir=tmp_path / "session",
+                          task="Find and fix a bug in the project", runtime=runtime,
+                          max_auto_skills=0, max_turns=5)
+    agent.coding_tools.protected = snapshot(project, "guarded")
+    agent.review_enabled = agent.recover_tools = True
+    with patch("modai.quality.review.discover", return_value=None):
+        result = agent.run()
+    tools = [{s["function"]["name"] for s in request["tools"]} for request in runtime.requests]
+    assert result.metrics["duplicate_reads"] == 1
+    assert "read" in tools[2] and tools[3] == {"find", "grep"} and "read" in tools[4]
+    assert not result.changed_paths
+
+
+def test_inconclusive_discovery_budget_does_not_force_an_edit(project, tmp_path):
+    from modai.models.base import ToolCall
+
+    runtime = ScriptedRuntime([
+        ModelResponse(tool_calls=[ToolCall(str(i), "find", {"pattern": "*.py", "limit": i + 1})])
+        for i in range(8)
+    ])
+    agent = CodingHarness(workspace=project, run_dir=tmp_path / "session",
+                          task="Find and fix a bug in the project", runtime=runtime,
+                          max_auto_skills=0, max_turns=8)
+    agent.coding_tools.protected = snapshot(project, "guarded")
+    agent.review_enabled = agent.recover_tools = True
+    with patch("modai.quality.review.discover", return_value=None):
+        result = agent.run()
+    assert result.status == "needs_attention" and len(runtime.requests) == 6
+    assert "Inspection budget" in result.final
+    assert not result.changed_paths

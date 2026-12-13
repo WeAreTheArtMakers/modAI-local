@@ -66,8 +66,10 @@ def _argument_issues(value: Any, schema: dict[str, Any], prefix: str = "") -> tu
         if len(value) > 32:
             invalid.append(prefix.rstrip("."))
         return missing, invalid
-    valid = {"string": isinstance(value, str), "integer": type(value) is int,
-             "number": type(value) in {int, float}, "boolean": type(value) is bool}.get(kind, True)
+    # JSON booleans are not integers, even though bool subclasses int in Python.
+    valid = {"string": isinstance(value, str), "integer": isinstance(value, int) and not isinstance(value, bool),
+             "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+             "boolean": isinstance(value, bool)}.get(kind, True)
     return ([], [] if valid else [prefix.rstrip(".")])
 
 
@@ -247,7 +249,14 @@ class ToolRegistry:
         cache_key = ""
         if name == "read":
             target = self.tools._path(str(arguments.get("path", "")), must_exist=True)
-            cache_key = "file:" + hashlib.sha256(target.read_bytes()).hexdigest() + ":" + json.dumps(arguments, sort_keys=True)
+            if target.stat().st_size > 4_000_000:
+                raise ValueError("targeted text reads are limited to 4 MB")
+            # Equivalent spellings and omitted defaults must hit the same
+            # evidence entry. Different ranges and changed bytes stay distinct.
+            start = max(1, arguments.get("start_line", 1))
+            end = max(start, arguments.get("end_line", 400))
+            identity = [self.tools._relative(target), start, end]
+            cache_key = "file:" + hashlib.sha256(target.read_bytes()).hexdigest() + ":" + json.dumps(identity)
         elif name in {"web_search", "fetch_url"}:
             cache_key = "web:" + name + ":" + json.dumps(arguments, sort_keys=True)
         if cache_key:
@@ -319,7 +328,7 @@ class ToolRegistry:
                 # Show a nearby anchor for correction. Never apply approximate matches.
                 if path.stat().st_size > 256000:
                     raise
-                lines = path.read_text(errors="replace").splitlines()
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
                 anchor = max(arguments["edits"][0]["old"].splitlines(), key=len, default="").strip()
                 choices = [s.strip() for s in lines if 4 <= len(s.strip()) <= 300]
                 match = difflib.get_close_matches(anchor[:300], choices, n=1, cutoff=.62)

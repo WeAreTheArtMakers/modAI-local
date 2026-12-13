@@ -459,6 +459,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             r"\b(find|discover|identify|audit|inspect|bul|incele|tara|tespit)\b", self.task, re.I
         ) and re.search(r"\b(bugs?|defects?|issues?|errors?|hata\w*|sorun\w*)\b", self.task, re.I)
         review_lines = set()
+        unguided_review = bool(self.review_enabled and discover_request)
+        search_after_repeat = False
         edit_hint = ("IMPLEMENTATION PHASE\nExisting files. Use edit with a short, unique old substring "
                      "and its corrected replacement. Omit display line numbers. Make one edit per call. "
                      "If the relevant line was truncated, use a targeted grep or read. Do not rewrite whole files.")
@@ -598,6 +600,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
 
             steering_items = self.session.take_steering()
             if steering_items:
+                search_after_repeat = False
+                unguided_review = False
                 self.finish_base = None
                 confirmation_used = True
                 report = None
@@ -634,6 +638,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                                     available={s['function']['name'] for s in self.registry.schemas()},
                                     fast_bootstrap=self._fast_bootstrap, existing_targets=existing)
             _active_schemas = self.registry.schemas(allowed_names=_allowed)
+            if search_after_repeat:
+                _active_schemas = [s for s in _active_schemas if s["function"]["name"] in {"find", "grep"}]
+                if not _active_schemas:
+                    return self._result("needs_attention", "No new evidence from repeated reads.", report, turns)
             skill_tokens = sum(len(m['content']) // 4 for m in self.skill_messages.values())
             from .context import estimated_tokens
             tool_tokens = len(json.dumps(_active_schemas)) // 4
@@ -664,7 +672,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             self.recover_length = bool(existing or self.coding_tools.mutated_paths or _repair_mode)
             response = None
             recovered_constants = False
-            if (self.review_enabled and discover_request and not steering_items
+            if (unguided_review
                     and self.allow_project_commands and self.coding_tools.protected
                     and {"read", "edit"} <= {s["function"]["name"] for s in _active_schemas}
                     and not self.session.pending()):
@@ -826,6 +834,11 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 continue
 
             self._compatibility_tool_call(response)
+            if search_after_repeat and (len(response.tool_calls) != 1 or
+                                        response.tool_calls[0].name not in {"find", "grep"}):
+                self.handoff_reason = "no_progress"
+                return self._result("needs_attention", "Repeated read without new evidence. No edit applied.",
+                                    report, turns)
             assistant = self._assistant_message(response)
             self._messages.append(assistant)
             self._append(assistant)
@@ -838,6 +851,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 last_args: dict[str, Any] = {}
                 _batch_has_mutation = False
                 _batch_discovery_success = False
+                repeated_read = False
                 invalid_limit_reached = False
 
                 for call in response.tool_calls:
@@ -955,6 +969,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         )
                     if isinstance(result, dict) and result.get('cached'):
                         self._duplicate_reads += 1
+                        if call.name == "read":
+                            repeated_read = True
 
                     model_content = self.registry.model_result(
                         result, limit=max(256, batch_output_remaining), tool_name=call.name
@@ -986,13 +1002,27 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                             _bash_policy_errors = 0
                         invalid_mutation_calls = 0
                         invalid_fingerprints.clear()
-                    if self._is_useful_discovery(call.name, ok, result):
+                    if (self._is_useful_discovery(call.name, ok, result)
+                            and not (unguided_review and result.get("cached"))):
                         _batch_discovery_success = True
                         _path_not_found_streak = 0
                     if ok and call.name == "ls":
                         self.review_listed = True
                     last_tool_name = call.name
                     last_args = dict(call.arguments) if isinstance(call.arguments, dict) else {}
+
+                if unguided_review and not self.review_case and not self.coding_tools.mutated_paths:
+                    if search_after_repeat and not _batch_discovery_success:
+                        self.handoff_reason = "no_progress"
+                        return self._result("needs_attention", "Search yielded no new evidence. No edit applied.",
+                                            report, turns)
+                    search_after_repeat = repeated_read and not _batch_discovery_success
+                    if search_after_repeat:
+                        nudge = {"role": "user", "content": (
+                            "That range is unchanged. Use one find or grep to locate relevant implementation "
+                            "or test code. Do not edit without evidence.")}
+                        self._messages.append(nudge)
+                        self._append(nudge)
 
                 confirm_next = bool(
                     self.confirm_repair and repair_request and self.probes and last_tool_name == "verify"
@@ -1080,6 +1110,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         else:
                             _implementation_phase_reason = None
                         if _implementation_phase_reason is not None:
+                            if unguided_review and not self.review_case:
+                                self.handoff_reason = "no_progress"
+                                return self._result("needs_attention", "Inspection budget reached without a "
+                                                    "verified failure. No edit applied.", report, turns)
                             _force_implementation = True
                             self.events.emit(
                                 "implementation_phase_entered",
