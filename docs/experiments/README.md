@@ -1,5 +1,7 @@
 # MODAI Local · 12–15 Aralık 2026 deney raporu
 
+[Gerçek kayıtlarla otomatik seçim, sistem yükü ve üyelik oturumlarını kontrol etme](native-sessions.md)
+
 [Doğrulanmış proje deneyimi, eksik oturum kaydı onarımı ve test sırasına bağlı teslim hatası](project-experience.md)
 
 [MODAI deposunda uyarlamalı model seçimi, başarısız Qwen denemesi ve Gemma ile bağımsız doğrulama](adaptive-routing.md)

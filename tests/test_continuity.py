@@ -305,3 +305,72 @@ def test_service_retry_persists_then_finishes_with_a_single_writer(project, monk
     assert len(saved) == 1 and saved[0]["phase"] == "service_wait"
     assert saved[0]["retry_at"] <= state["expires_at"] == saved[0]["expires_at"]
     assert state["service_retries"] == 1 and state["status"] == "completed"
+
+
+@pytest.mark.parametrize("recent,sustained,paused", [(8, 60, False), (25, 18, False), (23, 26, True), (41, 1, True)])
+def test_mac_load_is_separate_from_free_memory(monkeypatch, recent, sustained, paused):
+    from modai.orchestration import telemetry
+    monkeypatch.setattr(telemetry.sys, "platform", "darwin")
+    monkeypatch.setattr(telemetry.os, "cpu_count", lambda: 10)
+    monkeypatch.setattr(telemetry.os, "getloadavg", lambda: (recent, sustained, 0))
+    assert bool(telemetry.host_overload()) is paused
+
+
+def test_overload_halts_before_loading_weights(monkeypatch):
+    from modai.orchestration import telemetry
+    from modai.orchestration.scheduler import LocalInferenceScheduler, InferencePaused
+    monkeypatch.setattr(telemetry, "host_overload", lambda: "system pressure: load")
+    runtime, prepare = Mock(), Mock()
+    probe = telemetry.monitor(ResourceSnapshot, {"auto_mode": True})
+    scheduler = LocalInferenceScheduler(runtime, probe=probe, prepare=prepare, pace={})
+    with pytest.raises(InferencePaused, match="system pressure"):
+        scheduler.generate([], [])
+    prepare.assert_not_called()
+    runtime.generate.assert_not_called()
+
+
+def test_auto_mode_defers_before_checkout(project, monkeypatch):
+    from modai.orchestration import telemetry
+    monkeypatch.setattr(telemetry, "host_overload", lambda: "system pressure: load")
+    monkeypatch.setattr(orchestrator, "isolated_copy", lambda *a: pytest.fail("started checkout"))
+    agent = agent_for(project, [])
+    agent.autonomous = 1
+    agent.auto_mode = agent.isolate = True
+    answer = agent.run_task("Fix prices.py", write_allowed=True)
+    state = read_state()
+    assert "--resume " in answer and state["status"] == agent._last_harness_status == "paused"
+    assert not state.get("patch") and not state.get("base_commit")
+    assert state["handoff"]["last_verified"] is None
+
+
+def test_busy_host_pins_delivery_and_recovers_without_new_generation(project, monkeypatch):
+    from modai.orchestration import telemetry
+    from modai.quality.resume_delivery import recover
+    (project / "test_prices.py").write_text("import prices\ndef test_prices(): assert prices.v == 2\n")
+    init(project)
+    agent = agent_for(project, [write("v=2\n"), DONE])
+    agent.settings.trust_project_commands = True
+    agent.autonomous = 1
+    agent.auto_mode = agent.isolate = agent.protect_tests = True
+
+    def overloaded_after_pinning():
+        return "system pressure: load" if read_state().get("delivery_ticket") else None
+
+    monkeypatch.setattr(telemetry, "host_overload", overloaded_after_pinning)
+    answer = agent.run_task("Fix prices.py", write_allowed=True)
+    state = read_state()
+    folder = next(orchestrator.RUNS.glob("*/state.json")).parent
+    assert f"--recover-delivery {folder.name}" in answer
+    assert state["phase"] == "delivery_pending" and state["status"] == "paused"
+    assert state["handoff"]["last_verified"] is None and not state.get("delivery")
+    assert not (folder / "changes.patch").exists()
+    before = (folder / "state.json").read_bytes()
+    with pytest.raises(ValueError, match="system pressure"):
+        recover(project, folder, "guarded", trusted=True)
+    with pytest.raises(ValueError, match="recover-delivery"):
+        agent.resume(folder.name, write_allowed=True)
+    assert (folder / "state.json").read_bytes() == before
+    monkeypatch.setattr(telemetry, "host_overload", lambda: None)
+    report = recover(project, folder, "guarded", trusted=True)
+    assert report["recovered"] and report["sha256"] == state["delivery_ticket"]["sha256"]
+    assert (folder / "changes.patch").is_file() and not git(project, "status", "--porcelain")

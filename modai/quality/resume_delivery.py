@@ -56,6 +56,10 @@ def recover(source, folder, profile, *, trusted, deadline=None):
     pending = saved.get("phase") in ("delivery_pending", "interrupted") and saved.get("status") == "paused"
     if not pending and (saved.get("phase"), saved.get("status")) != ("delivery_failed", "needs_attention"):
         raise ValueError("No interrupted delivery to recover")
+    if saved.get("auto_mode"):
+        from modai.orchestration.telemetry import host_overload
+        if reason := host_overload():
+            raise ValueError(reason + ". Retry when load falls. Checkpoint unchanged.")
     if (
         checkout.is_symlink()
         or (checkout / ".git").is_symlink()

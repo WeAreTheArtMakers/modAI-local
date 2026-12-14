@@ -6,6 +6,20 @@ import sys
 import time
 
 
+def host_overload():
+    """On macOS catch sustained queueing even when memory looks healthy."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        cores = os.cpu_count()
+        recent, sustained, _ = os.getloadavg()
+    except (AttributeError, OSError):
+        return None
+    if cores and (recent > 4 * cores or min(recent, sustained) > 2 * cores):
+        return f"system pressure: load {recent:.1f}/{sustained:.1f} on {cores} CPUs"
+    return None
+
+
 def sample(snapshot):
     row = dict(
         time=int(time.time()),
@@ -56,6 +70,8 @@ def monitor(probe, state):
     from modai.orchestration.scheduler import InferencePaused
 
     def measured():
+        if state.get("auto_mode") and (reason := host_overload()):
+            raise InferencePaused(reason)
         snapshot = probe()
         history = state.setdefault("resources", [])
         if not history or time.time() - history[-1]["time"] > 10:

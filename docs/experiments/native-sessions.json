@@ -1,0 +1,184 @@
+{
+  "date": "2026-12-15",
+  "hardware": "16 GiB Apple M1 Pro",
+  "local_fixture": {
+    "basis": "3ab6008",
+    "scope": "isolated handoff module with two controls and one regression",
+    "initial": {
+      "failed": 1,
+      "passed": 2
+    },
+    "runs": [
+      {
+        "model": "Qwen2.5-Coder 1.5B Q4_K_M (llama.cpp CPU)",
+        "selection": "configured",
+        "context": 4096,
+        "low_memory": true,
+        "elapsed_seconds": 10.174,
+        "delivery_seconds": 1.165,
+        "delivery": {
+          "passed": 3
+        },
+        "local_tokens": 338,
+        "cloud_tokens": 0,
+        "patch_sha256": "7750fe3d1671a47d8a35056071eff9170137005cae241f049e87f122cbd7edda"
+      },
+      {
+        "model": "Gemma 4 E2B MLX 8-bit (LM Studio)",
+        "selection": "configured",
+        "context": 4096,
+        "low_memory": true,
+        "elapsed_seconds": 27.037,
+        "delivery_seconds": 1.164,
+        "delivery": {
+          "passed": 3
+        },
+        "local_tokens": 339,
+        "cloud_tokens": 0,
+        "patch_sha256": "7750fe3d1671a47d8a35056071eff9170137005cae241f049e87f122cbd7edda"
+      },
+      {
+        "model": "Qwen2.5-Coder 1.5B Q4_K_M (llama.cpp CPU)",
+        "selection": "verified_experience",
+        "context": 4096,
+        "low_memory": true,
+        "elapsed_seconds": 9.697,
+        "delivery_seconds": 1.154,
+        "delivery": {
+          "passed": 3
+        },
+        "local_tokens": 338,
+        "cloud_tokens": 0,
+        "patch_sha256": "7750fe3d1671a47d8a35056071eff9170137005cae241f049e87f122cbd7edda"
+      }
+    ],
+    "decision_on_third_run": {
+      "problem": "KeyError",
+      "language": "python",
+      "low_memory": true,
+      "scope": "language",
+      "models": [
+        {
+          "model": "Qwen2.5-Coder 1.5B Q4_K_M (llama.cpp CPU)",
+          "passed": 1,
+          "attempts": 1,
+          "score": 0.666667,
+          "median_non_delivery_seconds": 9.009
+        },
+        {
+          "model": "Gemma 4 E2B MLX 8-bit (LM Studio)",
+          "passed": 1,
+          "attempts": 1,
+          "score": 0.666667,
+          "median_non_delivery_seconds": 25.873
+        }
+      ],
+      "selected": "Qwen2.5-Coder 1.5B Q4_K_M (llama.cpp CPU)"
+    }
+  },
+  "native_cli": {
+    "scope": "fixed Python prompt, no repository attached, no API transport",
+    "versions": {
+      "codex": "0.177.4",
+      "claude": "2.1.347"
+    },
+    "initial": [
+      {
+        "provider": "openai",
+        "requested": "gpt-6.3-astra",
+        "transport": "cli",
+        "prompt_sha256": "7998898937c3bea7d7046592d3f521d3c77f9f8b2cef185cbc1aae09d5adb5a6",
+        "request_seconds": 8.173,
+        "model_confirmed": false,
+        "input_tokens": 13142,
+        "output_tokens": 162,
+        "cached_input_tokens": 9472,
+        "code_sha256": "030a1ef933eaf3e9ce050685c97f1a866b53509deb34e0b77efb95f7904e9244",
+        "physical_rows": 24,
+        "retry_workers": 14,
+        "passed": 38,
+        "strict_passed": 38,
+        "total": 38,
+        "lines": 20,
+        "invalid_times_handled": 0,
+        "invalid_times_total": 3,
+        "repeat_250_ms": 5.525,
+        "status": "pass",
+        "seconds": 8.207
+      },
+      {
+        "provider": "anthropic",
+        "requested": "claude-opus-5-5",
+        "transport": "cli",
+        "prompt_sha256": "7998898937c3bea7d7046592d3f521d3c77f9f8b2cef185cbc1aae09d5adb5a6",
+        "request_seconds": 6.579,
+        "model_confirmed": true,
+        "input_tokens": 2,
+        "output_tokens": 497,
+        "cache_creation_input_tokens": 2776,
+        "cache_read_input_tokens": 649,
+        "code_sha256": "cde1690fdc2f269f80293884c54613efd53d47bab8de1a28d61c3983ac317693",
+        "physical_rows": 24,
+        "retry_workers": 14,
+        "passed": 38,
+        "strict_passed": 38,
+        "total": 38,
+        "lines": 29,
+        "invalid_times_handled": 3,
+        "invalid_times_total": 3,
+        "repeat_250_ms": 5.613,
+        "status": "pass",
+        "seconds": 6.611
+      }
+    ],
+    "after_login_check": [
+      {
+        "provider": "openai",
+        "requested": "gpt-6.3-astra",
+        "transport": "cli",
+        "prompt_sha256": "7998898937c3bea7d7046592d3f521d3c77f9f8b2cef185cbc1aae09d5adb5a6",
+        "request_seconds": 8.04,
+        "model_confirmed": false,
+        "input_tokens": 13144,
+        "output_tokens": 169,
+        "cached_input_tokens": 9472,
+        "code_sha256": "017232a16e6ec3c518312739aa4dcb9fe34bcc286cd631f798148b7753a1a7d7",
+        "physical_rows": 24,
+        "retry_workers": 14,
+        "passed": 38,
+        "strict_passed": 38,
+        "total": 38,
+        "lines": 22,
+        "invalid_times_handled": 0,
+        "invalid_times_total": 3,
+        "repeat_250_ms": 5.675,
+        "status": "pass",
+        "seconds": 8.07
+      },
+      {
+        "provider": "anthropic",
+        "requested": "claude-opus-5-5",
+        "transport": "cli",
+        "prompt_sha256": "7998898937c3bea7d7046592d3f521d3c77f9f8b2cef185cbc1aae09d5adb5a6",
+        "request_seconds": 7.758,
+        "model_confirmed": true,
+        "input_tokens": 2,
+        "output_tokens": 656,
+        "cache_creation_input_tokens": 2734,
+        "cache_read_input_tokens": 649,
+        "code_sha256": "ee3c91afff6df56f5d20843432e8ee344907a5ae31347f6c089f88ba5708528d",
+        "physical_rows": 24,
+        "retry_workers": 14,
+        "passed": 38,
+        "strict_passed": 38,
+        "total": 38,
+        "lines": 29,
+        "invalid_times_handled": 3,
+        "invalid_times_total": 3,
+        "repeat_250_ms": 5.617,
+        "status": "pass",
+        "seconds": 7.789
+      }
+    ]
+  }
+}

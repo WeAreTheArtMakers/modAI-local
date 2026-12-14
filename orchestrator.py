@@ -1204,6 +1204,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                              deadline=time.monotonic() + window)
             self._last_harness_status = "completed" if result.get("recovered") else "needs_attention"
             return json.dumps(result, ensure_ascii=False)
+        if state.get("phase") == "delivery_pending" and state.get("delivery_ticket"):
+            raise ValueError(f"Candidate already pinned. Use --recover-delivery {run_dir.name} --trust-project-commands")
         if self.cloud_coder:
             if (not state.get("cloud_coder") or state.get("engine") != "coding-harness"
                     or not state.get("isolated") or not state.get("cloud_allowed")
@@ -1740,6 +1742,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             self.deadline = min(self.deadline, started + remaining(state, self.settings.max_hours))
         graph_token = None
         try:
+            if state.get("auto_mode"):
+                from modai.orchestration.telemetry import host_overload
+                if reason := host_overload():
+                    state.update(status="paused", phase="paused", final=reason + self.t(
+                        f" · Yük düşünce aynı ayarlarla --resume {run_dir.name} kullanın.",
+                        f" · When load falls, use --resume {run_dir.name} with the same options.",
+                    ))
+                    self._last_harness_status = "paused"
+                    return state["final"]
             if state.get("isolated"):
                 self.change_workspace(isolated_copy(source, run_dir, state))
                 graph_token = index_scope.set((get_workspace().resolve(), source))
@@ -1822,7 +1833,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     if self.turn_control:
                         self.turn_control.close()
                         self.turn_control = None
-                if state.get("phase") == "cloud_review":
+                if state.get("phase") in {"cloud_review", "delivery_pending"}:
                     return answer
                 if state.get("status") in ("paused", "needs_attention"):
                     if (state.get("metrics", {}).get("handoff_reason") != "review_pending"
@@ -2444,6 +2455,17 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     self.client.instance = None
                 self._close_ollama_slot()
                 if state.get("auto_mode"):
+                    from modai.orchestration.telemetry import host_overload
+                    if reason := host_overload():
+                        # The exact candidate is pinned. Do not launch a clone,
+                        # switch models, salvage or export while the host is busy.
+                        state["final"] = reason + self.t(
+                            " · Yük düşünce teslimi modelsiz doğrulayın.",
+                            " · Retry delivery without inference when load falls.",
+                        ) + f"\nmodai --recover-delivery {run_dir.name} --trust-project-commands"
+                        self._last_harness_status = "paused"
+                        self._save_state(run_dir, state)
+                        return state["final"]
                     from modai.quality.delivery_retry import auto_replay
 
                     def on_timeout(first):
@@ -3714,6 +3736,7 @@ HELP_TR = """Komutlar:
   /cloud                   Bulut yapılandırma durumunu göster
   /cloud off               Bulut kullanımını kapat
   /cloud setup             API sağlayıcısını macOS Keychain ile yapılandır
+  /cloud logins            Codex ve Claude Code oturum durumunu kontrol et
   /hybrid GÖREV            Bu görevde kamuya açık iş paketlerine bulut izni ver
   /language tr|en          Arayüz dilini değiştir
   /runs                    Son görev koşuları
@@ -3758,6 +3781,7 @@ HELP_EN = """Commands:
   /cloud                   Show cloud configuration status
   /cloud off               Disable cloud use
   /cloud setup             Configure an API provider using macOS Keychain
+  /cloud logins            Check native Codex and Claude Code sign-ins
   /hybrid TASK             Allow cloud for public-data work packages in this task
   /language tr|en          Change interface language
   /runs                    Recent task runs
@@ -4124,7 +4148,10 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 ui.event("error", str(exc))
         elif command == "/cloud":
             cloud_command = value.strip().lower()
-            if cloud_command == "setup":
+            if cloud_command == "logins":
+                from modai.models.logins import show_logins
+                show_logins(get_workspace(), ui.language)
+            elif cloud_command == "setup":
                 try:
                     setup_cloud(orchestrator, ui)
                 except (ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
@@ -4523,6 +4550,7 @@ def build_parser() -> argparse.ArgumentParser:
     models.add_argument("--model", help="Ollama, lmstudio:ID or llamacpp:/path/model.gguf")
     models.add_argument("--gguf", help="Run a local GGUF directly with llama-server")
     parser.add_argument('--doctor', action='store_true', help='Real local model and environment diagnostics')
+    parser.add_argument('--check-logins', action='store_true', help='Check native Codex and Claude Code sessions without a model request')
     parser.add_argument('--skills', action='store_true', help='List available domain skills and diagnostics')
     parser.add_argument('--skill', action='append', default=[], help='Force a domain skill (repeatable, maximum 3)')
     parser.add_argument('--trust-project-skills', action='store_true', help='Trust .modai/skills in this selected workspace')
@@ -4582,6 +4610,12 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     args = parser.parse_args(argv)
     explicit_dynamic = args.dynamic_load
     try:
+        if args.check_logins:
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items()
+                   if k not in {"check_logins", "workspace", "language", "no_color"}):
+                raise ValueError("Run --check-logins separately")
+            from modai.models.logins import show_logins
+            return show_logins(args.workspace or Path.cwd(), args.language or load_settings().language)
         if args.studio_report is not None:
             from modai.orchestration.panel import jobs
             from modai.orchestration.studio import read_run

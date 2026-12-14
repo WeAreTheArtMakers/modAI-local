@@ -8,13 +8,14 @@ import argparse
 import ast
 import hashlib
 import json
-import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 
 from modai.models.cloud_coder import CodingTransport
+from modai.models.logins import native_session
 from providers import CloudRequestError, MissingAPIKey
 
 MODELS = {"openai": "gpt-6.3-astra", "anthropic": "claude-opus-5-5"}
@@ -42,14 +43,18 @@ INVALID_TIMES = (None, "60", [])
 
 
 def cli(provider, model, directory):
+    client, expected = {"openai": ("codex", "chatgpt"), "anthropic": ("claude", "claude.ai")}[provider]
+    status, binary, env = native_session(client, Path.cwd())
+    if status != expected or not binary:
+        raise CloudRequestError(provider, f"cli_{status}")
     if provider == "openai":
-        cmd = [os.getenv("MODAI_CODEX_CLI") or "codex", "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
+        cmd = [binary, "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
                "--sandbox", "read-only", "--json", "--model", model, "-"]
     else:
-        cmd = ["claude", "-p", "--model", model, "--output-format", "json", "--tools", "",
+        cmd = [binary, "-p", "--model", model, "--output-format", "json", "--tools", "",
                "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
                "--setting-sources", ""]
-    proc = subprocess.run(cmd, input=TASK, text=True, capture_output=True, cwd=directory, timeout=150)
+    proc = subprocess.run(cmd, input=TASK, text=True, capture_output=True, cwd=directory, env=env, timeout=150)
     if proc.returncode:
         raw = (proc.stdout + proc.stderr).lower()
         code = next((label for key, label in (("not supported when using codex with a chatgpt account", "account_model_unsupported"),

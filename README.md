@@ -59,6 +59,10 @@ modai --update
 
 The installed interactive menu checks GitHub for stable releases at most once per day while internet access is enabled. No project files, task text or model data go into this check. Set `MODAI_UPDATE_CHECK=0` or launch with `--no-internet` to skip the notice. Only `--update` installs a newer release. It verifies the GitHub asset digest, prepares a separate version and switches after a startup check. Configuration and sessions live under `~/.local/share/modai/data`, project notes under `~/.modai`. The previous release remains under `~/.local/share/modai/previous`.
 
+### Resume safely on a busy Mac
+
+Auto Mode checks sustained system load before starting a checkout, at adaptive inference checks and before clean delivery. If the CLI shows `delivery_pending`, wait for load to fall, review the project commands and run `modai --recover-delivery RUN_ID --trust-project-commands`. MODAI checks the saved patch and replays it without another model call. A paused candidate is never counted as a success. [Load thresholds and local replay](docs/experiments/native-sessions.md)
+
 ### Choose a writer using verified results
 
 ```bash
@@ -739,9 +743,15 @@ modai --cloud-coder --internet --allow-cloud --allow-write \
 
 **Data and cost** · `--cloud-coder` sends the task, coding instructions, project context, file excerpts and tool results to the configured provider. Review the project for confidential data first. Redaction is best effort. Each advisor can add a paid call. Usage is checked after responses and concurrent calls can exceed a limit. Check provider billing independently. This mode uses an isolated checkout and protected tests. It requires separate project-command trust for tests. It cannot be combined with low-memory mode, offline queues, background jobs or local orchestra mode. To resume, repeat the authorization flags and the same provider, model, project and auto-mode choice with `--resume RUN_ID` in place of the prompt. Keep the token budget above recorded usage. The local and hybrid paths remain available without `--cloud-coder`.
 
+### Check ChatGPT and Claude Code sign-ins
+
+Run `modai --check-logins` or type `/cloud logins` in `modai --shell`. The check asks the native clients for their sign-in method from an empty directory. It makes no model request, prints no account identifiers and does not enable cloud writing. Exit status 0 means at least one client reported `chatgpt` or `claude.ai`. Check each line separately. For a signed-out client, use `codex login` or `claude auth login` in your own terminal and repeat the check.
+
+The optional CLI benchmark below checks the session first and excludes environment API keys. It stops on an API-key, signed-out or unknown status. It uses a fixed prompt and can consume plan quota. `--cloud-coder` continues to require separate API credentials. MODAI does not import subscription tokens. [Measurements and limits](docs/experiments/native-sessions.md)
+
 ### Compare cloud coding quality
 
-Run either command from the MODAI source directory. The first uses configured API keys. The second uses signed-in Codex and Claude CLIs. Both can consume quota. Use `--provider openai` or `--provider anthropic` for one model. Set `MODAI_CODEX_CLI` to a compatible Codex executable if needed.
+Run either command from the MODAI source directory. The first uses configured API keys. The second uses signed-in Codex and Claude CLIs. Both can consume quota. Use `--provider openai` or `--provider anthropic` for one model. Use an absolute path outside the project for `MODAI_CODEX_CLI` or `MODAI_CLAUDE_CLI` if needed.
 
 ```bash
 python -m scripts.benchmark_cloud --transport api --allow-cloud
@@ -751,6 +761,10 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+### Yoğun bir Mac’te çalışmayı sürdürme
+
+Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
 ### Studio 6.0 geliştirme önizlemesi
 
@@ -1218,6 +1232,12 @@ modai --cloud-coder --internet --allow-cloud --allow-write --advisors 3 \
 ```
 
 İkinci komut için önce `/cloud setup` ile sağlayıcıyı yapılandır. `--cloud-coder` görevle birlikte proje bağlamını, dosya bölümlerini ve araç çıktılarını seçtiğin API'ye iletir. Hassas projelerde yerel modu kullan. Bütçe denetimi yanıtlar geldikçe yapılır. Eşzamanlı istekler sınırı aşabilir. [API ayarları ve devam ettirme](#use-an-api-model-as-the-writer).
+
+### ChatGPT ve Claude Code oturumlarını kontrol et
+
+`modai --check-logins --language tr` komutunu çalıştır veya `modai --shell` içinde `/cloud logins` yaz. Komut, resmî istemcilerin oturum türünü boş bir klasörden sorgular. Model çağrısı yapmaz, hesap bilgilerini yazdırmaz ve bulut kullanımını açmaz. En az bir istemci `chatgpt` veya `claude.ai` bildirirse çıkış kodu 0 olur. Her satırı ayrı kontrol et. Oturum kapalıysa kendi terminalinde `codex login` veya `claude auth login` kullanıp yeniden dene.
+
+İsteğe bağlı CLI karşılaştırması sabit bir görevle çalışır ve üyelik kotası tüketebilir. Ortam değişkenlerindeki API anahtarlarını istemciye aktarmaz. İstemci API anahtarı bildirirse, oturum kapalıysa veya türü doğrulanamazsa o deneme durur. `--cloud-coder` ayrı API kimlik bilgileri gerektirir. [Ölçümler ve sınırlar](docs/experiments/native-sessions.md)
 
 ### Bulut modellerinin kod kalitesini karşılaştır
 

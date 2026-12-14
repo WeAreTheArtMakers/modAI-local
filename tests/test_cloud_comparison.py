@@ -77,7 +77,10 @@ def test_benchmark_rejects_non_task_code(bad):
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
 def test_cli_uses_fixed_prompt_and_never_returns_provider_content(monkeypatch, provider):
+    method = "chatgpt" if provider == "openai" else "claude.ai"
+    monkeypatch.setattr(bench, "native_session", lambda client, cwd: (method, "/native/" + client, {"LANG": "C"}))
     def respond(cmd, **kwargs):
+        assert cmd[0].startswith("/native/") and kwargs["env"] == {"LANG": "C"}
         assert kwargs["input"] == bench.TASK and bench.MODELS[provider] in cmd
         if provider == "openai":
             assert "--ephemeral" in cmd and "read-only" in cmd

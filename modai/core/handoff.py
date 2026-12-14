@@ -19,6 +19,7 @@ def note_failure(state, kind, message):
             for word in (
                 "swap pressure",
                 "thermal pressure",
+                "system pressure",
                 "time budget",
                 "timeout",
                 "timed out",
@@ -77,6 +78,8 @@ def summarize(state, run_id, profile):
             if state.get("patch")
             else "Review the completed work."
         )
+    elif state.get("phase") == "delivery_pending" and state.get("delivery_ticket"):
+        action = "Wait for stable resources and recover the saved delivery without inference."
     elif state.get("phase") == "delivery_permission":
         action = "Review test commands and reauthorize delivery."
     elif delivery.get("verdict") == "FAIL":
