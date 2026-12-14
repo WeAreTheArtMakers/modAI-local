@@ -20,9 +20,9 @@ MODAI turns a local GGUF via llama.cpp, an Ollama model or an LM Studio model in
 
 [GitHub](https://github.com/WeAreTheArtMakers/modAI-local) · [We Are The Art Makers](https://wearetheartmakers.com) · [Architecture](docs/HARNESS_ARCHITECTURE.md) · [4.x migration](docs/MIGRATION_FROM_ORCHESTRATOR.md)
 
-[**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [100-second English guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
+[**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
-Select **TR** or **EN** in the header to switch the guide, captions, command examples and narration together. The English tutorial uses locally synthesized Kokoro narration. The terminal language can be set independently with `modai --language en` or `modai --language tr`.
+The eight chapters cover macOS installation, local models, Auto Mode, Studio, parallel tests, recovery, cloud review and patch inspection. The tutorial uses English speech synthesized locally with Kokoro. Choose **TR** for Turkish instructions and automatic Turkish subtitles. The player keeps your position across language changes when the browser permits session storage. The terminal language can be set independently with `modai --language en` or `modai --language tr`.
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
@@ -83,6 +83,23 @@ modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
 ```
 
 Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
+
+## Faster clean delivery in 5.6.0
+
+On a 16 GiB M1 Pro, three workers rechecked the same patch against all 810 tests in **233.25 seconds** with file timings, down from **279.72 seconds** with three workers on 5.5.0. The first isolated run took 247.82 seconds. These are individual runs under varying load. [See the controls, Gemma run and cloud checks](docs/experiments/distribution-560.md).
+
+Use the following in a **trusted** repository whose test modules can run independently. From a clean checkout, review its test commands first.
+
+```bash
+MODAI_DELIVERY_WORKERS=adaptive modai --auto-mode --local-first --allow-write \
+  --trust-project-commands --no-internet "Find and fix a reproducible bug"
+```
+
+With a saved patch, re-run verification without calling the model. Replace `RUN_ID` with the ID from `modai --list-runs`. Leave the original source revision and run directory intact.
+
+```bash
+MODAI_DELIVERY_WORKERS=adaptive modai --verify-delivery RUN_ID --trust-project-commands
+```
 
 ## Recoverable runs and MODAI Studio
 
@@ -375,6 +392,10 @@ To opt in for a repository, commit a `[modai]` section with `delivery_workers = 
 
 Concurrent top-level `adaptive` deliveries on the same POSIX account queue their pytest phases. `delivery.timings.pytest_queue` records the wait. On macOS, `adaptive` uses memory headroom, recent swap activity, CPU count and system load. It caps a 16 GiB machine at three workers and larger machines at four. Missing telemetry or severe pressure selects serial execution. Parallel runs and serial runs with at least 40 protected Python files can prepare a fresh checked-hash bytecode cache for Python and pytest imports. Child processes can reuse these imports within the command. Look for `delivery.pytest_runtime` (`checked_hash` or `cold`). Project imports remain isolated. If preparation fails, tests run cold. No cache survives the clean checkout. Look for `pytest_counts` when pytest reports a summary and `replayed_diagnostics` for a group.
 
+For POSIX delivery with at least eight protected Python files and two or more workers, each pytest process starts in its own Git copy of the same staged patch. MODAI checks the worker locations, the ordered test collection, setup, call or setup skip, teardown, file ownership, Git state and protected files. Checkouts separate files. They still share the host, network, user account and external services. Insufficient estimated disk space causes serial verification. Set `MODAI_DELIVERY_WORKERS=1` for shared resources. To compare with the previous parallel layout, set `MODAI_DELIVERY_ISOLATION=0`.
+
+The first run groups tests by file. After a successful delivery MODAI stores hashed module names, protected file fingerprints and elapsed times under the local project profile. It uses those times to schedule expensive modules early. Modified files lose their estimates. Look for `delivery.distribution` in the saved run, including the test-list digest, collected count, and test counts and active time per process. A zero exit status alone cannot complete an isolated run with missing evidence.
+
 Parallel delivery assigns whole files to workers. The targeted reproduction, full suite, protected-file checks and acceptance cases still run. A worker or test failure blocks delivery. No previous test result substitutes for a fresh run. Use `modai --inspect-run RUN_ID` to see `delivery.timings`, `pytest_workers` and `pytest_mode`. The recheck command prints its own measurements without changing the original report.
 
 ## Overnight coding with a small model
@@ -572,6 +593,21 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+### 5.6.0 ile bağımsız süreçlerde teslim doğrulaması
+
+[Türkçe altyazılı rehber](https://wearetheartmakers.github.io/modAI-local/tr.html#video) İngilizce sesle açılır. Kurulum, yerel model, Auto Mode, Studio, doğrulama, kesilen görev, bulut incelemesi ve yamanın uygulanması sekiz bölümde gösterilir.
+
+Güvendiğin projenin test komutlarını incele. Temiz Git klasöründe, test dosyaları birbirinden bağımsızsa şu komutu kullan.
+
+```bash
+MODAI_DELIVERY_WORKERS=adaptive modai --auto-mode --local-first --allow-write \
+  --trust-project-commands --no-internet "Hatayı yeniden üret, düzelt ve testleri çalıştır"
+```
+
+MODAI kendi deposunda uyarlamalı seçimi açar. Uygun projelerde her süreç aynı yamayı ayrı Git kopyasında sınar. Önceki test süreleri yalnızca çalışma sırasını belirler. Eksik, çift veya tutarsız test kayıtları teslimi durdurur. Testler aynı veritabanını, portu veya dosyalar arası ortak durumu kullanıyorsa `MODAI_DELIVERY_WORKERS=1` seç.
+
+M1 Pro’da aynı yama ve üç süreçle 810 testin temiz doğrulaması 279,72 saniyeden 233,25 saniyeye indi. [Ölçümler ve sınırlamalar](docs/experiments/distribution-560.md).
 
 ### 5.5.0 ile kaldığın yerden devam et
 

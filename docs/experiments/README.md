@@ -1,5 +1,7 @@
 # MODAI Local · 12–14 Aralık 2026 deney raporu
 
+[MODAI 5.6.0, bağımsız süreçler, 810 testlik karşılaştırma ve iki dilli rehber](distribution-560.md)
+
 [MODAI 5.5.0, kesilen teslimin kurtarılması, yerel ve bulut incelemesi, Studio](continuity-550.md)
 
 [MODAI 5.4.0, ölçülmüş model seçimi, dosya listeleme onarımı ve Mac kurulumu](macos-540.md)
