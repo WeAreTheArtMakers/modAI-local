@@ -84,6 +84,36 @@ modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
 
 Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
 
+## Choose a previously verified repair in 5.8.0
+
+When a Python regression returns, MODAI can try the approach that worked before. It builds the edit from the **current checkout**. The old patch is evidence for ranking. It never replaces a fresh test run.
+
+First review the test commands in a clean, trusted Git project. For a failure you still need to find, ask a local writer to investigate.
+
+```bash
+modai --auto-mode --local-first --no-internet --allow-write \
+  --trust-project-commands --model lmstudio:google/gemma-4-e2b \
+  --num-ctx 4096 "Find reproducible bugs, fix them and run the tests"
+modai --list-runs
+modai --inspect-run RUN_ID
+```
+
+For an existing failing pytest case, you can also search small changes to the executed lines without loading a model.
+
+```bash
+modai --repair-search --search-budget 6 --allow-write --trust-project-commands
+```
+
+| Where to look | What the result means |
+| --- | --- |
+| `repair_memory.selection` in an Auto Mode run | A local clean delivery matched a supported diagnosis, method, source line, protected test and configuration. `adopted` shows whether the writer used the suggestion. It may choose another valid option or abstain. |
+| `solution_memory` in the search report | `prioritized` means the preferred candidate ran first. `learned` means a new single-edit success was recorded after a stable replay. A line can move across commits. Changing the tests, contract or baseline results prevents reuse. |
+| `delivery.verdict` and the exported patch | Inspect both before applying an Auto Mode result. A suggestion or a model response alone never confirms a repair. Repeating an identical patch adds no vote. |
+
+A tie or a nonpositive balance leaves the ordinary ordering in place. The new tables hold hashes, outcomes and timestamps, up to 512 rows per database. Evidence expires from ranking after 90 days. Use `MODAI_REPAIR_LEARNING=0` to turn off this ranking and its writes. Existing failure memory, test ordering and session logs are separate. Local project history stays out of the normal [cloud writer flow](#use-an-api-model-as-the-writer).
+
+In a small controlled project, a moved line took **one candidate instead of four** on the same revision. MODAI also reproduced an older two-method regression in its own repository without `--probe-inputs`. [See the measurements, model constraints and reproduction steps](docs/experiments/solution-selection-580.md).
+
 ## Learn which tests to run first in 5.7.0
 
 A fix to one Python method can break a test that calls it indirectly. MODAI now remembers that relationship even when the writer later repairs the mistake in the same session. In a controlled MODAI checkout, the relevant parameterized test was missing from the first four static suggestions. The next bad change reached that test first and stopped after **1.32 seconds**. [Read the experiment and its limits](docs/experiments/change-history-570.md).
@@ -542,7 +572,7 @@ MODAI checks the saved hash, reproduces the failure, then replays the earlier ca
 ### How failed repairs guide the next attempt
 
 - `modai --locate --data-flow --trust-project-commands` ranks executed Python lines and extracts small, literal input/output examples from failing pytest functions. Auto mode can use those examples as hints. No expected values are inferred from arbitrary code.
-- `modai --repair-search --search-budget 6 --allow-write --trust-project-commands` tests small edits on clean copies. The search interleaves different edit types, moves families with recorded failures later and skips identical known failures for seven days. The report lists skipped candidates and reasons. A different commit, protected test snapshot, acceptance contract or baseline results gives a fresh search. A failed single edit can still be tested in a pair. Timeouts and blocked tests stay eligible.
+- `modai --repair-search --search-budget 6 --allow-write --trust-project-commands` tests small edits on clean copies. The search interleaves different edit types, moves families with recorded failures later and skips identical known failures for seven days. The report lists skipped candidates and reasons. A different commit resets exact rejection skips. Verified choices can transfer across commits only with matching protected tests, acceptance contract, baseline results and current edits. A failed single edit can still be tested in a pair. Timeouts and blocked tests stay eligible.
 - A recovered multi-file candidate is checked as a group. The journal stores original bytes before applying it in the isolated checkout. Write errors trigger rollback. Resume checks interrupted writes. An external edit stops automatic restoration for review.
 - For a small single-file repair with an explicit acceptance target, low-memory solo auto mode can ask the model once whether any work remains after pytest, acceptance and test integrity pass. A completion decision still goes through final verification. A missing or unclear decision leaves normal coding enabled.
 - Adaptive local runs reduce the context cap at attempt boundaries and space calls under memory or thermal pressure. Repeated actions reduce the history and tool excerpts and increase the pause between calls. Fresh progress clears the repetition delay. Two healthy readings lift the throttle. Severe pressure can still pause work. The active model's allocated window may be larger than the prompt budget.
@@ -618,6 +648,30 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+### 5.8.0 ile başarılı onarımlardan öğrenen çözüm seçimi
+
+Aynı Python hatası geri geldiğinde MODAI daha önce doğrulanmış yaklaşımı önerebilir. Düzenlemeyi güncel dosyadan oluşturur. Önce güvendiğin temiz Git projesinin test komutlarını incele. Hatanın yerini bilmiyorsan yerel modelle şu akışı kullan.
+
+```bash
+modai --auto-mode --local-first --no-internet --allow-write \
+  --trust-project-commands --model lmstudio:google/gemma-4-e2b \
+  --num-ctx 4096 "Projede birden fazla hata bul, yeniden üret ve testleri değiştirmeden düzelt"
+modai --list-runs
+modai --inspect-run RUN_ID
+```
+
+`RUN_ID` yerine oturum kimliğini yaz. `repair_memory.selection` öneriyi, `adopted` modelin tercihini gösterir. Model başka bir geçerli seçeneği kullanabilir veya düzenleme yapmaktan vazgeçebilir. Yamayı uygulamadan önce `delivery.verdict` değerini ve değişiklikleri incele.
+
+Elinde zaten başarısız bir pytest testi varsa model yüklemeden küçük değişiklikleri deneyebilirsin.
+
+```bash
+modai --repair-search --search-budget 6 --allow-write --trust-project-commands
+```
+
+Aynı kaynak satırı başka bir konuma taşınsa bile doğrulanmış aday ilk sıraya gelebilir. `solution_memory.prioritized` bunu, `learned` yeni bir başarı kaydını gösterir. Öğrenmek için tek düzenlemenin bütün hataları gidermesi ve temiz tekrarda da geçmesi gerekir. Eşitlikte, yetersiz kanıtta veya korunan testler değiştiğinde eski tercihe öncelik verilmez.
+
+Yeni tablolarda veritabanı başına en çok 512 kayıt tutulur. 90 günü aşan kanıtlar sıralamaya girmez. `MODAI_REPAIR_LEARNING=0` bu özelliği kapatır. Başarısız deneme belleği ve test sıralaması ayrı çalışır. [Ölçümler, model denemeleri ve sınırlar](docs/experiments/solution-selection-580.md).
 
 ### 5.7.0 ile geçmiş hatalardan öğrenen test sırası
 
