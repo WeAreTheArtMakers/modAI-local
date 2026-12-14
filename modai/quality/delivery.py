@@ -24,14 +24,14 @@ from modai.tools.coding import CodingTools
 from modai.tools.policy import Capabilities, ToolPolicy
 
 
-def replay(source, patch, state, profile, *, trusted, deadline=None):
+def replay(source, patch, state, profile, *, trusted, deadline=None, retry=False):
     """No model, writer files, installed workspace packages or inherited pytest filter."""
     # Project checks can change the workspace context. Discard their copy on
     # return without re-opening a caller's possibly expired temporary directory.
-    return copy_context().run(_replay, source, patch, state, profile, trusted, deadline)
+    return copy_context().run(_replay, source, patch, state, profile, trusted, deadline, retry)
 
 
-def _replay(source, patch, state, profile, trusted, deadline):
+def _replay(source, patch, state, profile, trusted, deadline, retry):
     started = time.monotonic()
     report = dict(
         verdict="FAIL",
@@ -111,7 +111,18 @@ def _replay(source, patch, state, profile, trusted, deadline):
                     with delivery_slot(root, baseline, deadline):
                         report["timings"]["pytest_queue"] = round(time.monotonic() - before, 3)
                         before = time.monotonic()
+                        if retry:
+                            from modai.quality.delivery_retry import ready_for_retry
+                            if not ready_for_retry():
+                                raise ValueError("Insufficient resources after waiting for pytest retry")
                         workers, mode = delivery_workers(root, baseline)
+                        if retry:
+                            from modai.quality.pytest_policy import _setting
+                            if mode in {"memory pressure", "system pressure", "no memory telemetry",
+                                        "no load telemetry"}:
+                                raise ValueError("Resource pressure returned before pytest retry")
+                            if _setting(root, baseline) == "adaptive":
+                                workers = min(workers, 2)
                         report["pytest_workers"] = workers
                         report["pytest_mode"] = mode
                         if workers > 1:
@@ -127,6 +138,8 @@ def _replay(source, patch, state, profile, trusted, deadline):
                         try:
                             result = runner.bash(argv, allowed, clean_env=True)
                         except subprocess.TimeoutExpired:
+                            report["pytest_timed_out"] = True
+                            report["pytest_runtime"] = runner.pytest_runtime
                             report["timing_saved"] = delivery_history.save(
                                 source, profile, rows, workers, time.monotonic() - measured, "timeout")
                             raise
@@ -264,5 +277,5 @@ def recheck(source, run_dir, profile, *, trusted):
         raise ValueError("Missing or mismatched patch fingerprint")
     result = replay(source, data, state, profile, trusted=True)
     if retry:
-        result["recovered_from_timeout"] = True
+        result["recovered_from_timeout"] = result.get("verdict") == "PASS"
     return result

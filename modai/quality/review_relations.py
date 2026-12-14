@@ -13,13 +13,14 @@ from unittest.mock import patch
 
 
 if __package__:
-    from . import counterexamples, relocation
+    from . import counterexamples, line_boundaries, relocation
 else:
     import counterexamples
+    import line_boundaries
     import relocation
 
 
-ERRORS = {**counterexamples.ERRORS, "relocation": "RelocationError",
+ERRORS = {**counterexamples.ERRORS, **line_boundaries.ERRORS, "relocation": "RelocationError",
           "regex_option": "PatternOptionError", "page_boundary": "PageBoundaryError"}
 
 
@@ -30,6 +31,7 @@ def sites(cls):
             continue
         args = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
         yield from counterexamples.sites(fn, args)
+        yield from line_boundaries.sites(fn, args)
         for node in relocation.suspects(fn):
             yield "relocation", fn.name, node.lineno
         if fn.name == "grep" and "pattern" in args:
@@ -62,6 +64,7 @@ def valid(relation):
             and all(isinstance(v, str) and v.isidentifier() and len(v) <= 80 for v in relation)
             and not relation[1].startswith("_")
             and ((relation[0] == "relocation" and relation[2] in {"find", "ls"}) or
+                 line_boundaries.METHODS.get(relation[0]) == relation[2] or
                  counterexamples.METHODS.get(relation[0]) == relation[2] or
                  (relation[0], relation[2]) in {("regex_option", "grep"), ("page_boundary", "find"),
                                                ("page_boundary", "ls")}))
@@ -130,6 +133,8 @@ def observe(root, spec, results):
 
                     if kind == "relocation":
                         same = relocation.check(original, args[0], result, rerun)
+                    elif kind in line_boundaries.METHODS:
+                        same = line_boundaries.check(kind, result, args[0], rerun)
                     elif kind in counterexamples.METHODS:
                         same = counterexamples.check(kind, result, args[0], rerun)
                     else:

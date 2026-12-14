@@ -152,7 +152,7 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
                      f"p90 {p90 if isinstance(p90, (int, float)) else '—'} · "
                      f"{label} {timeouts if isinstance(timeouts, int) else 0}")
     if last_delivery:
-        duration = last_delivery.get("seconds")
+        duration = last_delivery.get("total_seconds", last_delivery.get("seconds"))
         runtime = last_delivery.get("pytest_runtime")
         if isinstance(duration, (int, float)) and runtime in ("cold", "checked_hash"):
             recalled = last_delivery.get("recalled_diagnostics")
@@ -161,6 +161,11 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
             replay = "önceki kontrol yinelendi" if tr else "earlier checks replayed"
             verdict = "PASS" if last_delivery.get("verdict") == "PASS" else "FAIL"
             lines.append(f"{title} · {verdict} · {duration:.2f} s · {runtime} · {count} {replay}")
+            if last_delivery.get("first_attempt"):
+                lines.append("Otomatik tekrar · 2 deneme" if tr else "Automatic retry · 2 attempts")
+            elif last_delivery.get("retry_skipped") in ("resources", "deadline", "patch_changed"):
+                label = "Tekrar atlandı" if tr else "Retry skipped"
+                lines.append(f"{label} · {last_delivery['retry_skipped']}")
     total = f"{snapshot.total_bytes / 2**30:.1f} GiB" if snapshot.total_bytes else "—"
     free = f"{snapshot.free_percent}%" if snapshot.free_percent is not None else "—"
     lines.append(f"RAM {total} · {free} " + ("şu an boş" if tr else "free now"))

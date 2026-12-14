@@ -90,7 +90,8 @@ class CodingTools:
             raise IsADirectoryError(path)
         if target.stat().st_size > 4_000_000:
             raise ValueError("targeted text reads are limited to 4 MB")
-        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+        with target.open(encoding="utf-8", errors="replace") as stream:
+            lines = [row.removesuffix("\n") for row in stream]
         start = max(1, int(start_line))
         end = min(len(lines), max(start, int(end_line)))
         rendered: list[str] = []
@@ -154,7 +155,8 @@ class CodingTools:
                 argv.extend(["--glob", exclusion])
         argv.extend(["--", pattern, str(target)])
         process = subprocess.run(argv, cwd=self.workspace, encoding="utf-8", capture_output=True, timeout=30)
-        rows = process.stdout.splitlines(keepends=True)
+        from io import StringIO
+        rows = list(StringIO(process.stdout))
         output = "".join(rows[:limit])
         if process.returncode not in {0, 1}:
             raise RuntimeError(process.stderr.strip() or "rg failed")

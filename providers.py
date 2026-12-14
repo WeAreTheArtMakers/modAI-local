@@ -190,21 +190,34 @@ class CloudClient:
                 for part in item.get("content", []) if isinstance(part, dict) and part.get("type") == "output_text"
             )
         usage = data.get("usage", {})
-        return self._normalized(content, usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+        return self._writer_result(data, content, usage)
+
+    def _writer_result(self, data, content, usage):
+        result = self._normalized(content, usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+        name = data.get("model")
+        if isinstance(name, str):
+            result["model_verified"] = name == self.model or bool(re.fullmatch(
+                re.escape(self.model) + r"-[0-9]{4}-?[0-9]{2}-?[0-9]{2}", name))
+        return result
 
     def _anthropic(self, messages: list[dict[str, Any]], temperature: float, limit: int) -> dict[str, Any]:
         system = "\n\n".join(str(item.get("content", "")) for item in messages if item.get("role") == "system")
         conversation = [item for item in messages if item.get("role") in {"user", "assistant"}]
+        payload = {"model": self.model, "system": system, "messages": conversation, "max_tokens": limit}
+        # Claude Opus 4.7 and newer reject custom sampling parameters.
+        version = re.match(r"^claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d{1,2})(?:-|$))?", self.model)
+        if not version or (int(version[1]), int(version[2] or 0)) < (4, 7):
+            payload["temperature"] = temperature
         data = self._request(
             "https://api.anthropic.com/v1/messages",
-            {"model": self.model, "system": system, "messages": conversation, "temperature": temperature, "max_tokens": limit},
+            payload,
             {"x-api-key": api_key_for("anthropic"), "anthropic-version": "2023-06-01"},
         )
         if data.get("stop_reason") not in (None, "end_turn", "stop_sequence"):
             raise CloudRequestError("anthropic","incomplete_response")
         content = "\n".join(str(item.get("text", "")) for item in data.get("content", []) if item.get("type") == "text")
         usage = data.get("usage", {})
-        return self._normalized(content, usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+        return self._writer_result(data, content, usage)
 
     def _google(self, messages: list[dict[str, Any]], temperature: float, limit: int) -> dict[str, Any]:
         system = "\n\n".join(str(item.get("content", "")) for item in messages if item.get("role") == "system")

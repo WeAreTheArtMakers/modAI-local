@@ -5,7 +5,7 @@ import operator
 import re
 
 from modai.quality.review_relations import valid
-from modai.quality import counterexamples
+from modai.quality import counterexamples, line_boundaries
 
 
 def boundary_options():
@@ -38,7 +38,14 @@ def prompt_for(case, snippet, task, *, old=""):
         )
         return prompt, dict(type="object", properties={"expression": {"type": "string"}},
                             required=["expression"], additionalProperties=False)
-    if kind in counterexamples.METHODS:
+    if kind in line_boundaries.METHODS:
+        explanation = (
+            "An embedded form feed in a physical line changed the line count or clipped a search result. "
+            "Editors and ripgrep use physical file records. Preserve every non-newline character. "
+            "Select the row policy that keeps the original content and line numbers."
+        )
+        fields = {"strategy": ["physical_lines", "strip_controls", "all_unicode_separators", ""]}
+    elif kind in counterexamples.METHODS:
         explanation, choices = {
             "exact_width": ("The final row fits exactly, but is missing. The running count already includes "
                             "one separator per rendered row. How should the next separator be counted?",
@@ -124,6 +131,10 @@ def edit_for(case, value, text, old):
         return None
     if case["relation"][0] == "relocation":
         return _path_edit(case, value, text, old)
+    if case["relation"][0] in line_boundaries.METHODS:
+        if set(value) != {"strategy"}:
+            return None
+        return line_boundaries.edit(case["relation"][0], value["strategy"], old)
     if case["relation"][0] in counterexamples.METHODS:
         if set(value) != {"strategy"}:
             return None

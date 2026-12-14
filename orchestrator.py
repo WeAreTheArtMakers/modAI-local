@@ -2260,8 +2260,23 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     slot.close()
                     self.client.instance = None
                 self._close_ollama_slot()
-                delivery = clean_delivery.replay(Path(state["workspace"]), candidate, state, self.settings.privacy_profile,
-                                                 trusted=True, deadline=self.deadline)
+                if state.get("auto_mode"):
+                    from modai.quality.delivery_retry import auto_replay
+
+                    def on_timeout(first):
+                        state["delivery"] = first
+                        self._save_state(run_dir, state)
+                        self.event("score", "DELIVERY · pytest timeout · checking resources for one retry")
+
+                    delivery = auto_replay(Path(state["workspace"]), candidate, state, self.settings.privacy_profile,
+                                           trusted=True, deadline=self.deadline, checkpoint=on_timeout)
+                    if delivery.get("retry_skipped"):
+                        self.event("warn", "DELIVERY · retry skipped · " + delivery["retry_skipped"])
+                    elif delivery.get("first_attempt"):
+                        self.event("score", f"DELIVERY · retry · total {delivery['total_seconds']:.2f}s")
+                else:
+                    delivery = clean_delivery.replay(Path(state["workspace"]), candidate, state,
+                                                     self.settings.privacy_profile, trusted=True, deadline=self.deadline)
                 state["delivery"] = delivery
                 if state.get("review_case"):
                     state["review_evidence"] = [*state.get("review_evidence", []), dict(
