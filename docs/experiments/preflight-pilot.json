@@ -1,0 +1,275 @@
+{
+  "date": "2026-12-14",
+  "hardware": "Apple M1 Pro, 16 GiB",
+  "calibration": [
+    {
+      "model": "lmstudio:google/gemma-4-e2b",
+      "engine": "LM Studio",
+      "bytes": 5919250702,
+      "context": 4096,
+      "gpu_layers": "auto",
+      "retries": 0,
+      "tokens": 854,
+      "status": "pass",
+      "calls": 6,
+      "input_tokens": 730,
+      "output_tokens": 124,
+      "settle_seconds": 6,
+      "capabilities": {
+        "read": {
+          "pass": true,
+          "attempts": 1,
+          "mode": "tool",
+          "seconds": 22.229
+        },
+        "edit": {
+          "pass": true,
+          "attempts": 1,
+          "mode": "tool",
+          "seconds": 8.838
+        },
+        "verify": {
+          "pass": true,
+          "attempts": 1,
+          "mode": "tool",
+          "seconds": 7.426
+        },
+        "recover": {
+          "pass": true,
+          "attempts": 1,
+          "mode": "tool",
+          "seconds": 6.723
+        }
+      },
+      "role": "writer",
+      "seconds": 95.138,
+      "min_free": 16,
+      "swap_growth": 3465407365,
+      "tasks": [
+        {
+          "task": "sum",
+          "pass": true,
+          "attempts": 1,
+          "cases": 8,
+          "seconds": 34.796
+        },
+        {
+          "task": "gap",
+          "pass": true,
+          "attempts": 1,
+          "cases": 8,
+          "seconds": 8.267
+        }
+      ]
+    },
+    {
+      "model": "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+      "engine": "llama.cpp",
+      "bytes": 1117320768,
+      "context": 4096,
+      "gpu_layers": "0",
+      "retries": 5,
+      "tokens": 2387,
+      "status": "pass",
+      "calls": 11,
+      "input_tokens": 2040,
+      "output_tokens": 347,
+      "capabilities": {
+        "read": {
+          "pass": true,
+          "attempts": 2,
+          "mode": "structured",
+          "seconds": 5.319
+        },
+        "edit": {
+          "pass": true,
+          "attempts": 2,
+          "mode": "structured",
+          "seconds": 14.318
+        },
+        "verify": {
+          "pass": true,
+          "attempts": 2,
+          "mode": "structured",
+          "seconds": 4.448
+        },
+        "recover": {
+          "pass": true,
+          "attempts": 2,
+          "mode": "structured",
+          "seconds": 14.28
+        }
+      },
+      "role": "guided",
+      "seconds": 50.187,
+      "min_free": 51,
+      "swap_growth": 0,
+      "tasks": [
+        {
+          "task": "sum",
+          "pass": true,
+          "attempts": 2,
+          "cases": 8,
+          "seconds": 8.448
+        },
+        {
+          "task": "gap",
+          "pass": true,
+          "attempts": 1,
+          "cases": 8,
+          "seconds": 2.798
+        }
+      ]
+    }
+  ],
+  "synthetic_pilot": {
+    "base": "ecebe817cba1f421412f561d0d201672cda35230",
+    "instruction": "Reproduce the failing Python test. Fix the missing manifest case with a minimal edit to the implementation. Preserve ordering. Do not change tests. Verify the result.",
+    "runs": [
+      {
+        "trial": "prior Qwen",
+        "result": "needs_attention",
+        "elapsed_seconds": 346.318,
+        "model_calls": 3,
+        "tool_calls": 0,
+        "tokens": 7615,
+        "context": 4096,
+        "peak_estimate": 3074,
+        "delivery_seconds": null,
+        "delivery": null
+      },
+      {
+        "trial": "Qwen before type guard",
+        "result": "needs_attention",
+        "elapsed_seconds": 21.346,
+        "model_calls": 1,
+        "tool_calls": 1,
+        "tokens": 311,
+        "context": 4096,
+        "peak_estimate": 2717,
+        "delivery_seconds": null,
+        "delivery": null
+      },
+      {
+        "trial": "Qwen",
+        "result": "completed",
+        "elapsed_seconds": 15.655,
+        "model_calls": 1,
+        "tool_calls": 1,
+        "tokens": 268,
+        "context": 4096,
+        "peak_estimate": 2717,
+        "delivery_seconds": 2.018,
+        "delivery": "PASS",
+        "patch_sha256": "7de9ce6784c2ddba0d5fe7f8ab6035ff1e8d76466abc10a987f6af4cbfd60144",
+        "baseline": {
+          "passed": 1,
+          "failed": 1
+        },
+        "after": {
+          "passed": 2,
+          "failed": 0
+        },
+        "additional_controls": 4
+      },
+      {
+        "trial": "Gemma",
+        "result": "completed",
+        "elapsed_seconds": 40.063,
+        "model_calls": 1,
+        "tool_calls": 1,
+        "tokens": 273,
+        "context": 4096,
+        "peak_estimate": 2717,
+        "delivery_seconds": 2.041,
+        "delivery": "PASS",
+        "patch_sha256": "7de9ce6784c2ddba0d5fe7f8ab6035ff1e8d76466abc10a987f6af4cbfd60144",
+        "baseline": {
+          "passed": 1,
+          "failed": 1
+        },
+        "after": {
+          "passed": 2,
+          "failed": 0
+        },
+        "additional_controls": 4
+      },
+      {
+        "trial": "auto Gemma",
+        "result": "completed",
+        "elapsed_seconds": 40.397,
+        "model_calls": 1,
+        "tool_calls": 1,
+        "tokens": 273,
+        "context": 4096,
+        "peak_estimate": 2717,
+        "delivery_seconds": 2.036,
+        "delivery": "PASS",
+        "patch_sha256": "7de9ce6784c2ddba0d5fe7f8ab6035ff1e8d76466abc10a987f6af4cbfd60144",
+        "baseline": {
+          "passed": 1,
+          "failed": 1
+        },
+        "after": {
+          "passed": 2,
+          "failed": 0
+        },
+        "additional_controls": 4,
+        "selected": "lmstudio:google/gemma-4-e2b",
+        "role": "writer"
+      },
+      {
+        "trial": "auto Qwen",
+        "result": "completed",
+        "elapsed_seconds": 27.382,
+        "model_calls": 1,
+        "tool_calls": 1,
+        "tokens": 268,
+        "context": 4096,
+        "peak_estimate": 2717,
+        "delivery_seconds": 2.852,
+        "delivery": "PASS",
+        "patch_sha256": "7de9ce6784c2ddba0d5fe7f8ab6035ff1e8d76466abc10a987f6af4cbfd60144",
+        "baseline": {
+          "passed": 1,
+          "failed": 1
+        },
+        "after": {
+          "passed": 2,
+          "failed": 0
+        },
+        "additional_controls": 4,
+        "selected": "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+        "role": "guided"
+      }
+    ]
+  },
+  "cloud_api": [
+    {
+      "requested": "gpt-6.3-astra",
+      "reason": "missing_api_key",
+      "provider_responses": 0
+    },
+    {
+      "requested": "claude-opus-5-5",
+      "reason": "missing_api_key",
+      "provider_responses": 0
+    }
+  ],
+  "interrupted_calibrations": [
+    {
+      "model": "lmstudio:google/gemma-4-e2b",
+      "reason": "active swap pressure",
+      "seconds": 44.537,
+      "free_percent": 16,
+      "swapout_pages_per_second": 13436
+    },
+    {
+      "model": "lmstudio:google/gemma-4-e2b",
+      "reason": "active swap pressure",
+      "seconds": 65.449,
+      "free_percent": 16,
+      "swapout_pages_per_second": 4988
+    }
+  ]
+}

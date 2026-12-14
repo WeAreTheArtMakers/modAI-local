@@ -35,6 +35,10 @@ class CloudRequestError(RuntimeError):
         super().__init__(f"{provider} request failed: {code}{suffix}")
 
 
+class MissingAPIKey(RuntimeError):
+    """No provider credential was found before making an HTTP request."""
+
+
 def api_key_for(provider: str) -> str:
     environment_name = PROVIDER_ENV_KEYS[provider]
     value = os.getenv(environment_name, "").strip()
@@ -47,7 +51,7 @@ def api_key_for(provider: str) -> str:
         )
         if result.returncode == 0:
             return result.stdout.strip()
-    raise RuntimeError(
+    raise MissingAPIKey(
         f"{provider} API anahtarı bulunamadı. {environment_name} ayarlayın veya /cloud setup kullanın."
     )
 

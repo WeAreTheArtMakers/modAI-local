@@ -4,11 +4,59 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import time
 from uuid import uuid4
 
 from modai.models.base import ModelResponse, ToolCall
 from modai.security import redact
+
+
+def missing_key_request(task):
+    """Only opt in when asked to reproduce a specific missing-key test."""
+    if not re.search(r"\b(?:test\w*|pytest)\b", task, re.I):
+        return None
+    matches = re.findall(r"\b(?:missing|eksik)\s+[`'\"]?([a-z_]\w{0,63})\b", task, re.I)
+    return matches[0] if len(matches) == 1 else None
+
+
+def lookup_options(task, case, span, following=""):
+    """Bind task, failing test and the exact subscription in the traceback."""
+    key = missing_key_request(task)
+    if not key or not span or case.get("exception") != "KeyError":
+        return []
+    test = case["node"].split("::")[-1].split("[")[0]
+    if not re.search(rf"(?:^|_){re.escape(key)}(?:_|$)", test, re.I):
+        return []
+    node = ast.parse(span[1], mode="eval").body
+    if not (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
+            and isinstance(node.slice, ast.Constant) and node.slice.value == key):
+        return []
+    # Never offer a default which immediately fails at the next method call.
+    # Only reason about a plain assignment followed by direct use of the name.
+    assignment = re.fullmatch(r"\s*([a-zA-Z_]\w*)\s*=\s*", span[0])
+    method = None
+    if assignment and not span[2].strip():
+        access = re.match(rf"\s*(?:(?:if|elif|return)\s+)?{assignment[1]}\.([a-zA-Z_]\w*)\(", following)
+        if access:
+            method = access[1]
+    defaults = (None, [], {}, 0, "", False)
+    return [f"{node.value.id}.get({key!r}, {default!r})" for default in defaults
+            if not method or callable(getattr(type(default), method, None))]
+
+
+def matches_lookup(harness, case):
+    if not case or case["exception"] != "KeyError":
+        return False
+    try:
+        path = harness.coding_tools._path(case["path"], must_exist=True)
+        if path.stat().st_size > 512000:
+            return False
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return False
+    return (1 <= case["line"] <= len(lines) and
+            bool(lookup_options(harness.task, case, expression_span(lines[case["line"] - 1], case))))
 
 
 def replacement(old, new):
@@ -122,6 +170,14 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
         "additionalProperties": False,
     }
     choices = keyword_choices(span, case)
+    following = lines[line] if line < len(lines) else ""
+    lookups = lookup_options(harness.task, case, span, following) if case.get("scoped_lookup") else []
+    if case.get("scoped_lookup"):
+        if not lookups:
+            return None
+        schema["properties"]["replacement"]["enum"] = [*lookups, ""]
+        prompt += ("\nChoose a replacement whose default supports the next operation on the value. "
+                   "Return JSON with key replacement. Choices: " + json.dumps(lookups))
     if choices:
         # Never ask the model to weaken error handling. Retain the narrow
         # keyword-only schema even if the model has no viable choice.
@@ -252,6 +308,9 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
                 prompt += "\nCheck both cases: len(rows) equal to limit gives False. One more gives True."
             else:
                 reason = "invalid_option_delimiter"
+            continue
+        if lookups and (not isinstance(value, dict) or value.get("replacement") not in lookups):
+            reason = "invalid_lookup"
             continue
         proposal = _validated_edit(value, choices, span, old, text, name)
         if proposal:

@@ -261,3 +261,49 @@ else:
                    cwd=Path(__file__).resolve().parents[1], check=True, timeout=20,
                    env=dict(os.environ, LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0",
                             PYTHONIOENCODING="utf-8"))
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="Needs traceback columns")
+def test_guided_lookup_uses_replayed_failure_and_rejects_incompatible_defaults(repo):
+    (repo / "loader.py").write_text(
+        "def label(data):\n    config = data['options']\n    return config.get('label', 'default')\n")
+    suite = ("from loader import label\n"
+             "def test_missing_options():\n    assert label({}) == 'default'\n"
+             "def test_set():\n    assert label({'options': {'label': ''}}) == ''\n")
+    (repo / "test_app.py").write_text(suite)
+    commit(repo)
+    agent, runtime, events = harness(repo, [
+        ModelResponse(content=json.dumps({"replacement": "data.get('options', None)"})),
+        ModelResponse(content=json.dumps({"replacement": "data.get('options', {})"})),
+    ])
+    agent.task = "Reproduce the failing test. Fix the missing options case."
+    agent.confirm_repair = agent.guided_only = True
+    result = agent.run()
+    assert result.status == "completed", result.final
+    assert len(runtime.requests) == 2
+    assert "data.get('options', None)" not in str(runtime.requests[0]["response_format"])
+    assert "data.get('options', {})" in (repo / "loader.py").read_text()
+    assert (repo / "test_app.py").read_text() == suite
+    assert any(e.get("hypothesis") == "scoped_lookup" for e in events)
+    assert any(c["name"] == "pytest_replay" and c["verdict"] == "PASS"
+               for c in result.verification["checks"])
+
+
+@pytest.mark.parametrize("task,exc,node", [
+    ("Fix missing options", "KeyError", "test_options"),
+    ("Fix the missing options test", "ValueError", "test_options"),
+    ("Fix the missing options test", "KeyError", "test_other"),
+    ("Fix the missing id test", "KeyError", "test_id"),
+])
+def test_guided_lookup_cannot_guess_scope_or_fall_through_to_other_edits(repo, task, exc, node):
+    (repo / "loader.py").write_text("def label(data):\n    return data['options']\n")
+    commit(repo)
+    agent, runtime, events = harness(repo, [])
+    agent.task = task
+    agent.confirm_repair = agent.guided_only = True
+    unrelated = dict(node="test_app.py::" + node, path="loader.py", line=2,
+                     exception=exc, columns=[11, 26])
+    with patch("modai.quality.review.discover", return_value=unrelated):
+        result = agent.run()
+    assert result.status == "needs_attention" and not runtime.requests
+    assert not git(repo, "status", "--porcelain")

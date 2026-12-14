@@ -94,3 +94,15 @@ def test_cli_uses_fixed_prompt_and_never_returns_provider_content(monkeypatch, p
     report = bench.measure(provider, "cli")
     assert report["status"] == "pass" and report["input_tokens"] == 87
     assert "def physical_rows" not in json.dumps(report)
+
+
+def test_missing_credentials_not_reported_as_provider_latency(monkeypatch):
+    from providers import MissingAPIKey
+
+    def missing(self, **kwargs):
+        raise MissingAPIKey("do not include transport details")
+
+    monkeypatch.setattr(CodingTransport, "chat", missing)
+    result = bench.measure("openai", "api")
+    assert result["status"] == "missing_api_key"
+    assert "request_seconds" not in result and "do not include" not in str(result)

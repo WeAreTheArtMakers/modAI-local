@@ -15,7 +15,7 @@ import tempfile
 import time
 
 from modai.models.cloud_coder import CodingTransport
-from providers import CloudRequestError
+from providers import CloudRequestError, MissingAPIKey
 
 MODELS = {"openai": "gpt-6.3-astra", "anthropic": "claude-opus-5-5"}
 TASK = """Return only Python source, no markdown. Do not call tools. Write two pure functions.
@@ -195,6 +195,8 @@ def measure(provider, transport):
             code = source(text)
             report.update(code_sha256=hashlib.sha256(code.encode()).hexdigest(), **evaluate(code, tmp))
             report["status"] = "pass" if report["passed"] == report["strict_passed"] == TOTAL else "failed_cases"
+        except MissingAPIKey:
+            report["status"] = "missing_api_key"
         except CloudRequestError as exc:
             report["status"] = exc.code
         except (KeyError, TypeError, ValueError, SyntaxError, RuntimeError, OSError, subprocess.SubprocessError) as exc:

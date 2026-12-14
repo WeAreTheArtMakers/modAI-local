@@ -182,6 +182,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.last_latency = 0
         self.probes = None
         self.review_enabled = False
+        self.guided_only = False
         self.review_project = None
         self.resume_scan = False
         self.review_case = None
@@ -688,11 +689,32 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             self.recover_length = bool(existing or self.coding_tools.mutated_paths or _repair_mode)
             response = None
             recovered_constants = False
-            if (unguided_review
+            scoped_lookup = False
+            if (turns == 1 and not resume and not steering_items and not unguided_review
+                    and self.review_enabled and self.open_review and self.confirm_repair
+                    and not self.coding_tools.mutated_paths and not self.session.pending()
+                    and self.allow_project_commands and self.coding_tools.protected
+                    and {"read", "edit"} <= {s["function"]["name"] for s in _active_schemas}):
+                from .review_repair import matches_lookup, missing_key_request
+                if missing_key_request(self.task):
+                    from modai.quality.review import discover
+                    case = discover(self.workspace, self.coding_tools.protected, self.privacy_profile,
+                                    trusted=True, deadline=self.deadline)
+                    if self.session.pending() or self.session.aborted:
+                        continue
+                    if matches_lookup(self, case):
+                        self.review_case = dict(case, scoped_lookup=True)
+                        scoped_lookup = True
+                        note_review("clean_replay", "confirmed", "propose_edit",
+                                    hypothesis="scoped_lookup", **case)
+            if self.guided_only and not scoped_lookup:
+                return self._result("needs_attention", "No matching verified repair for this guided model. "
+                                    "Select a writer with --model.", report, turns)
+            if ((unguided_review or scoped_lookup)
                     and self.allow_project_commands and self.coding_tools.protected
                     and {"read", "edit"} <= {s["function"]["name"] for s in _active_schemas}
                     and not self.session.pending()):
-                if turns == 1 and not self.coding_tools.mutated_paths:
+                if turns == 1 and not scoped_lookup and not self.coding_tools.mutated_paths:
                     from modai.quality.review import discover, investigate
                     progress = {}
                     if self.review_project and not resume:
@@ -1145,7 +1167,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     if self.review_case and report.verdict != "PASS":
                         replay = next((c for c in report.checks if c.name == "pytest_replay"), None)
                         line = replay.details.get("line") if replay else None
-                        if line and line not in review_lines and len(review_lines) < 3:
+                        if (line and not self.review_case.get("scoped_lookup")
+                                and line not in review_lines and len(review_lines) < 3):
                             for field in ("columns", "callee", "parameters"):
                                 self.review_case.pop(field, None)
                             self.review_case.update(replay.details)

@@ -19,7 +19,8 @@ from modai.core.expression_repair import request, validated
 from modai.models.llamacpp import PREFIX as CPP, catalog, identifier
 from modai.models.lmstudio import PREFIX as LM, LMStudioClient
 from modai.models.local import local_client, local_http
-from modai.models.ollama import OllamaRuntime
+from modai.models.ollama import OllamaRuntime, ToolCompatibilityError
+from modai.models.skill_probe import rehearsal, writer_ready
 from modai.models.residency import ModelSlot, OllamaSlot
 from modai.orchestration.scheduler import (
     InferencePaused,
@@ -53,7 +54,7 @@ TASKS = {
 
 
 def profile_path():
-    return Path.home() / ".modai" / "calibration-v1.json"
+    return Path.home() / ".modai" / "calibration-v2.json"
 
 
 def hardware(snapshot):
@@ -61,13 +62,23 @@ def hardware(snapshot):
 
 
 def engine(name):
-    return "llama.cpp" if name.startswith(CPP) else "LM Studio" if name.startswith(LM) else "Ollama"
+    return (
+        "llama.cpp"
+        if name.startswith(CPP)
+        else "LM Studio"
+        if name.startswith(LM)
+        else "Ollama"
+    )
 
 
 def inventory(settings, selected=()):
     """Use local catalogs only. No model pulling, JIT cloud aliases or remote endpoints."""
     rows, issues = {}, []
-    targets = {engine(m) for m in selected} if selected else {"llama.cpp", "Ollama", "LM Studio"}
+    targets = (
+        {engine(m) for m in selected}
+        if selected
+        else {"llama.cpp", "Ollama", "LM Studio"}
+    )
     if "llama.cpp" in targets:
         if shutil.which(os.getenv("MODAI_LLAMA_SERVER") or "llama-server"):
             files = {name for name, _ in catalog(settings.model)}
@@ -82,14 +93,20 @@ def inventory(settings, selected=()):
             issues.append("llama.cpp unavailable")
     if "LM Studio" in targets:
         host = settings.lmstudio_host.rstrip("/")
-        if host in ("http://localhost:1234", "http://127.0.0.1:1234") and shutil.which("lms"):
+        if host in ("http://localhost:1234", "http://127.0.0.1:1234") and shutil.which(
+            "lms"
+        ):
             client = LMStudioClient(host, timeout=3)
             try:
                 models = client.list()["models"]
                 busy = any(m["loaded"] for m in models)
                 for m in models:
                     if m.get("size_bytes"):
-                        rows[m["model"]] = (m["size_bytes"], str(m.get("variant")), busy)
+                        rows[m["model"]] = (
+                            m["size_bytes"],
+                            str(m.get("variant")),
+                            busy,
+                        )
             except (httpx.HTTPError, RuntimeError, ValueError, KeyError):
                 issues.append("LM Studio catalog unavailable")
             finally:
@@ -101,8 +118,12 @@ def inventory(settings, selected=()):
         if re.fullmatch(r"http://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?", host):
             try:
                 with httpx.Client(base_url=host, timeout=3, trust_env=False) as client:
-                    busy = bool(client.get("/api/ps").raise_for_status().json()["models"])
-                    for row in client.get("/api/tags").raise_for_status().json()["models"]:
+                    busy = bool(
+                        client.get("/api/ps").raise_for_status().json()["models"]
+                    )
+                    for row in (
+                        client.get("/api/tags").raise_for_status().json()["models"]
+                    ):
                         name = row["name"]
                         if (
                             not row.get("size")
@@ -128,16 +149,21 @@ def fits(size, snapshot):
         return False
     if snapshot.total_bytes:
         limit = min(
-            50, max(0, (snapshot.free_percent if snapshot.free_percent is not None else 60) - 10)
+            50,
+            max(
+                0,
+                (snapshot.free_percent if snapshot.free_percent is not None else 60)
+                - 10,
+            ),
         )
         return size <= snapshot.total_bytes * limit / 100
     return True
 
 
-def candidates(report, rows, snapshot, cap, available):
+def candidates(report, rows, snapshot, cap, available, *, guided=False, excluded=None):
     """A profile must still match this machine, model and all checked scenarios."""
     if (
-        report["version"] != 1
+        report["version"] != 2
         or report["hardware"] != hardware(snapshot)
         or not 0 <= time.time() - report["time"] <= 30 * 86400
     ):
@@ -145,44 +171,65 @@ def candidates(report, rows, snapshot, cap, available):
     choices = []
     for result in report["results"]:
         name = result["model"]
-        if name not in available or name not in rows or result.get("status") != "pass":
+        if (
+            name not in available
+            or name not in rows
+            or result.get("status") not in ("pass", "failed")
+        ):
             continue
         size, stamp, busy = rows[name]
-        context = result["context"]
+        context = result.get("context")
         layers = result.get("gpu_layers")
         if (
-            busy
-            or (size, stamp) != (result["bytes"], result["stamp"])
-            or not fits(size, snapshot)
+            (size, stamp) != (result.get("bytes"), result.get("stamp"))
             or not isinstance(context, int)
             or not 2048 <= context <= min(cap, 8192)
             or not math.isfinite(result["seconds"])
             or result["seconds"] <= 0
             or not isinstance(layers, str)
             or not re.fullmatch("auto|[0-9]{1,4}", layers)
-            or (name.startswith(CPP) and os.getenv("MODAI_LLAMA_GPU_LAYERS", layers) != layers)
+            or (
+                name.startswith(CPP)
+                and os.getenv("MODAI_LLAMA_GPU_LAYERS", layers) != layers
+            )
+        ):
+            continue
+        if (
+            result["status"] != "pass"
+            or not writer_ready(result.get("capabilities"))
+            or (not guided and role(result) != "writer")
             or len(result["tasks"]) != len(TASKS)
             or [r["task"] for r in result["tasks"] if r["pass"] is True] != list(TASKS)
         ):
+            if excluded is not None:
+                excluded.add(name)
+            continue
+        if busy or not fits(size, snapshot):
             continue
         choices.append(
             {
-                k: result[k]
-                for k in (
-                    "model",
-                    "context",
-                    "gpu_layers",
-                    "bytes",
-                    "seconds",
-                    "retries",
-                    "swap_growth",
-                    "min_free",
-                )
+                "role": role(result),
+                **{
+                    k: result[k]
+                    for k in (
+                        "model",
+                        "context",
+                        "gpu_layers",
+                        "bytes",
+                        "seconds",
+                        "retries",
+                        "swap_growth",
+                        "min_free",
+                    )
+                },
             }
         )
+    if excluded is not None:
+        excluded.difference_update(r["model"] for r in choices)
     return sorted(
         choices,
         key=lambda r: (
+            r["role"] != "writer",
             r["retries"],
             (r["swap_growth"] or 0) // (128 * 1024**2),
             r["seconds"],
@@ -191,18 +238,101 @@ def candidates(report, rows, snapshot, cap, available):
     )
 
 
-def recommended(settings, available, probe):
+def recommended(settings, available, probe, *, guided=False, excluded=None):
     path = profile_path()
     try:
         if not path.is_file() or path.stat().st_size > 256000:
             return []
         report = json.loads(path.read_text(encoding="utf-8"))
-        if not any(row["model"] in available and row["status"] == "pass" for row in report["results"]):
+        if not any(row["model"] in available for row in report["results"]):
             return []
         rows, _ = inventory(settings)
-        return candidates(report, rows, probe(), settings.context_size, available)
-    except (KeyError, ValueError, OSError, TypeError, OverflowError, AttributeError, RecursionError):
+        return candidates(
+            report,
+            rows,
+            probe(),
+            settings.context_size,
+            available,
+            guided=guided,
+            excluded=excluded,
+        )
+    except (
+        KeyError,
+        ValueError,
+        OSError,
+        TypeError,
+        OverflowError,
+        AttributeError,
+        RecursionError,
+    ):
         return []
+
+
+def role(row):
+    stages = row.get("capabilities")
+    if not writer_ready(stages) or not all(t["pass"] for t in row["tasks"]):
+        return "unqualified"
+    return (
+        "writer" if all(t.get("mode") == "tool" for t in stages.values()) else "guided"
+    )
+
+
+class Meter:
+    def __init__(self, runtime, row):
+        self.runtime, self.row = runtime, row
+        row.update(calls=0, input_tokens=0, output_tokens=0)
+
+    def generate(self, *args, **kwargs):
+        response = None
+        try:
+            response = self.runtime.generate(*args, **kwargs)
+            return response
+        except ToolCompatibilityError as exc:
+            response = getattr(exc, "rejected", None)
+            raise
+        finally:
+            if response:
+                self.row["calls"] += 1
+                self.row["input_tokens"] += response.usage.input_tokens
+                self.row["output_tokens"] += response.usage.output_tokens
+                self.row["tokens"] += response.usage.total_tokens
+
+
+def exercise(runtime, row, *, cloud=False):
+    scheduler = Meter(runtime, row)
+    for task, (goal, signature, old, names, failure, inputs) in TASKS.items():
+        cases = [example(task, vector, "boundary") for vector in inputs]
+        private = [[13, -8, 0, 2], [-7, -7]] if task == "sum" else [[8, -3], [-8, 3]]
+        checks = cases + [example(task, vector, "held-out") for vector in private]
+        started = time.monotonic()
+        for attempt in range(2):
+            response = request(
+                scheduler,
+                goal,
+                signature,
+                old,
+                failure,
+                retry_cases=cases if attempt else None,
+            )
+            answer = validated(response, names, checks)
+            if answer:
+                break
+            if not attempt:
+                row["retries"] += 1
+        row["tasks"].append(
+            {
+                "task": task,
+                "pass": bool(answer),
+                "attempts": attempt + 1,
+                "cases": len(checks),
+                "seconds": round(time.monotonic() - started, 3),
+            }
+        )
+    stages = row["capabilities"] = {}
+    rehearsal(scheduler, structured_only=cloud, stages=stages)
+    row["retries"] += sum(stage["attempts"] - 1 for stage in stages.values())
+    row["role"] = role(row)
+    row["status"] = "failed" if row["role"] == "unqualified" else "pass"
 
 
 def measure(settings, name, meta, context, layers, probe=mac_resource_snapshot):
@@ -226,7 +356,7 @@ def measure(settings, name, meta, context, layers, probe=mac_resource_snapshot):
         return row
     readings = []
 
-    def observe():
+    def reading():
         snapshot = probe()
         reading = sample(snapshot)
         readings.append(reading)
@@ -234,11 +364,29 @@ def measure(settings, name, meta, context, layers, probe=mac_resource_snapshot):
             raise InferencePaused("thermal pressure: critical")
         return snapshot
 
+    def observe():
+        # Between calls, a freshly loaded model can still be paging. Wait
+        # without generating, unloading or repeating a completed turn.
+        snapshot = reading()
+        if row["tokens"]:
+            for delay in (2, 4, 8, 8):
+                if (
+                    not memory_pressure(snapshot)
+                    or row.get("settle_seconds", 0) + delay > 60
+                ):
+                    break
+                row["settle_seconds"] = row.get("settle_seconds", 0) + delay
+                time.sleep(delay)
+                snapshot = reading()
+        return snapshot
+
     start = time.monotonic()
     client = slot = None
     ollama_slot = None
     try:
-        client = local_client(settings, name, timeout=min(settings.model_timeout_seconds, 120))
+        client = local_client(
+            settings, name, timeout=min(settings.model_timeout_seconds, 120)
+        )
         prepare = None
         if name.startswith(CPP):
             client.low_memory = True
@@ -274,35 +422,13 @@ def measure(settings, name, meta, context, layers, probe=mac_resource_snapshot):
             keep_alive="30s",
             options={"num_ctx": context, "temperature": 0, "think": False},
         )
-        scheduler = LocalInferenceScheduler(writer, prepare=prepare, probe=observe, pace={})
-        for task, (goal, signature, old, names, failure, inputs) in TASKS.items():
-            cases = [example(task, vector, "boundary") for vector in inputs]
-            private = [[13, -8, 0, 2], [-7, -7]] if task == "sum" else [[8, -3], [-8, 3]]
-            checks = cases + [example(task, vector, "held-out") for vector in private]
-            started = time.monotonic()
-            for attempt in range(2):
-                response = request(
-                    scheduler, goal, signature, old, failure, retry_cases=cases if attempt else None
-                )
-                row["tokens"] += response.usage.total_tokens
-                answer = validated(response, names, checks)
-                if answer:
-                    break
-                if not attempt:
-                    row["retries"] += 1
-            row["tasks"].append(
-                {
-                    "task": task,
-                    "pass": bool(answer),
-                    "attempts": attempt + 1,
-                    "cases": len(checks),
-                    "seconds": round(time.monotonic() - started, 3),
-                }
-            )
-            reason = memory_pressure(observe())
-            if reason:
-                raise InferencePaused(reason)
-        row["status"] = "pass" if all(t["pass"] for t in row["tasks"]) else "failed"
+        scheduler = LocalInferenceScheduler(
+            writer, prepare=prepare, probe=observe, pace={}
+        )
+        exercise(scheduler, row)
+        reason = memory_pressure(observe())
+        if reason:
+            raise InferencePaused(reason)
     except InferencePaused as exc:
         row.update(status="paused", reason=str(exc)[:180])
     except Exception as exc:
@@ -344,12 +470,17 @@ def run(settings, args):
         raise ValueError("Calibration requires a context between 2048 and 8192")
     contexts = list(
         dict.fromkeys(
-            int(c) for c in (args.calibration_contexts or str(args.context_size or 4096)).split(",")
+            int(c)
+            for c in (
+                args.calibration_contexts or str(args.context_size or 4096)
+            ).split(",")
         )
     )
     layers = list(
         dict.fromkeys(
-            (args.calibration_layers or os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")).split(",")
+            (
+                args.calibration_layers or os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
+            ).split(",")
         )
     )
     if len(contexts) > 3 or not all(2048 <= c <= 8192 for c in contexts):
@@ -378,7 +509,7 @@ def run(settings, args):
                 if subset:
                     wanted.append(min(subset, key=lambda n: (rows[n][0], n)))
         report = dict(
-            version=1,
+            version=2,
             hardware=hardware(mac_resource_snapshot()),
             time=int(time.time()),
             results=[],
@@ -397,12 +528,17 @@ def run(settings, args):
                         f'{result.get("seconds", 0)} s · {result.get("reason", "")}',
                         file=sys.stderr,
                     )
-        ranked = candidates(report, rows, mac_resource_snapshot(), settings.context_size, rows)
+        snapshot = mac_resource_snapshot()
+        ranked = candidates(report, rows, snapshot, settings.context_size, rows)
         report["recommended"] = ranked[0] if ranked else None
+        bounded = candidates(
+            report, rows, snapshot, settings.context_size, rows, guided=True
+        )
+        report["guided"] = [r for r in bounded if r["role"] == "guided"]
         if any(r["status"] != "skipped" for r in report["results"]):
             secure_atomic_text(path, json.dumps(report, indent=2))
         print(json.dumps(report, indent=2))
-        return 0 if ranked else 1
+        return 0 if ranked or report["guided"] else 1
 
 
 def reduce_pressure(state, explicit):
@@ -417,7 +553,10 @@ def reduce_pressure(state, explicit):
         and not plan.get("pressure_switch")
     ):
         for other in plan.get("alternatives", []):
-            if other["bytes"] <= current["bytes"] * 0.9 and other["context"] <= previous:
+            if (
+                other["bytes"] <= current["bytes"] * 0.9
+                and other["context"] <= previous
+            ):
                 plan.update(calibration=other, pressure_switch=True)
                 state.update(
                     model=other["model"],
@@ -429,3 +568,88 @@ def reduce_pressure(state, explicit):
         state["context_cap"] = 4096
         return True
     return False
+
+
+def run_cloud(settings, token_limit=None):
+    """Explicit fixed challenges only. Never update the local model profile."""
+    from modai.models.cloud_coder import CodingTransport
+    from providers import CloudRequestError, MissingAPIKey
+
+    if not settings.cloud_enabled or not settings.cloud_model:
+        raise ValueError("Configure /cloud setup first")
+    if token_limit is not None and not 1000 <= token_limit <= 10**9:
+        raise ValueError("Cloud token budget must be between 1000 and 1000000000")
+    limit = min(
+        token_limit or settings.cloud_token_budget, settings.cloud_token_budget, 12000
+    )
+    row = dict(
+        provider=settings.cloud_provider,
+        model=settings.cloud_model,
+        transport="api",
+        token_budget=limit,
+        tokens=0,
+        retries=0,
+        tasks=[],
+        status="error",
+        estimated_usd=None,
+        model_confirmed=None,
+    )
+    inbound = settings.cloud_input_usd_per_million
+    outbound = settings.cloud_output_usd_per_million
+    started = time.monotonic()
+
+    class ProbeTransport(CodingTransport):
+        def chat(self, **kwargs):
+            # Reserve a conservative bound for these short, ASCII-only prompts.
+            prompt = len(json.dumps(kwargs["messages"]).encode()) + 128
+            output = kwargs["options"]["num_predict"]
+            if row["tokens"] + prompt + output > limit:
+                raise CloudRequestError(self.provider, "token_budget")
+            if settings.cloud_usd_limit is not None:
+                reserve = (prompt * inbound + output * outbound) / 1_000_000
+                if (row["estimated_usd"] or 0) + reserve > settings.cloud_usd_limit:
+                    raise CloudRequestError(self.provider, "cost_budget")
+            result = super().chat(**kwargs)
+            if result.get("model_verified") is False:
+                raise CloudRequestError(self.provider, "model_mismatch")
+            confirmed = result.get("model_verified") is True
+            row["model_confirmed"] = confirmed and row["model_confirmed"] is not False
+            if inbound is not None and outbound is not None:
+                row["estimated_usd"] = (
+                    (row["input_tokens"] + result["prompt_eval_count"]) * inbound
+                    + (row["output_tokens"] + result["eval_count"]) * outbound
+                ) / 1_000_000
+            return result
+
+    try:
+        transport = ProbeTransport(
+            settings.cloud_provider,
+            settings.cloud_model,
+            min(120, settings.model_timeout_seconds),
+        )
+        exercise(
+            OllamaRuntime(
+                transport,
+                settings.cloud_model,
+                options={"temperature": 0},
+                stream=False,
+            ),
+            row,
+            cloud=True,
+        )
+        if row["tokens"] > limit:
+            row.update(status="error", reason="token_budget")
+        if (
+            settings.cloud_usd_limit is not None
+            and (row["estimated_usd"] or 0) > settings.cloud_usd_limit
+        ):
+            row.update(status="error", reason="cost_budget")
+    except MissingAPIKey:
+        row.update(reason="missing_api_key")
+    except CloudRequestError as exc:
+        row.update(reason=exc.code)
+    except Exception as exc:
+        row.update(reason=type(exc).__name__)
+    row.update(seconds=round(time.monotonic() - started, 3))
+    print(json.dumps(row, indent=2))
+    return int(row["status"] != "pass")

@@ -271,10 +271,32 @@ To compare specific models, repeat `--calibration-model` with IDs from the list.
 modai --calibrate --calibration-contexts 4096,8192 --calibration-layers auto,0
 ```
 
-- MODAI checks two Python expression repairs against eight cases each, including two held out from the retry prompt. An interpreter accepts only a small set of arithmetic operations. Calibration never executes generated source, invokes project tests, downloads weights or calls a cloud writer.
-- Progress goes to stderr. JSON on stdout includes retries, local tokens, elapsed seconds per accepted repair, sampled memory and swap growth. A successful profile needs both repairs. Ranking favors fewer retries, less swap growth in 128 MiB bands, then lower wall time and smaller weights. A nonzero exit indicates no recommendation or a command error.
-- The last measured batch lives in `~/.modai/calibration-v1.json` with owner-only permissions. Results are eligible for 30 days on matching hardware and installed model metadata. Busy services, insufficient headroom and contexts above the requested limit disqualify a profile. Leave LM Studio and Ollama running with their models unloaded for a cold comparison. Missing services are optional.
-- `--auto-model` uses eligible profiles for a local writer and prefers relevant project or task evidence among them. Without an eligible profile the previous routing rules apply. Explicit model, reviewer, fallback and cloud choices retain their own routes. `--dynamic-load` explicitly restricts routing to LM Studio. Recalibrate after changing the runtime or quantization.
+### Check capabilities before a task
+
+Run `--calibrate` separately. It tests two arithmetic repairs against eight cases each, then opens a temporary Python file and asks the model to read it, edit it, request a check and correct a newly failing boundary case. MODAI performs real file operations in that directory. A restricted expression interpreter checks the answers. The probe never executes model-generated code or the project's commands.
+
+| JSON result | How to use it |
+|---|---|
+| `writer` | Both arithmetic repairs and all four tool steps passed through the normal tool protocol. Eligible for general local writing. |
+| `guided` | At least one step required structured arguments. Automatic use is limited to supported, trusted low-memory Auto Mode repairs. A matching pytest failure must be reproduced first. |
+| `unqualified` | A required check failed. Try a different model or engine. |
+| `paused` or `skipped` | Check resource pressure or model occupancy. Close idle workloads and measure again. |
+
+The JSON report includes stage attempts and timings, token usage, memory samples and swap growth. A guided result alone can return exit code 0 with `recommended: null`. Check `guided` separately. Cold measurements need idle engines. MODAI never pulls weights. During calibration it can spend up to 60 additional seconds waiting for transient memory pressure to clear. Persisting pressure pauses the measurement.
+
+The last measured batch is stored with owner-only permissions at `~/.modai/calibration-v2.json`. Rerun calibration after upgrading from v1, changing the runtime or changing quantization. Profiles expire after 30 days and must match the hardware, installed model, context cap and available resources. `--auto-model` uses relevant project results among eligible candidates. A matching failed capability test excludes that writer from automatic selection. Explicit `--model` choices remain available.
+
+On a 16 GiB M1 Pro at 4,096 tokens, Gemma 4 E2B passed the tool protocol. Qwen2.5-Coder 1.5B passed with structured assistance. Both produced the same verified patch for one synthetic missing-key bug. [Pilot, commands, failed attempts and limitations](docs/experiments/preflight-pilot.md) · [Measurements](docs/experiments/preflight-pilot.json)
+
+### Optional API calibration
+
+After `/cloud setup`, opt in to a separate, potentially billable run with one configured API model.
+
+```bash
+modai --calibrate --cloud-coder --internet --allow-cloud --cloud-token-budget 6000
+```
+
+Only synthetic challenges and temporary example text are sent. This tests structured JSON responses, so a successful API rehearsal is labelled `guided`. It cannot change local recommendations. The token ceiling is the lowest of the configured budget, the requested budget and 12,000 tokens. Estimates use configured rates when available. Check the provider's billing console for actual charges. `missing_api_key` means the request stopped before inference.
 
 In a clean Git project, inspect its test commands before granting permission. Start with one reproducible failure.
 
@@ -921,7 +943,21 @@ modai --explain-model --low-memory --num-ctx 4096 "Fatura toplamını düzelt"
 
 İlk komut llama.cpp, LM Studio ve Ollama için bulabildiği en küçük yerel modelleri sırayla 4.096 token bağlamda ölçer. İkinci komut daha kapsamlı bir karşılaştırma yapar. `auto,0` yalnızca llama.cpp için otomatik GPU yerleşimi ile CPU kullanımını dener. Aynı ağırlıkları karşılaştırmak için `modai --list-models` çıktısından aldığın her kimliği ayrı bir `--calibration-model` ile ver. Komut model indirmez, buluta bağlanmaz ve proje dosyalarını kullanmaz. Ölçümden önce kullanmadığın modelleri boşalt. Servisler açık kalabilir.
 
-İki küçük Python onarımının her biri sekiz örnekle sınanır. İkinci denemede iki örnek gizli tutulur. İki onarımı da geçen profiller arasında önce az yeniden deneme, ardından düşük takas artışı ve kısa süre tercih edilir. JSON raporu `~/.modai/calibration-v1.json` dosyasına yazılır. `--auto-model` güncel profiller arasında projedeki başarı geçmişini de dikkate alır. Elle seçtiğin model korunur.
+Kalibrasyonu görevden önce ayrı çalıştır. MODAI önce iki Python onarımını sekizer örnekle sınar. Ardından geçici bir dosyada okuma, düzenleme, kontrol isteme ve başarısız bir sınır örneğini düzeltme adımlarını ölçer. Gerçek dosya işlemleri bu geçici dizinde yapılır. Kısıtlı bir yorumlayıcı sonuçları denetler. Modelin yazdığı Python kodu ve projenin komutları çalıştırılmaz.
+
+- `writer` dört adımı normal araç çağrılarıyla geçti. `--auto-model` genel kod yazımında bu profili değerlendirebilir.
+- `guided` en az bir adımda yapılandırılmış JSON desteği kullandı. Otomatik seçim yalnızca desteklenen, düşük bellekli ve güvenilen Auto Mode onarımlarında kullanılabilir. Görevle eşleşen pytest hatası yeniden üretilemezse bu profille düzenleme yapılmaz. Yalnızca bu sonuç varsa komut başarıyla çıkabilir ve `recommended` boş kalır.
+- `unqualified` gerekli kontrollerden birini geçemedi. `paused` veya `skipped` görürsen bellek baskısını ve yüklü modelleri kontrol et. Geçici bellek baskısında kalibrasyon toplam 60 saniyeye kadar ek bekleme yapabilir.
+
+Son ölçüm grubu `~/.modai/calibration-v2.json` dosyasına yazılır. Donanım, model ve bağlamla eşleşen sonuçlar 30 gün geçerlidir. v1 kullanıyorsan, motoru veya modelin nicemlemesini değiştirdiysen yeniden ölç. Elle seçtiğin model korunur. [Gemma ve Qwen pilotu, başarısız denemeler ve ölçümler](docs/experiments/preflight-pilot.md)
+
+**İsteğe bağlı bulut ölçümü** için önce `modai --shell` içinde `/cloud setup` ile API sağlayıcısını kur. Bu ayrı komut ücretli olabilir.
+
+```bash
+modai --calibrate --cloud-coder --internet --allow-cloud --cloud-token-budget 6000
+```
+
+Yalnızca yapay deneme verileri gönderilir. API denemesi yapılandırılmış JSON üzerinden yürür ve yerel profili değiştirmez. Başarılı sonuç `guided` olarak görünür. `missing_api_key` sağlayıcıya istek gönderilemediğini gösterir. Anahtarını görev metnine yazma.
 
 Komutlarına güvendiğin temiz bir Git deposunda tek bir hatayla başla.
 

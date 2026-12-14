@@ -1574,6 +1574,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         evidence, model_scope = {}, {}
         ranking = []
         profiles = []
+        unqualified = set()
         if self.settings.dynamic_load and not self.settings.auto_model and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
             raise ValueError("Select an LM Studio model for dynamic loading, e.g. --model lmstudio:google/gemma-4-e2b")
         if self.settings.auto_model or review or fallback:
@@ -1586,8 +1587,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if (self.settings.auto_model and not self.explicit_model and not self.cloud_coder
                     and not self.hybrid_auto and not review and not fallback and self._owns_client):
                 from modai.models.calibration import recommended
+                from modai.core.review_repair import missing_key_request
                 pool = [m for m in available if not self.explicit_dynamic or m.startswith(LM_PREFIX)]
-                profiles = recommended(self.settings, pool, self.resource_probe)
+                guided = bool(self.auto_mode and self.low_memory and allowed
+                              and self.settings.trust_project_commands and missing_key_request(task))
+                profiles = recommended(self.settings, pool, self.resource_probe, guided=guided,
+                                       excluded=unqualified)
             if self.settings.dynamic_load and not profiles:
                 available = [m for m in available if m.startswith(LM_PREFIX)]
             for candidate in (review, fallback):
@@ -1599,7 +1604,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if self.settings.auto_model:
                 evidence, model_scope, durations = observations(
                     get_workspace(), RUNS, category, language, FILE.findall(task), self.oracle)
-                candidates = [m for m in available if m not in (review, fallback) and not m.startswith("cloud:")]
+                candidates = [m for m in available if m not in (review, fallback)
+                              and m not in unqualified and not m.startswith("cloud:")]
                 if profiles:
                     candidates = [m for m in candidates if any(m == p["model"] for p in profiles)]
                 ranking = measured_ranking(candidates, category, evidence, durations=durations)
@@ -1614,6 +1620,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     primary = ranked[0]
                     if not self.auto_mode and not fallback and len(ranked) > 1:
                         fallback = ranked[1]
+                elif primary in unqualified:
+                    raise ValueError("No suitable calibrated writer. Run --calibrate or select --model explicitly.")
                 if not quiet:
                     self.event("score", f"AUTO · {category} · {primary}" +
                            (" · calibrated" if profiles else "" if ranked else self.t(" · uygun ölçüm yok", " · no matching score")))
@@ -2133,6 +2141,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         harness.control = getattr(self, "turn_control", None)
         harness.deadline = self.deadline
         harness.confirm_repair = bool(self.auto_mode and state.get("low_memory") and not orchestra)
+        harness.guided_only = bool(profile and profile.get("role") == "guided")
         harness.stall_handoff = bool(self.auto_mode and (state.get("fault_sites")
             or (self.settings.fallback_model and not state.get("model_plan",{}).get("switched"))))
         if harness.archive:
@@ -4417,7 +4426,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--research-only", action="store_true", help="Print a source brief without running a model")
     parser.add_argument("--research-topic", action="append", default=[], metavar="NAME", help="Select a documentation topic (up to three)")
     parser.add_argument("--research-topics", action="store_true", help="List supported primary sources without a network request")
-    parser.add_argument("--calibrate", action="store_true", help="Compare installed local writers with verified edits")
+    parser.add_argument("--calibrate", action="store_true", help="Measure reads, edits, checks and recovery in a disposable project")
     parser.add_argument("--calibration-model", action="append", metavar="ID", help="Local model to compare (repeatable)")
     parser.add_argument("--calibration-contexts", metavar="4096,8192", help="Context sizes to test (default 4096)")
     parser.add_argument("--calibration-layers", metavar="auto,0", help="llama.cpp GPU layer counts to compare")
@@ -4554,10 +4563,18 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.cloud_provider, settings.cloud_model = provider, model
             args.auto_model = False
         if args.calibrate:
-            from modai.models.calibration import run
+            from modai.models.calibration import run, run_cloud
+            defaults = parser.parse_args([])
+            if args.cloud_coder:
+                allowed = {"calibrate", "cloud_coder", "allow_cloud", "internet", "workspace",
+                           "language", "no_color", "max_total_tokens"}
+                if (not args.allow_cloud or not args.internet or not settings.cloud_enabled
+                        or any(value != getattr(defaults, key) for key, value in vars(args).items()
+                               if key not in allowed)):
+                    raise ValueError("Configure /cloud setup and run --calibrate --cloud-coder --internet --allow-cloud separately")
+                return run_cloud(settings, args.max_total_tokens)
             allowed = {"calibrate", "calibration_model", "calibration_contexts", "calibration_layers",
                        "context_size", "model", "gguf", "workspace", "language", "no_color", "no_internet"}
-            defaults = parser.parse_args([])
             if (any(value != getattr(defaults, key) for key, value in vars(args).items() if key not in allowed)
                     or (args.model and args.calibration_model) or (args.context_size and args.calibration_contexts)):
                 raise ValueError("Run --calibrate separately, using only local model and calibration options")
