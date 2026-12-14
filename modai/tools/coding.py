@@ -114,6 +114,8 @@ class CodingTools:
     def ls(self, path: str = ".", depth: int = 2, limit: int = 300) -> dict[str, Any]:
         limit = max(0, limit)
         target = self._path(path, must_exist=True)
+        if not target.is_dir():
+            raise NotADirectoryError(path)
         base_parts = len(target.parts)
         entries: list[str] = []
         for item in sorted(target.rglob("*")):
@@ -134,6 +136,8 @@ class CodingTools:
     def find(self, pattern: str = "*", path: str = ".", limit: int = 200) -> dict[str, Any]:
         limit = max(0, limit)
         target = self._path(path, must_exist=True)
+        if not target.is_dir():
+            raise NotADirectoryError(path)
         # v4.1: harness-internal paths stay out of model-facing discovery.
         ignored = {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache",
                    ".modai", ".benchmark_run", ".run", "dist", "build", "coverage"}
