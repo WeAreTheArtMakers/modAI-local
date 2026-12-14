@@ -39,6 +39,10 @@ modai --overnight --local-first --resume-automatically \
 
 İlk istemi `TASK` değişkenine ata. Her iki çalışmada `MODAI_HARNESS_MAX_TURNS=8` ayarı kullanıldı. Aynı koşulları yeniden üretmek için hedef olarak temiz 5.4.0 kopyası kullan. Güncel kaynakta bu iki hata giderildi. Kesintiden sonra ikinci komuttaki istem yerine `--resume RUN_ID` ver. [Kurtarma kodu](../../modai/quality/resume_delivery.py) taban commit ve yama özetini denetleyip yeni bir temiz kopyada testleri başlatır. Başarısız denemede önceki kaydı korur. Ücretli yazıcı isteklerinin yanıtı belirsiz kaldığında otomatik tekrar yapılmaz.
 
+## Parametreli hata belleği
+
+5.4.0 kaynak ağacına yalnız iki yeni regresyon testini ekleyerek önceki kırmızı pytest çıktısını aynı test dosyası ve kaynak yolu ile oturum kaydına yerleştirdik. İlk denemede `[ls-entries]` ve `[find-matches]` ekleri yüzünden öncelik listesi boştu. Yeni birim testi önce başarısız oldu. Düzeltme, parametre değerlerini komut satırına taşımadan ortak test fonksiyonunu bir kez seçiyor. Aynı hatalı kaynak ağacında tek ön kontrol 0,36 saniyede hatayı bildirdi. Bu bir erken ret ölçümüdür. Başarılı bir teslimin tam test süresi ile karşılaştırılamaz.
+
 ## Bulut karşılaştırması
 
 Sağlayıcı API anahtarları ayarlı değildi. [Karşılaştırma aracının](../../scripts/benchmark_cloud.py) oturum açılmış komut satırı istemcilerini bir deney bağdaştırıcısıyla kullandık. Yalnız herkese açık iki yöntem ve daha sonra ilgili yamalar paylaşıldı. Bu modeller tüm depoda otonom yazıcı olarak çalıştırılmadı. Gerçek ücretli API gecikmesi veya dolar maliyeti ölçülmedi.

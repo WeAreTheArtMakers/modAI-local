@@ -62,3 +62,27 @@ def test_memory_ranks_confirmed_failures_and_rechecks_success_bytes(tmp_path):
     assert failed_nodes(repo, runs, {"test_x.py": "new"}, ["src.py"]) == []
     assert failed_nodes(repo, runs, state["test_baseline"], ["else.py"]) == []
     assert not lessons(repo.parent, runs, state, "guarded")
+
+
+def test_parameterized_pytest_failures_recall_only_the_stable_parent(tmp_path):
+    repo = tmp_path.resolve()
+    folder = repo / "runs" / "001"
+    folder.mkdir(parents=True)
+    baseline = {"tests/test_listing.py": "sig"}
+    node = "tests/test_listing.py::TestListing::test_file"
+    errors = [f"FAILED {node}[ls-entries]\nFAILED {node}[find-matches] - AssertionError"]
+    state = dict(
+        workspace=str(repo),
+        engine="coding-harness",
+        status="needs_attention",
+        isolated=True,
+        write_allowed=True,
+        changed_paths=["tools.py"],
+        model="local",
+        model_plan={"category": "repair"},
+        test_baseline=baseline,
+        verification=dict(verdict="FAIL", checks=[dict(name="pytest", verdict="FAIL", errors=errors)]),
+    )
+    (folder / "state.json").write_text(json.dumps(state))
+    assert failed_nodes(repo, folder.parent, baseline, ["tools.py"]) == [node]
+    assert not failed_nodes(repo, folder.parent, baseline, ["tools.py"], exclude=[node])

@@ -139,7 +139,8 @@ def failed_nodes(project, runs, baseline, changed, exclude=(), profile="guarded"
                 if check.get("name") not in {"pytest", "pytest_impact"} or check.get("verdict") != "FAIL":
                     continue
                 for error in check.get("errors", [])[:4]:
-                    nodes.update(re.findall(r"(?:^|\n)FAILED ([\w./-]+\.py::[\w:]+)(?=\s|$)", error[:8000]))
+                    # Select the parent test for all parameter sets. Never replay parameter text.
+                    nodes.update(re.findall(r"(?:^|\n)FAILED ([\w./-]+\.py::[\w:]+)(?=\[|\s|$)", error[:8000]))
             for node in sorted(nodes):
                 path = node.partition("::")[0]
                 if (
