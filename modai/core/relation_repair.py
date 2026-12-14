@@ -19,10 +19,25 @@ def boundary_options():
     return options
 
 
-def prompt_for(case, snippet, task):
+def prompt_for(case, snippet, task, *, old=""):
     if not valid(case.get("relation")):
         raise ValueError("Unsupported diagnostic")
     kind = case["relation"][0]
+    if kind == "relocation":
+        operands = re.findall(r"\b([A-Za-z_]\w*)\.parts\b", old)
+        operand = operands[0] if len(operands) == 1 else "path"
+        prompt = (
+            "Complete a Python pathlib expression. Return JSON with an expression string only. "
+            "Directory exclusions must ignore ancestor names outside the workspace. "
+            f"The loop variable {operand} is a pathlib.Path inside self.workspace (also a Path). "
+            f"Replace {operand}.parts with the parts of {operand} relative to self.workspace. "
+            f"For {operand}=/a/b/src/lib.py and self.workspace=/a/b the value must be "
+            "('src', 'lib.py'). Use the relative_to method, then the parts attribute. "
+            f"Start the expression with {operand}. Do not write an assignment or a filter. "
+            "Abstain with an empty string if uncertain."
+        )
+        return prompt, dict(type="object", properties={"expression": {"type": "string"}},
+                            required=["expression"], additionalProperties=False)
     if kind in counterexamples.METHODS:
         explanation, choices = {
             "exact_width": ("The final row fits exactly, but is missing. The running count already includes "
@@ -61,9 +76,54 @@ def prompt_for(case, snippet, task):
     return prompt, schema
 
 
+def _path_edit(case, value, text, old):
+    """Accept a single model-written pathlib expression within the identified filter."""
+    from modai.quality.relocation import suspects
+    if set(value) != {"expression"}:
+        return None
+    code = value["expression"]
+    if not isinstance(code, str) or not code.isascii() or not code.isprintable() or len(code) > 128:
+        return None
+    try:
+        expr = ast.parse(code.strip(), mode="eval").body
+        _, owner, method = case["relation"]
+        locations = [n for cls in ast.parse(text).body if isinstance(cls, ast.ClassDef) and cls.name == owner
+                     for fn in cls.body if isinstance(fn, ast.FunctionDef) and fn.name == method
+                     for n in suspects(fn) if n.lineno == case["line"] and n.end_lineno == n.lineno]
+        if len(locations) != 1:
+            return None
+        node = locations[0]
+        # No arbitrary calls, assignments, exclusions or additional names.
+        # A syntactically valid candidate must still pass the relocated test.
+        for part in ast.walk(expr):
+            if isinstance(part, ast.Name):
+                if part.id not in {node.value.id, "self", "len"}:
+                    return None
+            elif isinstance(part, ast.Attribute):
+                if part.attr not in {"workspace", "parts", "relative_to"}:
+                    return None
+            elif isinstance(part, ast.Call):
+                if (len(part.args) != 1 or part.keywords
+                        or not ((isinstance(part.func, ast.Attribute) and part.func.attr == "relative_to")
+                                or (isinstance(part.func, ast.Name) and part.func.id == "len"))):
+                    return None
+            elif not isinstance(part, (ast.Subscript, ast.Slice, ast.Load)):
+                return None
+        rendered = ast.unparse(expr)
+        if not all(word in rendered for word in (node.value.id, "self.workspace", ".parts")):
+            return None
+        raw = old.encode("utf-8")
+        updated = raw[:node.col_offset] + rendered.encode("ascii") + raw[node.end_col_offset:]
+        return dict(old=old, new=updated.decode("utf-8"))
+    except (KeyError, SyntaxError, UnicodeError, ValueError, RecursionError):
+        return None
+
+
 def edit_for(case, value, text, old):
     if not isinstance(value, dict):
         return None
+    if case["relation"][0] == "relocation":
+        return _path_edit(case, value, text, old)
     if case["relation"][0] in counterexamples.METHODS:
         if set(value) != {"strategy"}:
             return None

@@ -117,8 +117,10 @@ def _replay(source, patch, state, profile, trusted, deadline):
                         if workers > 1:
                             argv = [*argv, "-n", str(workers), "--dist=loadfile", "--max-worker-restart=0"]
                         rows = delivery_history.samples(source, profile, baseline)
-                        budget = delivery_history.plan(
-                            rows, workers, mode, large=sum(p.endswith(".py") for p in baseline) >= 40)
+                        # Large serial suites also launch child Python interpreters.
+                        # Share only checked-hash runtime imports within this one clean command.
+                        runner.warm_large_suite = sum(p.endswith(".py") for p in baseline) >= 40
+                        budget = delivery_history.plan(rows, workers, mode, large=runner.warm_large_suite)
                         allowed = check_time(budget["seconds"])
                         report["pytest_budget"] = dict(budget, effective_seconds=allowed)
                         measured = time.monotonic()
@@ -128,6 +130,7 @@ def _replay(source, patch, state, profile, trusted, deadline):
                             report["timing_saved"] = delivery_history.save(
                                 source, profile, rows, workers, time.monotonic() - measured, "timeout")
                             raise
+                        report["pytest_runtime"] = runner.pytest_runtime
                         if result.get("exit_code") == 0:
                             report["timing_saved"] = delivery_history.save(
                                 source, profile, rows, workers, time.monotonic() - measured, "passed")

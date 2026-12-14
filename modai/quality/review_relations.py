@@ -13,12 +13,14 @@ from unittest.mock import patch
 
 
 if __package__:
-    from . import counterexamples
+    from . import counterexamples, relocation
 else:
     import counterexamples
+    import relocation
 
 
-ERRORS = {**counterexamples.ERRORS, "regex_option": "PatternOptionError", "page_boundary": "PageBoundaryError"}
+ERRORS = {**counterexamples.ERRORS, "relocation": "RelocationError",
+          "regex_option": "PatternOptionError", "page_boundary": "PageBoundaryError"}
 
 
 def sites(cls):
@@ -28,6 +30,8 @@ def sites(cls):
             continue
         args = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
         yield from counterexamples.sites(fn, args)
+        for node in relocation.suspects(fn):
+            yield "relocation", fn.name, node.lineno
         if fn.name == "grep" and "pattern" in args:
             vectors = {n.targets[0].id for n in fn.body if isinstance(n, ast.Assign)
                        and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.List)
@@ -57,7 +61,8 @@ def valid(relation):
     return (isinstance(relation, list) and len(relation) == 3
             and all(isinstance(v, str) and v.isidentifier() and len(v) <= 80 for v in relation)
             and not relation[1].startswith("_")
-            and (counterexamples.METHODS.get(relation[0]) == relation[2] or
+            and ((relation[0] == "relocation" and relation[2] in {"find", "ls"}) or
+                 counterexamples.METHODS.get(relation[0]) == relation[2] or
                  (relation[0], relation[2]) in {("regex_option", "grep"), ("page_boundary", "find"),
                                                ("page_boundary", "ls")}))
 
@@ -123,7 +128,9 @@ def observe(root, spec, results):
                         call.arguments.update(changes)
                         return original(*call.args, **call.kwargs)
 
-                    if kind in counterexamples.METHODS:
+                    if kind == "relocation":
+                        same = relocation.check(original, args[0], result, rerun)
+                    elif kind in counterexamples.METHODS:
                         same = counterexamples.check(kind, result, args[0], rerun)
                     else:
                         same = compare(kind, result, bound.arguments, lambda **kw: rerun(args[0], **kw))

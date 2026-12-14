@@ -66,6 +66,8 @@ class CodingTools:
         self.protected = None
         self.experience = None
         self.repair_examples = None
+        self.warm_large_suite = False
+        self.pytest_runtime = "cold"
 
     def _path(self, value: str = ".", *, must_exist: bool = False) -> Path:
         candidate = (self.workspace / value).resolve()
@@ -120,7 +122,7 @@ class CodingTools:
                 continue
             if any(part in {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache",
                             ".modai", ".benchmark_run", ".run",
-                            "dist", "build", "coverage"} for part in item.parts):
+                            "dist", "build", "coverage"} for part in item.relative_to(self.workspace).parts):
                 continue
             entries.append(self._relative(item) + ("/" if item.is_dir() else ""))
             if len(entries) > limit:
@@ -133,7 +135,7 @@ class CodingTools:
         ignored = {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache",
                    ".modai", ".benchmark_run", ".run", "dist", "build", "coverage"}
         matches = [self._relative(item) for item in sorted(target.rglob(pattern))
-                   if not ignored.intersection(item.parts)
+                   if not ignored.intersection(item.relative_to(self.workspace).parts)
                    and not sensitive_path(item, self.workspace, self.privacy_profile)][:limit + 1]
         return {"pattern": pattern, "matches": matches[:limit], "truncated": len(matches) > limit}
 
@@ -290,11 +292,14 @@ class CodingTools:
             # Python's timestamp cache can accept same-size edits within one second.
             # Isolate imports without deleting user caches or writing new bytecode.
             prefix = log_path.with_suffix(".cache").resolve()
-            if clean_env and "-n" in argv and timeout >= 15:
+            self.pytest_runtime = "cold"
+            if clean_env and (self.warm_large_suite or "-n" in argv) and timeout >= 15:
                 from modai.quality.pytest_policy import warm_pytest_runtime
 
                 started = time.monotonic()
-                if not warm_pytest_runtime(prefix):
+                if warm_pytest_runtime(prefix):
+                    self.pytest_runtime = "checked_hash"
+                else:
                     prefix = log_path.with_suffix(".cold").resolve()
                 timeout -= time.monotonic() - started
             env = dict(os.environ, PYTHONPYCACHEPREFIX=str(prefix), PYTHONDONTWRITEBYTECODE="1")

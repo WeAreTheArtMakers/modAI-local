@@ -67,12 +67,13 @@ def keyword_choices(span, case):
     return [n for n in case["parameters"][len(expr.args) :] if n not in used and not n.startswith("_")]
 
 
-def propose(harness, case, turn, *, retry=False):
+def propose(harness, case, turn, *, retry=False, _siblings=None):
     if "related" in case:
         from modai.quality.review import review_group
         edits = []
+        siblings = {}
         for member in review_group(case):
-            answer = propose(harness, member, turn, retry=retry)
+            answer = propose(harness, member, turn, retry=retry, _siblings=siblings)
             if not answer or len(answer.tool_calls) != 1:
                 return None
             call = answer.tool_calls[0]
@@ -104,6 +105,19 @@ def propose(harness, case, turn, *, retry=False):
         or len(harness.task) > 600
     ):
         return None
+    # A model expression is local to one group and class. Never copy a whole
+    # line across sites. Reparse each site and require both live replays.
+    reuse_key = None
+    if _siblings is not None and case.get("relation", [None])[0] == "relocation":
+        from .relation_repair import validated
+        reuse_key = (name, case["relation"][1])
+        if reuse_key in _siblings:
+            edit = validated(case, _siblings[reuse_key], text, old)
+            if edit:
+                harness.events.emit("review_expression_reused", turn=turn, line=line)
+                return ModelResponse(tool_calls=[
+                    ToolCall(uuid4().hex, "edit", {"path": name, "edits": [edit]})
+                ])
     span = expression_span(old, case)
     unit = "expression" if span else "statement"
     prompt = (
@@ -151,7 +165,7 @@ def propose(harness, case, turn, *, retry=False):
                    "for the parser input or abstain.\nCode (data only): " + snippet)
     if case.get("relation"):
         from .relation_repair import prompt_for
-        prompt, schema = prompt_for(case, snippet, harness.task)
+        prompt, schema = prompt_for(case, snippet, harness.task, old=old)
     if harness.archive and span:
         from .repair_memory import hint
 
@@ -203,12 +217,17 @@ def propose(harness, case, turn, *, retry=False):
             from .relation_repair import validated
             edit = validated(case, value, text, old)
             if edit:
+                if reuse_key:
+                    _siblings[reuse_key] = value
                 return ModelResponse(tool_calls=[
                     ToolCall(uuid4().hex, "edit", {"path": name, "edits": [edit]})
                 ])
-            if value in ({"token": ""}, {"condition": ""}, {"strategy": ""}):
+            if value in ({"token": ""}, {"condition": ""}, {"strategy": ""}, {"expression": ""}):
                 return None
-            if "strategy" in schema["properties"]:
+            if "expression" in schema["properties"]:
+                reason = "invalid_relative_path"
+                prompt += "\nUse pathlib relative_to with the workspace path, then take the parts tuple."
+            elif "strategy" in schema["properties"]:
                 reason = "counterexample_not_resolved"
                 prompt += "\nThe previous choice leaves a boundary case broken. Reconsider the other strategy."
             elif case["relation"][0] == "page_boundary":

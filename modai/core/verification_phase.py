@@ -75,6 +75,7 @@ class VerificationPhase:
             return cached[2]
         options = {"pytest_node": self.review_case["node"]} if self.review_enabled and self.review_case else {}
         changed = sorted(self.coding_tools.mutated_paths)
+        remembered = []
         if (self.allow_project_commands and baseline and self.review_project and changed
                 and not os.getenv("PYTEST_ADDOPTS") and not os.getenv("MODAI_REVIEW_MAX_TESTS")):
             from modai.quality.impact import prioritize
@@ -83,10 +84,18 @@ class VerificationPhase:
                 from modai.quality.review import review_group
                 for case in review_group(self.review_case):
                     excluded.update(case.get("nodes", [case["node"]]))
-            priority = prioritize(self.workspace, changed, baseline, self.privacy_profile, excluded)
+            from modai.quality.regression_memory import remembered_tests
+            remembered = remembered_tests(self.review_project, self.run_dir.parent, baseline,
+                                          changed, self.privacy_profile, excluded)
+            priority = remembered + prioritize(self.workspace, changed, baseline, self.privacy_profile,
+                                               excluded.union(remembered), limit=4 - len(remembered))
             if priority:
                 options["priority"] = priority
         report = self.verifier.verify(changed, **options)
+        if remembered:
+            for item in report.checks:
+                if item.name == "pytest_impact":
+                    item.details["remembered"] = remembered
         if self.review_case:
             report.checks.append(check)
         if (report.verdict == 'PASS' and self.max_write_chars > 4000

@@ -116,6 +116,7 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
              "Model · Success · Median time · Local tokens"]
     groups = {}
     last_budget = None
+    last_delivery = None
     for state in history(workspace, runs):
         try:
             delivery = state.get("delivery") or {}
@@ -123,6 +124,7 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
                 budget = delivery.get("pytest_budget")
                 if isinstance(budget, dict) and isinstance(budget.get("effective_seconds"), int):
                     last_budget = budget
+                    last_delivery = delivery
             seconds = float(state.get("elapsed_seconds", state.get("metrics", {}).get("wall_seconds", 0)))
             tokens = int(state["usage"]["local_tokens"])
             plan = state.get("model_plan", {})
@@ -149,6 +151,16 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
         lines.append(f"{title} · {last_budget['effective_seconds']} s · "
                      f"p90 {p90 if isinstance(p90, (int, float)) else '—'} · "
                      f"{label} {timeouts if isinstance(timeouts, int) else 0}")
+    if last_delivery:
+        duration = last_delivery.get("seconds")
+        runtime = last_delivery.get("pytest_runtime")
+        if isinstance(duration, (int, float)) and runtime in ("cold", "checked_hash"):
+            recalled = last_delivery.get("recalled_diagnostics")
+            count = len(recalled) if isinstance(recalled, list) else 0
+            title = "Son temiz teslim" if tr else "Last clean delivery"
+            replay = "önceki kontrol yinelendi" if tr else "earlier checks replayed"
+            verdict = "PASS" if last_delivery.get("verdict") == "PASS" else "FAIL"
+            lines.append(f"{title} · {verdict} · {duration:.2f} s · {runtime} · {count} {replay}")
     total = f"{snapshot.total_bytes / 2**30:.1f} GiB" if snapshot.total_bytes else "—"
     free = f"{snapshot.free_percent}%" if snapshot.free_percent is not None else "—"
     lines.append(f"RAM {total} · {free} " + ("şu an boş" if tr else "free now"))

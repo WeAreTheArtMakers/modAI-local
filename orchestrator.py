@@ -1851,6 +1851,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self.select_model(original)
             state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
             self._save_state(run_dir, state)
+            if state.get("review_case") and state.get("patch") and state.get("status") == "completed":
+                from modai.quality.regression_memory import remember as remember_verification
+                if not remember_verification(source, run_dir, self.settings.privacy_profile):
+                    self.event("warn", "Verification index unavailable. Run record preserved.")
             if state.get("research"):
                 from modai.core.research import remember
                 try:

@@ -124,3 +124,19 @@ def test_performance_reports_effective_budget_in_both_languages(project):
     for language, phrase in [("en", "Last pytest budget"), ("tr", "Son pytest bütçesi")]:
         lines = performance(project, timing.RUNS, ResourceSnapshot(), language)
         assert any(phrase in line and "811 s" in line and "p90 620" in line for line in lines)
+
+
+def test_dashboard_distinguishes_previous_replays_from_cached_results(project):
+    from modai.core.project_history import performance
+    from modai.orchestration.scheduler import ResourceSnapshot
+
+    folder = timing.RUNS / "latest"
+    folder.mkdir(parents=True)
+    state = dict(engine="coding-harness", workspace=str(project), model="local", status="needs_attention",
+                 usage={"local_tokens": 8}, verification={"verdict": "FAIL"},
+                 delivery=dict(seconds=20.4, verdict="FAIL", pytest_budget={"effective_seconds": 600},
+                               pytest_runtime="checked_hash", recalled_diagnostics=["one", "two"]))
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    for language, label in (("tr", "Son temiz teslim"), ("en", "Last clean delivery")):
+        lines = performance(project, timing.RUNS, ResourceSnapshot(), language)
+        assert any(f"{label} · FAIL · 20.40 s · checked_hash · 2 " in line for line in lines)

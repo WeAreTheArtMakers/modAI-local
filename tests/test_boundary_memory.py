@@ -99,3 +99,118 @@ def test_incomplete_counterexamples_and_ambiguous_strategies_are_rejected():
     assert counterexamples.edits("search_rows", "assume_full", "x", "x") is None
     assert counterexamples.edits("partial_row", "report_clipping", "unknown", "unknown") is None
     assert counterexamples.edits("exact_width", "count_once", "if x:", "if x:") is None
+
+
+def _pin(reader, *, ordinary=False):
+    from modai.quality.regression_memory import remember, _index
+
+    root, runs, baseline, case = reader
+    directory = runs / "20261214-050000-000001"
+    (runs / "archived").rename(directory)
+    record = directory / "state.json"
+    state = json.loads(record.read_text(encoding="utf-8"))
+    state["patch"] = str(directory / "changes.patch")
+    if ordinary:
+        state["review_case"].pop("relation")
+        state["review_case"]["exception"] = "ValueError"
+    record.write_text(json.dumps(state), encoding="utf-8")
+    assert remember(root, directory, "guarded")
+    index = _index(root, "guarded") / directory.name
+    assert index.stat().st_size == 128 and index.stat().st_mode & 0o777 == 0o600
+    assert case["node"] not in index.read_text(encoding="ascii")
+    return directory, index
+
+
+def test_project_pins_keep_verified_checks_after_other_projects_fill_global_history(reader):
+    from modai.quality.regression_memory import remembered_tests
+
+    root, runs, baseline, case = reader
+    directory, index = _pin(reader)
+    for i in range(251):
+        (runs / f"later-{i}").mkdir()
+    changed = ["reader.py"]
+    args = root, runs, baseline, changed, "guarded"
+    assert remembered_tests(*args) == [case["node"]]
+    assert remembered_tests(*args, exclude=[case["node"]]) == []
+    assert len(recall(root, runs, root, baseline, changed, "guarded")) == 1
+    assert not remembered_tests(root, runs, baseline, ["other.py"], "guarded")
+    assert not remembered_tests(root, runs, baseline, changed, "strict")
+    record = directory / "state.json"
+    record.write_bytes(record.read_bytes() + b" ")
+    assert not remembered_tests(*args)
+    assert not recall(root, runs, root, baseline, changed, "guarded")
+
+
+def test_ordinary_reproductions_can_rank_tests_but_cannot_claim_a_diagnostic(reader):
+    from modai.quality.regression_memory import remembered_tests
+
+    root, runs, baseline, case = reader
+    directory, _ = _pin(reader, ordinary=True)
+    args = root, runs, baseline, ["reader.py"], "guarded"
+    assert remembered_tests(*args) == [case["node"]]
+    assert not recall(root, runs, root, baseline, ["reader.py"], "guarded")
+    baseline["test_reader.py"] = "other"
+    assert not remembered_tests(*args)
+    baseline.update(snapshot(root, "guarded"))
+    (directory / "changes.patch").write_bytes(b"changed")
+    assert not remembered_tests(*args)
+
+
+def test_unverified_or_corrupt_pins_cannot_supply_test_names(reader):
+    from modai.quality.regression_memory import remember, remembered_tests
+
+    root, runs, baseline, _ = reader
+    directory, index = _pin(reader)
+    index.write_text("0" * 128, encoding="utf-8")
+    assert not remembered_tests(root, runs, baseline, ["reader.py"], "guarded")
+    record = directory / "state.json"
+    state = json.loads(record.read_text(encoding="utf-8"))
+    state["delivery"]["verdict"] = "FAIL"
+    record.write_text(json.dumps(state), encoding="utf-8")
+    assert not remember(root, directory, "guarded")
+    assert not remembered_tests(root, runs, baseline, ["reader.py"], "guarded")
+
+
+def test_index_bound_prunes_references_only(reader, monkeypatch):
+    from modai.quality import regression_memory as memory
+
+    root, runs, baseline, _ = reader
+    directory, index = _pin(reader)
+    monkeypatch.setattr(memory, "MAX_RUNS", 1)
+    later = runs / "20261214-060000-000002"
+    later.mkdir()
+    state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+    state["patch"] = str(later / "changes.patch")
+    (later / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    (later / "changes.patch").write_bytes((directory / "changes.patch").read_bytes())
+    assert memory.remember(root, later, "guarded")
+    assert not index.exists() and (index.parent / later.name).is_file()
+    assert (directory / "state.json").is_file() and (directory / "changes.patch").is_file()
+
+
+def test_remembered_test_can_reject_a_candidate_before_the_full_suite(reader, monkeypatch):
+    from unittest.mock import Mock
+    from modai.core.harness import CodingHarness
+
+    root, runs, baseline, case = reader
+    _pin(reader, ordinary=True)
+    monkeypatch.delenv("MODAI_REVIEW_MAX_TESTS", raising=False)
+    agent = CodingHarness(runtime=Mock(), workspace=root, run_dir=runs / "current",
+                          task="Fix reader.py", allow_project_commands=True)
+    agent.review_project = root
+    agent.coding_tools.protected = baseline
+    agent.coding_tools.mutated_paths.add("reader.py")
+    execute = Mock(return_value={"exit_code": 1, "output": "assertion failed"})
+    agent.verifier.command_runner = execute
+    report = agent._verify()
+    assert report.verdict == "FAIL"
+    execute.assert_called_once()
+    assert execute.call_args.args[0][-2:] == ["-x", case["node"]]
+    checks = {check.name: check for check in report.checks}
+    assert checks["pytest_impact"].verdict == "FAIL"
+    assert checks["pytest_impact"].details["remembered"] == [case["node"]]
+    assert checks["test_integrity"].verdict == "PASS"
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k some_filter")
+    execute.reset_mock()
+    assert agent._verify().verdict == "FAIL"
+    assert "-x" not in execute.call_args.args[0]

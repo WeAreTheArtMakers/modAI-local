@@ -99,3 +99,26 @@ def test_adaptive_slot_has_a_deadline_and_releases_on_interruption(tmp_path, mon
             raise InterruptedError()
     with delivery_slot(tmp_path, {}, time.monotonic() + 0.5):
         pass
+
+
+@pytest.mark.parametrize("large,clean,warmed", [(True, True, True), (False, True, False), (True, False, False)])
+def test_only_large_clean_serial_suites_share_checked_imports(tmp_path, monkeypatch, large, clean, warmed):
+    from modai.tools.coding import CodingTools
+    from modai.tools.policy import Capabilities, ToolPolicy
+
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "test_parent.py").write_text(
+        'import subprocess, sys\n'
+        'def test_child():\n'
+        '    assert sys.dont_write_bytecode\n'
+        '    subprocess.run([sys.executable, "-c", "import sys; assert sys.dont_write_bytecode; '
+        'import subject; assert subject.value == 3"], check=True)\n', encoding="utf-8")
+    (root / "subject.py").write_text("value = 3\n", encoding="utf-8")
+    runner = CodingTools(root, ToolPolicy(Capabilities()), tmp_path / "logs")
+    runner.warm_large_suite = large
+    result = runner.bash([sys.executable, "-m", "pytest", "-q"], timeout=45, clean_env=clean)
+    assert result["exit_code"] == 0 and "1 passed" in result["output"]
+    assert runner.pytest_runtime == ("checked_hash" if warmed else "cold")
+    assert not list((tmp_path / "logs").rglob("subject.*.pyc"))
