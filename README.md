@@ -1,5 +1,7 @@
 # MODAI — Local Coding & Agent Harness
 
+[![Sponsor MODAI on GitHub](site/sponsor.svg)](https://github.com/sponsors/WeAreTheArtMakers)
+
 ```text
 ███╗   ███╗ ██████╗ ██████╗  █████╗ ██╗
 ████╗ ████║██╔═══██╗██╔══██╗██╔══██╗██║

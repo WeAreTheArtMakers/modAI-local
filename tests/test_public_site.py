@@ -1,17 +1,27 @@
 """Smoke-test the self-contained Pages build without external network access."""
 import shlex
+from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
-from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 from orchestrator import build_parser
 
+ROOT = Path(__file__).resolve().parents[1]
+SPONSORS = "https://github.com/sponsors/WeAreTheArtMakers"
+
+
+def test_readme_links_local_sponsor_badge_to_funded_account():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"[![Sponsor MODAI on GitHub](site/sponsor.svg)]({SPONSORS})" in readme
+    assert ElementTree.parse(ROOT / "site/sponsor.svg").getroot().tag == "{http://www.w3.org/2000/svg}svg"
+
 
 @pytest.mark.parametrize("lang", ["en", "tr"])
 def test_responsive_site_generates_cli_arguments_and_has_timed_chapters(lang):
-    site = Path(__file__).resolve().parents[1] / "site"
+    site = ROOT / "site"
     film = "modai-en.mp4"
     assert (site / film).read_bytes()[4:8] == b"ftyp"
     assert (site / f"{lang}.vtt").read_text(encoding="utf-8").startswith("WEBVTT")
@@ -38,9 +48,16 @@ def test_responsive_site_generates_cli_arguments_and_has_timed_chapters(lang):
         assert page.locator("#chapters span").all_text_contents() == [
             "00:00", "00:16", "00:34", "00:46", "01:02", "01:16", "01:32", "01:50"
         ]
-        for width in (320, 390, 820, 1024, 1440):
+        label = "Sponsor MODAI on GitHub" if lang == "en" else "GitHub üzerinden MODAI’ye sponsor ol"
+        sponsor = page.get_by_role("link", name=label, exact=True)
+        assert sponsor.get_attribute("href") == SPONSORS
+        for width in (320, 366, 375, 390, 420, 471, 520, 820, 821, 1001, 1024, 1440):
             page.set_viewport_size(dict(width=width, height=850))
             assert page.evaluate("document.documentElement.scrollWidth") <= width
+            overflow = page.eval_on_selector(".bar", "bar => bar.scrollWidth - bar.clientWidth")
+            assert overflow <= 0, f"Header overflows by {overflow}px at {width}px"
+            assert sponsor.is_visible()
+            sponsor.click(trial=True, timeout=3000)
             if width <= 820:
                 page.click("#menu")
                 assert page.is_visible("nav")
