@@ -84,6 +84,21 @@ modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
 
 Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
 
+## When MODAI can reuse a repair in 5.9.0
+
+The same line can need different fixes when an earlier statement changes. In a small Python project, the same failing test needed `n + 2` in one version and `n + 4` in another. With a one-candidate budget, 5.9.0 selected the correct edit on both return visits. [Read the experiment and its limits](docs/experiments/repair-context-590.md).
+
+Local Auto Mode and `--repair-search` now compare the enclosing function, its owner, the Python module and protected test snapshot. Blank lines and comments can move. A recommendation still requires current checks. You can inspect `repair_memory.conditions` by line with `modai --inspect-run RUN_ID` or read `solution_memory.reason` in a search report.
+
+| Decision | Why MODAI made it |
+| --- | --- |
+| `exact` | The current code structure and protected checks match a successful repair. |
+| `transfer` | The surrounding module changed. The same solution worked in at least two distinct module versions with the same function and test conditions. |
+| `routine_changed` or `insufficient_contexts` | The function or protected conditions changed, or too few distinct versions support transfer. Ordinary search continues. |
+| `contradicted` or `conflicting_solutions` | An applicable rejection or different successful solutions prevented a recommendation. |
+
+A failed single-edit recommendation can be withdrawn even if the search runs out of candidates. Timeouts and missing test results do not count as rejections. In local Auto Mode, only a repeat of the same failure on the exact single edit can withdraw the hint. The 5.8 database upgrades locally. Old votes without recoverable evidence cannot influence the new ranking.
+
 ## Choose a previously verified repair in 5.8.0
 
 When a Python regression returns, MODAI can try the approach that worked before. It builds the edit from the **current checkout**. The old patch is evidence for ranking. It never replaces a fresh test run.
@@ -110,7 +125,7 @@ modai --repair-search --search-budget 6 --allow-write --trust-project-commands
 | `solution_memory` in the search report | `prioritized` means the preferred candidate ran first. `learned` means a new single-edit success was recorded after a stable replay. A line can move across commits. Changing the tests, contract or baseline results prevents reuse. |
 | `delivery.verdict` and the exported patch | Inspect both before applying an Auto Mode result. A suggestion or a model response alone never confirms a repair. Repeating an identical patch adds no vote. |
 
-A tie or a nonpositive balance leaves the ordinary ordering in place. The new tables hold hashes, outcomes and timestamps, up to 512 rows per database. Evidence expires from ranking after 90 days. Use `MODAI_REPAIR_LEARNING=0` to turn off this ranking and its writes. Existing failure memory, test ordering and session logs are separate. Local project history stays out of the normal [cloud writer flow](#use-an-api-model-as-the-writer).
+Without a clear match, MODAI keeps the ordinary ordering. The tables hold hashes, outcomes and timestamps, up to 512 rows per database. Evidence expires from ranking after 90 days. Use `MODAI_REPAIR_LEARNING=0` to turn off this ranking and its writes. Existing failure memory, test ordering and session logs are separate. Local project history stays out of the normal [cloud writer flow](#use-an-api-model-as-the-writer).
 
 In a small controlled project, a moved line took **one candidate instead of four** on the same revision. MODAI also reproduced an older two-method regression in its own repository without `--probe-inputs`. [See the measurements, model constraints and reproduction steps](docs/experiments/solution-selection-580.md).
 
@@ -648,6 +663,19 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+### 5.9.0 ile çözümün geçerli olduğu koşulları hatırlama
+
+Aynı satır, önceki bir işlem değiştiğinde farklı bir düzeltme gerektirebilir. Yerel Auto Mode ve `--repair-search` artık fonksiyonun yapısını, ait olduğu sınıfı, Python dosyasını ve korunan testleri birlikte değerlendiriyor. Boş satırlar veya açıklama satırları değişebilir. Sonuç her seferinde yeniden sınanır.
+
+`modai --inspect-run RUN_ID` çıktısında `repair_memory.conditions` alanı her konumu ayrı gösterir. Test güdümlü aramada `solution_memory.reason` alanına bakabilirsin.
+
+- `exact` güncel kod yapısının ve korunan testlerin eşleştiğini gösterir.
+- `transfer` aynı fonksiyon ve test koşullarında çözümün en az iki farklı dosya sürümünde işe yaradığını gösterir.
+- `routine_changed` veya `insufficient_contexts` durumunda normal arama devam eder.
+- `contradicted` veya `conflicting_solutions` durumunda çelişen kanıt nedeniyle öneri verilmez.
+
+Test güdümlü aramada son deneme de olsa doğrulanmış bir ret önceki öneriyi geri çektirebilir. Zaman aşımı ret sayılmaz. Yerel Auto Mode’da tek bir düzenlemeyi izleyen aynı hata aynı testte ve satırda yeniden oluşursa öneri geri çekilir. Önceki kayıtların güvenilirliği yeniden doğrulanamıyorsa bunlara öncelik verilmez. [Karşılaştırma, testler ve model ölçümleri](docs/experiments/repair-context-590.md).
 
 ### 5.8.0 ile başarılı onarımlardan öğrenen çözüm seçimi
 
