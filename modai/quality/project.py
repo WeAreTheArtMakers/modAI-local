@@ -104,7 +104,7 @@ class ProjectVerifier:
         self.sequence = 0
         self.full_suite = full_suite
 
-    def _command_checks(self, *, pytest_node=None) -> list[CheckResult]:
+    def _command_checks(self, *, pytest_node=None, priority=()) -> list[CheckResult]:
         commands = discover_commands(self.workspace, full=True) if self.full_suite else discover_commands(self.workspace)
         if commands and not self.allow_project_commands:
             return [CheckResult("project_commands", "FAIL", [
@@ -113,6 +113,25 @@ class ProjectVerifier:
             ], {"discovered": [name for name, _ in commands[:4]]})]
         results: list[CheckResult] = []
         for name, command in commands:
+            if name == "pytest" and not self.full_suite and priority:
+                # These nodes can reject a candidate early, never certify delivery.
+                args = [*command, "-x", *priority]
+                try:
+                    preflight = self.command_runner(args, pytest_seconds())
+                except Exception as exc:
+                    preflight = {"exit_code": None, "output": str(exc)}
+                code = preflight.get("exit_code")
+                if code not in (0, 4, 5):
+                    error = preflight.get("output", "")[-4000:] or f"exit {code}"
+                    results.append(CheckResult("pytest_impact", "FAIL", [error],
+                                               {"nodes": list(priority), "exit_code": code}))
+                    return results
+                if code == 0:
+                    results.append(CheckResult("pytest_impact", "PASS", [], {"nodes": list(priority)}))
+                else:
+                    # A guessed test identifier may not be collected by configured plugins.
+                    # Require normal, unfiltered checks in that case.
+                    pytest_node = None
             if name == "pytest" and pytest_node and not self.full_suite:
                 command = [*command, pytest_node]
             try:
@@ -126,7 +145,7 @@ class ProjectVerifier:
             results.append(CheckResult(name, verdict, errors, details))
         return results
 
-    def verify(self, changed_paths: list[str], *, pytest_node=None) -> VerificationReport:
+    def verify(self, changed_paths: list[str], *, pytest_node=None, priority=()) -> VerificationReport:
         self.sequence += 1
         contract = infer_contract(self.task, self.workspace)
         acceptance = acceptance_contract(self.task, self.workspace)
@@ -145,7 +164,7 @@ class ProjectVerifier:
             extras = sorted(set(changed_paths) - set(contract.files))
             if extras:
                 checks[0].details["warnings"] = ["Check scope of additional changes: " + ", ".join(extras[:10])]
-        checks.extend(self._command_checks(pytest_node=pytest_node))
+        checks.extend(self._command_checks(pytest_node=pytest_node, priority=priority))
         if is_static_site_task(self.task, self.workspace):
             from runtime_context import set_workspace
             from tools.browser_gate import validate_browser_quality

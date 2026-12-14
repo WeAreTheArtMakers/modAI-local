@@ -97,7 +97,7 @@ class CodingTools:
         output_limit = min(self.max_output_chars, 8_000)
         for number in range(start, end + 1):
             line = f"{number:>5} | {lines[number - 1]}"
-            if rendered and rendered_chars + len(line) + 1 > output_limit:
+            if rendered and rendered_chars + len(line) > output_limit:
                 break
             rendered.append(line[:output_limit])
             rendered_chars += len(rendered[-1]) + 1
@@ -105,7 +105,8 @@ class CodingTools:
         numbered = "\n".join(rendered)
         return {"path": self._relative(target), "start_line": start, "end_line": returned_end,
                 "total_lines": len(lines), "content": numbered,
-                "truncated": returned_end < len(lines) or returned_end < end}
+                "truncated": returned_end < len(lines) or returned_end < end
+                             or (bool(rendered) and len(line) > output_limit)}
 
     def ls(self, path: str = ".", depth: int = 2, limit: int = 300) -> dict[str, Any]:
         target = self._path(path, must_exist=True)
@@ -139,7 +140,8 @@ class CodingTools:
     def grep(self, pattern: str, path: str = ".", glob: str | None = None,
              limit: int = 200) -> dict[str, Any]:
         target = self._path(path, must_exist=True)
-        argv = ["rg", "--line-number", "--no-heading", "--color", "never", "--max-count", str(limit)]
+        limit = max(0, limit)
+        argv = ["rg", "--line-number", "--no-heading", "--color", "never", "--max-count", str(limit + 1)]
         if glob:
             argv.extend(["--glob", glob])
         if self.privacy_profile != "legacy":
@@ -150,11 +152,12 @@ class CodingTools:
                 argv.extend(["--glob", exclusion])
         argv.extend(["--", pattern, str(target)])
         process = subprocess.run(argv, cwd=self.workspace, encoding="utf-8", capture_output=True, timeout=30)
-        output = process.stdout
+        rows = process.stdout.splitlines(keepends=True)
+        output = "".join(rows[:limit])
         if process.returncode not in {0, 1}:
             raise RuntimeError(process.stderr.strip() or "rg failed")
         return {"pattern": pattern, "matches": redact(output[:self.max_output_chars]),
-                "truncated": len(output) > self.max_output_chars}
+                "truncated": len(rows) > limit or len(output) > self.max_output_chars}
 
     def _atomic_write(self, target: Path, data: bytes) -> None:
         if self.protected is not None and self._relative(target) in self.protected:

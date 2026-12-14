@@ -206,9 +206,12 @@ def propose(harness, case, turn, *, retry=False):
                 return ModelResponse(tool_calls=[
                     ToolCall(uuid4().hex, "edit", {"path": name, "edits": [edit]})
                 ])
-            if value in ({"token": ""}, {"condition": ""}):
+            if value in ({"token": ""}, {"condition": ""}, {"strategy": ""}):
                 return None
-            if case["relation"][0] == "page_boundary":
+            if "strategy" in schema["properties"]:
+                reason = "counterexample_not_resolved"
+                prompt += "\nThe previous choice leaves a boundary case broken. Reconsider the other strategy."
+            elif case["relation"][0] == "page_boundary":
                 reason = "failed_exact_fit_or_overflow"
                 prompt += "\nCheck both cases: len(rows) equal to limit gives False. One more gives True."
             else:

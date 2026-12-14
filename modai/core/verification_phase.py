@@ -74,7 +74,19 @@ class VerificationPhase:
             self.events.emit('verification_reused', sequence=cached[2].sequence, reason='unchanged content hash')
             return cached[2]
         options = {"pytest_node": self.review_case["node"]} if self.review_enabled and self.review_case else {}
-        report = self.verifier.verify(sorted(self.coding_tools.mutated_paths), **options)
+        changed = sorted(self.coding_tools.mutated_paths)
+        if (self.allow_project_commands and baseline and self.review_project and changed
+                and not os.getenv("PYTEST_ADDOPTS") and not os.getenv("MODAI_REVIEW_MAX_TESTS")):
+            from modai.quality.impact import prioritize
+            excluded = set()
+            if self.review_case:
+                from modai.quality.review import review_group
+                for case in review_group(self.review_case):
+                    excluded.update(case.get("nodes", [case["node"]]))
+            priority = prioritize(self.workspace, changed, baseline, self.privacy_profile, excluded)
+            if priority:
+                options["priority"] = priority
+        report = self.verifier.verify(changed, **options)
         if self.review_case:
             report.checks.append(check)
         if (report.verdict == 'PASS' and self.max_write_chars > 4000

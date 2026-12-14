@@ -12,7 +12,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-ERRORS = {"regex_option": "PatternOptionError", "page_boundary": "PageBoundaryError"}
+if __package__:
+    from . import counterexamples
+else:
+    import counterexamples
+
+
+ERRORS = {**counterexamples.ERRORS, "regex_option": "PatternOptionError", "page_boundary": "PageBoundaryError"}
 
 
 def sites(cls):
@@ -21,6 +27,7 @@ def sites(cls):
         if not isinstance(fn, ast.FunctionDef) or fn.decorator_list:
             continue
         args = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+        yield from counterexamples.sites(fn, args)
         if fn.name == "grep" and "pattern" in args:
             vectors = {n.targets[0].id for n in fn.body if isinstance(n, ast.Assign)
                        and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.List)
@@ -50,8 +57,9 @@ def valid(relation):
     return (isinstance(relation, list) and len(relation) == 3
             and all(isinstance(v, str) and v.isidentifier() and len(v) <= 80 for v in relation)
             and not relation[1].startswith("_")
-            and (relation[0], relation[2]) in {("regex_option", "grep"), ("page_boundary", "find"),
-                                              ("page_boundary", "ls")})
+            and (counterexamples.METHODS.get(relation[0]) == relation[2] or
+                 (relation[0], relation[2]) in {("regex_option", "grep"), ("page_boundary", "find"),
+                                               ("page_boundary", "ls")}))
 
 
 def compare(kind, result, args, repeat):
@@ -109,12 +117,16 @@ def observe(root, spec, results):
                 try:
                     bound = signature.bind(*args, **kwargs)
 
-                    def repeat(**changes):
+                    def rerun(receiver, **changes):
                         call = signature.bind(*args, **kwargs)
+                        call.arguments[next(iter(signature.parameters))] = receiver
                         call.arguments.update(changes)
                         return original(*call.args, **call.kwargs)
 
-                    same = compare(kind, result, bound.arguments, repeat)
+                    if kind in counterexamples.METHODS:
+                        same = counterexamples.check(kind, result, args[0], rerun)
+                    else:
+                        same = compare(kind, result, bound.arguments, lambda **kw: rerun(args[0], **kw))
                     if same is not None:
                         results.append(same)
                 except Exception:

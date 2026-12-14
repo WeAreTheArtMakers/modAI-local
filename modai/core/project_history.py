@@ -115,8 +115,14 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
     lines = ["Model · Başarı · Medyan süre · Yerel token" if tr else
              "Model · Success · Median time · Local tokens"]
     groups = {}
+    last_budget = None
     for state in history(workspace, runs):
         try:
+            delivery = state.get("delivery") or {}
+            if not last_budget and isinstance(delivery, dict):
+                budget = delivery.get("pytest_budget")
+                if isinstance(budget, dict) and isinstance(budget.get("effective_seconds"), int):
+                    last_budget = budget
             seconds = float(state.get("elapsed_seconds", state.get("metrics", {}).get("wall_seconds", 0)))
             tokens = int(state["usage"]["local_tokens"])
             plan = state.get("model_plan", {})
@@ -135,6 +141,14 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
                      f"{sum(row[2] for row in rows):,}")
     if not groups:
         lines.append("Bu projede kayıt yok." if tr else "No runs for this project.")
+    if last_budget:
+        title = "Son pytest bütçesi" if tr else "Last pytest budget"
+        label = "yakın zaman aşımı" if tr else "recent timeouts"
+        timeouts = last_budget.get("recent_timeouts")
+        p90 = last_budget.get("p90_seconds")
+        lines.append(f"{title} · {last_budget['effective_seconds']} s · "
+                     f"p90 {p90 if isinstance(p90, (int, float)) else '—'} · "
+                     f"{label} {timeouts if isinstance(timeouts, int) else 0}")
     total = f"{snapshot.total_bytes / 2**30:.1f} GiB" if snapshot.total_bytes else "—"
     free = f"{snapshot.free_percent}%" if snapshot.free_percent is not None else "—"
     lines.append(f"RAM {total} · {free} " + ("şu an boş" if tr else "free now"))

@@ -5,6 +5,7 @@ import operator
 import re
 
 from modai.quality.review_relations import valid
+from modai.quality import counterexamples
 
 
 def boundary_options():
@@ -21,7 +22,21 @@ def boundary_options():
 def prompt_for(case, snippet, task):
     if not valid(case.get("relation")):
         raise ValueError("Unsupported diagnostic")
-    if case["relation"][0] == "regex_option":
+    kind = case["relation"][0]
+    if kind in counterexamples.METHODS:
+        explanation, choices = {
+            "exact_width": ("The final row fits exactly, but is missing. The running count already includes "
+                            "one separator per rendered row. How should the next separator be counted?",
+                            ["count_once", "count_twice"]),
+            "partial_row": ("A smaller character budget removed the last character of one row. "
+                            "The read still claims to be complete. Choose the lossless metadata policy.",
+                            ["report_clipping", "count_lines_only"]),
+            "search_rows": ("Reducing the result count omitted real matches without warning. "
+                            "Select a way to distinguish an exact fit from more matches across files.",
+                            ["lookahead", "assume_full"]),
+        }[kind]
+        fields = {"strategy": [*choices, ""]}
+    elif kind == "regex_option":
         explanation = (
             "An rg subprocess misinterpreted a valid regex starting with '-' as a flag. "
             "A regex matching exactly the same text without the leading dash succeeded. "
@@ -49,6 +64,10 @@ def prompt_for(case, snippet, task):
 def edit_for(case, value, text, old):
     if not isinstance(value, dict):
         return None
+    if case["relation"][0] in counterexamples.METHODS:
+        if set(value) != {"strategy"}:
+            return None
+        return counterexamples.edits(case["relation"][0], value["strategy"], old, text)
     if case["relation"][0] == "regex_option":
         token = value.get("token")
         if (set(value) != {"token"} or token not in ("--", "-e", "--regexp")

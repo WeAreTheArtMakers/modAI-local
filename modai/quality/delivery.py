@@ -13,6 +13,7 @@ import time
 
 from runtime_context import set_workspace
 from modai.orchestration.durable import git, isolated_copy
+from modai.quality import delivery_history
 from modai.quality.independent import integrity, snapshot
 from modai.quality.probes import run_cases
 from modai.quality.project import ProjectVerifier
@@ -115,7 +116,21 @@ def _replay(source, patch, state, profile, trusted, deadline):
                         report["pytest_mode"] = mode
                         if workers > 1:
                             argv = [*argv, "-n", str(workers), "--dist=loadfile", "--max-worker-restart=0"]
-                        result = runner.bash(argv, check_time(timeout), clean_env=True)
+                        rows = delivery_history.samples(source, profile, baseline)
+                        budget = delivery_history.plan(
+                            rows, workers, mode, large=sum(p.endswith(".py") for p in baseline) >= 40)
+                        allowed = check_time(budget["seconds"])
+                        report["pytest_budget"] = dict(budget, effective_seconds=allowed)
+                        measured = time.monotonic()
+                        try:
+                            result = runner.bash(argv, allowed, clean_env=True)
+                        except subprocess.TimeoutExpired:
+                            report["timing_saved"] = delivery_history.save(
+                                source, profile, rows, workers, time.monotonic() - measured, "timeout")
+                            raise
+                        if result.get("exit_code") == 0:
+                            report["timing_saved"] = delivery_history.save(
+                                source, profile, rows, workers, time.monotonic() - measured, "passed")
                     # Informational only. The verifier still requires the real exit status.
                     lines = result.get("output", "").strip().splitlines()
                     if lines and re.search(r"\bin [0-9.]+s\b", lines[-1]):
@@ -140,6 +155,21 @@ def _replay(source, patch, state, profile, trusted, deadline):
                     report["replayed_diagnostics"] = len(confirmation.details["diagnostics"])
                 if confirmation.verdict != "PASS":
                     raise ValueError("Reproduced test did not pass in clean delivery")
+            from modai.quality.regression_memory import recall
+            recalled = recall(source, delivery_history.RUNS, root, baseline, paths, profile,
+                              state.get("review_case"))
+            if recalled:
+                from modai.quality.review import replay as replay_pytest
+                before = time.monotonic()
+                report["recalled_diagnostics"] = []
+                for case in recalled:
+                    check_time(1)
+                    confirmation = replay_pytest(root, baseline, case, trusted=True, deadline=deadline)
+                    record(confirmation, "regression_replay")
+                    report["recalled_diagnostics"].append(case["relation"][0])
+                    if confirmation.verdict != "PASS":
+                        raise ValueError("A previous boundary check failed or could not be observed")
+                report["timings"]["regression_replay"] = round(time.monotonic() - before, 3)
             for check in verifier.verify(paths).checks:
                 record(check)
             contracts = [
