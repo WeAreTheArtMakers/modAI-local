@@ -13,16 +13,33 @@ from modai.orchestration.durable import git
 from modai.quality.review_plan import _calls, _definitions, _test_calls
 
 
-def _changed_functions(root, path, profile):
+def changed_symbols(root, path, profile):
     definitions = _definitions(root, path, profile)
-    if not definitions or not (root / ".git").is_dir():
+    if not definitions or not (root / ".git").exists():
         return set()
     diff = git(root, "--literal-pathspecs", "diff", "--no-textconv", "--no-ext-diff", "-U0", "HEAD", "--", path)
     hunks = [(int(pos), max(1, int(count or 1)))
              for pos, count in re.findall(rb"^@@ -[0-9,]+ \+(\d+)(?:,(\d+))? @@", diff, re.M)[:256]]
-    return {fn.name for definition in definitions for fn in ast.walk(definition)
-            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and any(start <= fn.end_lineno and start + size > fn.lineno for start, size in hunks)}
+    result = set()
+
+    def visit(node, parent=""):
+        name = parent
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            name = f"{parent}.{node.name}" if parent else node.name
+            if not isinstance(node, ast.ClassDef) and any(
+                start <= node.end_lineno and start + size > node.lineno for start, size in hunks
+            ):
+                result.add(name)
+        for child in ast.iter_child_nodes(node):
+            visit(child, name)
+
+    for definition in definitions:
+        visit(definition)
+    return result
+
+
+def _changed_functions(root, path, profile):
+    return {name.rsplit(".", 1)[-1] for name in changed_symbols(root, path, profile)}
 
 
 def prioritize(root: Path, changed, baseline, profile, exclude=(), limit=4):

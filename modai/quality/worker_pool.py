@@ -114,6 +114,13 @@ class WorkerPool:
         self.copies = [folder / f"process-{i}" / "checkout" for i in range(workers)]
         self.history = _file(source, profile).with_suffix(".modules")
         self.weights = estimates(self.history, frozen)
+        self.priorities = {}
+
+    def prioritize(self, learned):
+        for row in learned:
+            file = row["node"].partition("::")[0]
+            if file in self.frozen:
+                self.priorities.setdefault(digest(file), row["score"])
 
     def validate(self, path):
         if (
@@ -135,7 +142,10 @@ class WorkerPool:
         with ThreadPoolExecutor(max_workers=min(2, len(self.copies))) as pool:
             list(pool.map(copy, self.copies))
         secure_atomic_text(
-            self.plan, json.dumps(dict(copies=list(map(str, self.copies)), weights=self.weights))
+            self.plan,
+            json.dumps(
+                dict(copies=list(map(str, self.copies)), weights=self.weights, priorities=self.priorities)
+            ),
         )
         runner.delivery_plan = self.plan
         report["process_setup_seconds"] = round(time.monotonic() - start, 3)

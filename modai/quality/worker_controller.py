@@ -21,10 +21,22 @@ def manifest(ids):
     return digest(json.dumps(sorted(ids), ensure_ascii=True, separators=(",", ":")))
 
 
+def order_files(queue, weights, priorities):
+    """Risk first, then expected duration. Never add, drop or split a file."""
+
+    def estimate(path):
+        key = digest(path)
+        return priorities.get(key, 0), weights.get(key, len(queue[path]) * 0.08)
+
+    for path in sorted(queue, key=estimate, reverse=True):
+        queue.move_to_end(path)
+
+
 class Ledger:
-    def __init__(self, copies, weights):
+    def __init__(self, copies, weights, priorities=None):
         self.copies = {str(Path(path).resolve()) for path in copies}
         self.weights = weights
+        self.priorities = priorities or {}
         self.started = {}
         self.collected = {}
         self.failed = False
@@ -76,7 +88,7 @@ class Ledger:
     def pytest_xdist_make_scheduler(self, config, log):
         from xdist.scheduler.loadfile import LoadFileScheduling
 
-        weights = self.weights
+        weights, priorities = self.weights, self.priorities
 
         class WeightedFiles(LoadFileScheduling):
             ordered = False
@@ -84,13 +96,8 @@ class Ledger:
             def _assign_work_unit(self, node):
                 # Change the order once. Keep xdist's group affinity and dynamic
                 # refill without re-hashing the entire queue on each assignment.
-                if weights and not self.ordered:
-
-                    def estimate(path):
-                        return weights.get(digest(path), len(self.workqueue[path]) * 0.08)
-
-                    for path in sorted(self.workqueue, key=estimate, reverse=True):
-                        self.workqueue.move_to_end(path)
+                if (weights or priorities) and not self.ordered:
+                    order_files(self.workqueue, weights, priorities)
                     self.ordered = True
                 super()._assign_work_unit(node)
 
@@ -128,7 +135,7 @@ def main():
 
     plan = Path(sys.argv.pop(1))
     options = json.loads(plan.read_bytes())
-    ledger = Ledger(options["copies"], options["weights"])
+    ledger = Ledger(options["copies"], options["weights"], options.get("priorities"))
     result = pytest.main(sys.argv[1:], plugins=[ledger])
     report = ledger.summary()
     with plan.with_suffix(".result").open("x", encoding="utf-8") as stream:

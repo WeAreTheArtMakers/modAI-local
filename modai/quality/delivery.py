@@ -102,6 +102,8 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
             commands = discover_commands(root, full=True)
             report["commands"] = [name for name, _ in commands]
 
+            from modai.quality.change_history import ChangeHistory
+            experience = ChangeHistory(source, root, baseline, paths, profile)
             pool = None
 
             def execute(argv, timeout):
@@ -143,6 +145,10 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                         if isolated:
                             pool = worker_pool.WorkerPool(source, folder, root, frozen, profile, tree,
                                                          state["base_commit"], workers)
+                            learned = experience.ranked()
+                            if learned:
+                                report["change_history"] = learned
+                                pool.prioritize(learned)
                             pool.prepare(runner, report)
                         allowed = check_time(budget["seconds"])
                         report["pytest_budget"] = dict(budget, effective_seconds=allowed)
@@ -203,7 +209,8 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                     if confirmation.verdict != "PASS":
                         raise ValueError("A previous boundary check failed or could not be observed")
                 report["timings"]["regression_replay"] = round(time.monotonic() - before, 3)
-            for check in verifier.verify(paths).checks:
+            verification = verifier.verify(paths)
+            for check in verification.checks:
                 record(check)
             contracts = [
                 ("parent_acceptance", c) for c in state.get("parent_contracts", [])
@@ -215,7 +222,8 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                     run_cases(root, contract, profile, True, timeout=check_time(12)),
                     name,
                 )
-            record(integrity(root, frozen))
+            final_integrity = integrity(root, frozen)
+            record(final_integrity)
             check_time(1)
             if (
                 git(root, "write-tree") != tree
@@ -229,6 +237,10 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                 raise ValueError(
                     "Project or staged files changed during delivery checks"
                 )
+            if final_integrity.verdict == "PASS" and verification.verdict == "FAIL":
+                saved = experience.remember(verification.checks)
+                if saved:
+                    report["learned_associations"] = saved
             if all(
                 c["verdict"] == "PASS"
                 or (c["name"] == "visual_design" and c["verdict"] == "UNAVAILABLE")
