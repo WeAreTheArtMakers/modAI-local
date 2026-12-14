@@ -2367,6 +2367,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 summary = delivery["verdict"] + f" · {delivery['seconds']:.2f}s"
                 if "pytest_workers" in delivery:
                     summary += f" · pytest x{delivery['pytest_workers']} ({delivery['pytest_mode']})"
+                if distribution := delivery.get("distribution"):
+                    counts = "+".join(str(worker["tests"]) for worker in distribution["workers"])
+                    summary += f" · {counts}={distribution['collected']} · {distribution['manifest'][:12]}"
                 self.event("score", "DELIVERY · " + summary)
                 if delivery["verdict"] == "PASS":
                     state.update(status=result.status, phase="complete", final=result.final)

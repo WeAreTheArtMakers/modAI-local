@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>MODAI · First run</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090e14;color:#f3f7fc;font:28px -apple-system,BlinkMacSystemFont,Arial,sans-serif;overflow:hidden}
+#stage{width:1600px;height:900px;padding:62px 102px 0;position:relative;background:radial-gradient(ellipse at 91% -13%,#204132,transparent 52%),radial-gradient(ellipse at 9% 112%,#14212b,transparent 45%)}
+#stage:before{content:'';position:absolute;inset:0;opacity:.16;background:radial-gradient(#80a199 1px,transparent 1px) 0 0/28px 28px;mask-image:linear-gradient(135deg,transparent 16%,#000 90%)}
+header,.row,#rail,.bar,.pair{display:flex;align-items:center;position:relative}
+header{height:47px;gap:18px;font-weight:780;font-size:37px;letter-spacing:-1.3px}
+.logo{width:48px;display:block}em{font-style:normal;color:#c0fb70}b{font-weight:600}#label,.mono,pre,.bar,#crumb,.tag{font-family:Menlo,monospace}
+#label{font-weight:500;font-size:24px;letter-spacing:2px;color:#9daebc;border-left:2px solid #486052;margin-left:13px;padding-left:33px}
+#crumb{margin-left:auto;letter-spacing:.5px;color:#c0fb70;font-size:25px;font-weight:500}
+h1{font-size:77px;letter-spacing:-3.5px;margin:42px 0 35px;line-height:1.1;font-weight:710;position:relative}
+#console{background:#10171f;position:relative;border:2px solid #36434b;box-shadow:0 25px 50px #05080e47;border-radius:22px;height:435px;overflow:hidden}
+.bar{gap:11px;border-bottom:2px solid #283541;padding:18px 35px;font-size:24px;color:#a9bac5;height:73px;background:#141d26}
+.bar i{height:16px;width:16px;border-radius:50%;background:#fa806f}.bar i:nth-child(2){background:#efc362}.bar i:nth-child(3){background:#81d597;margin-right:20px}
+.bar span{margin-left:auto;font-size:20px;letter-spacing:1.5px;color:#9eb4c3}
+#content{height:360px;padding:31px 51px;display:flex;flex-direction:column;justify-content:center;gap:20px}
+pre{font-size:37px;line-height:1.47;white-space:pre-wrap;margin:0;letter-spacing:-.6px;font-weight:500}
+.tag{color:#8eabd2;font-size:27px}.tip{font-size:31px;color:#b6c7d4;font-weight:500}
+.dim{color:#8499aa}.cyan{color:#91d7fd} .yes{color:#c0fb70}.no{color:#ff9b81}
+.big{font-size:44px;line-height:1.3;font-weight:650;letter-spacing:-1px}
+.btn{padding:19px 28px;background:#c0fb70;color:#0d1716;border-radius:10px;font-size:35px;font-weight:610;letter-spacing:-.7px;display:inline-block}
+.space{justify-content:space-between}.row{gap:30px}.pill{font:26px Menlo;border:2px solid #4c7562;color:#bded98;background:#1b332a;border-radius:40px;padding:9px 23px}
+.pair{gap:24px}.box{padding:24px 29px;background:#17212b;border:2px solid #334655;flex:1;border-radius:15px;font-size:27px;color:#a8bac7}
+.box b{display:block;font-family:Menlo;color:white;margin-top:12px;font-size:34px}
+#rail{gap:10px;width:100%;margin-top:36px}#rail i{display:block;height:6px;flex:1;border-radius:4px;background:#2c3b45;overflow:hidden}#rail i.done{background:#6b9363}#rail i.active{background:#c0fb70}
+.cur{display:inline-block;width:17px;height:37px;background:#c0fb70;margin-left:6px;vertical-align:-5px}
+.code{color:#b1c0c9;font-family:Menlo} .tiny{font-size:27px}#stamp{margin-left:auto}
+</style>
+<div id="stage">
+<header><svg class="logo" viewBox="0 0 36 36"><rect width="36" height="36" rx="7" fill="#c0fb70"/><path d="M7 26V10h5l6 8 6-8h5v16h-5v-9l-6 8-6-8v9z" fill="#080d10"/></svg>MODAI<div id="label">MACOS GUIDE</div><div id="crumb"></div></header>
+<h1 id="heading"></h1>
+<div id="console"><div class="bar"><i></i><i></i><i></i><div id="context"></div><span id="stamp"></span></div><div id="content"></div></div>
+<div id="rail"></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+let progress=1;
+const cmd=(s,hint='',prefix='$',big=37)=>{
+  const n=Math.ceil(s.length*Math.min(progress*1.22,1));
+  return '<pre style="font-size:'+big+'px"><em>'+prefix+' </em>'+escape(s.slice(0,n))+'<i class="cur"></i><span style="visibility:hidden">'+escape(s.slice(n+1))+'</span></pre>'+(hint?tip(hint):'')
+}
+const tip=s=>'<div class="tip">'+s+'</div>';
+const title=s=>'<div class="big">'+s+'</div>';
+const tag=s=>'<div class="tag">'+s+'</div>';
+const row=(s,t)=>'<div class="row space"><div>'+s+'</div><div class="pill">'+t+'</div></div>';
+const code=s=>'<pre>'+s+'</pre>';
+const boxes=items=>'<div class="pair">'+items.map(([key,value])=>'<div class="box">'+key+'<b>'+value+'</b></div>').join('')+'</div>';
+const scenes=[
+ ['Your first verified patch','MODAI / QUICK START',()=>tag('LOCAL CODING & AGENT HARNESS')+title('One prompt. <em>One persistent coder.</em>')+boxes([['01','Install'],['02','Run a task'],['03','Verify']])],
+ ['Download MODAI','wearetheartmakers.github.io/modAI-local',()=>tag('01  /  QUICK START')+title('Open a shell. <em>Pick a model.</em>')+'<div><div class="btn">Download for macOS ↓</div></div>'],
+ ['Run the installer','Finder   /   Downloads',()=>code('<span class="dim">modai-macos.zip</span>\n  ↳ MODAI\n      <em>Install MODAI.command</em>')+tip('Review the installer before running it.')],
+ ['Start in a new terminal','Terminal   /   zsh',()=>cmd('modai --version')+code('<em>MODAI 5.6.0</em>')+tip('The installer adds MODAI to your shell path.')],
+ ['Choose a small model','LM Studio   /   Discover',()=>tag('MODEL IDENTIFIER')+code('<em>google/gemma-4-e2b</em>')+boxes([['Backend','LM Studio'],['Context','4,096 tokens']])],
+ ['Start the local server','LM Studio   /   Developer',()=>row(title('Model server'),'●  Running')+tag('LOCAL ADDRESS')+code('http://127.0.0.1:<em>1234</em>')],
+ ['Open your project','Terminal   /   zsh',()=>code('<em>$</em> cd ~/Projects/shop')+cmd('modai','The current folder becomes your workspace.')],
+ ['Pick the writer','MODAI   /   Model selection',()=>code('<em>❯ lmstudio:google/gemma-4-e2b</em>\n  <span class="dim">Ollama  /  installed model\n  llama.cpp  /  local GGUF</span>')+tip('Use the model already on your Mac.')],
+ ['Check the setup','Terminal   /   ~/Projects/shop',()=>cmd('modai doctor')+code('<span class="cyan">$</span> modai --list-models')],
+ ['Inspect the repository','Terminal   /   ~/Projects/shop',()=>cmd('git status --short')+tip('No output means the working tree is clean.')+tag('REVIEW THE TEST SCRIPTS BEFORE GRANTING ACCESS')],
+ ['Remember a project rule','Terminal   /   ~/Projects/shop',()=>cmd('modai --remember "Use pytest for cart tests."','', '$',36)+code('<em>$</em> modai --memory')],
+ ['Give it a specific task','Example   /   shop',()=>tag('TASK')+title('Fix the cart total after a discount.')+code('<span class="dim">Subtotal   $50     Discount   $5</span>\nExpected   <em>$45</em>')],
+ ['Work in an isolated copy','Terminal   /   ~/Projects/shop',()=>cmd('modai --auto-mode --local-first \\\n  --allow-write --trust-project-commands \\\n  --no-internet "Fix the discounted cart total"','Only grant command access in a trusted project.','$',36)],
+ ['Keep the writer local','Auto Mode   /   example session',()=>row(title('Local model'),'Network off')+code('<em>--local-first</em>     One local writer\n<em>--no-internet</em>     Network tools off')+tip('Your original checkout stays untouched.')],
+ ['Open MODAI Studio','Second terminal   /   ~/Projects/shop',()=>cmd('modai studio')+tag('PRIVATE LINK  /  127.0.0.1')+tip('Open the link printed in your terminal. Keep it private.')],
+ ['Follow the run','MODAI Studio   /   example',()=>row(title('Running'),'●  Local writer')+boxes([['Peak context','2,660 / 4,096'],['Free memory','32%'],['Cloud cost','$0.00']])+code('<span class="dim">Changed file</span>    <em>cart.py</em>')],
+ ['Pause at a turn boundary','MODAI Studio   /   example',()=>row(title('Run control'),progress<.6?'Pause':'Resume')+tag('PAUSE  →  NEXT MODEL TURN  →  RESUME')+tip('The time limit keeps running while paused.')],
+ ['Check the change first','Verification   /   example',()=>code('<em>✓</em>  Python quality\n<em>✓</em>  Affected tests\n<em>✓</em>  Previous failures')+tag('NEXT   →   CLEAN DELIVERY')],
+ ['Split the full test suite','Clean delivery   /   parallel pytest',()=>boxes([['Process 01','cart tests'],['Process 02','tax tests'],['Process 03','order tests']])+code('<em>Same patch</em>   →   Separate Git copies')+tip('File groups are assigned as workers become available.')],
+ ['Account for every test','Verification   /   delivery rules',()=>code('<em>✓</em>  Matching collections\n<em>✓</em>  No missing or duplicate tests\n<em>✓</em>  Unchanged tracked files')+tip('An incomplete run cannot pass.')],
+ ['Bound a longer run','Terminal   /   ~/Projects/shop',()=>cmd('modai --overnight --resume-automatically \\\n  --max-hours 12 --allow-write \\\n  --trust-project-commands --no-internet \\\n  "Fix the discounted cart total"','', '$',35)],
+ ['Find the saved run','Terminal   /   ~/Projects/shop',()=>cmd('modai --list-runs')+tag('COPY YOUR RUN ID')+code('20261214-084215-788425')],
+ ['Recover interrupted delivery','Terminal   /   ~/Projects/shop',()=>cmd('modai --recover-delivery RUN_ID \\\n  --trust-project-commands','Replace RUN_ID with the saved ID from this project.')],
+ ['Reuse the verified candidate','Recovery   /   recorded MODAI experiment',()=>boxes([['Model','Gemma 4 E2B'],['New tokens','0'],['Tests passed','810 / 810']])+code('<em>✓</em>  Patch fingerprint matched')+tip('Tested on a 16 GiB M1 Pro using the 5.4.0 target.')],
+ ['Optional cloud review','MODAI shell   /   private setup',()=>code('<em>$</em> modai --shell')+cmd('/cloud setup','Enter credentials only at the private prompt.','❯')],
+ ['Set a spending limit','Terminal   /   configured provider',()=>cmd('modai --intelligent --local-first \\\n  --cloud-review --cloud-budget-usd 2 \\\n  --allow-cloud --internet --allow-write \\\n  --trust-project-commands "Review the cart"','Set provider rates first. The budget uses estimated prices.','$',31)],
+ ['Inspect the patch','Terminal   /   ~/Projects/shop',()=>cmd('git apply --stat /path/to/changes.patch')+code('<em>$</em> less /path/to/changes.patch\n<em>$</em> git apply --check /path/to/changes.patch')+tip('Use the actual patch path from your run.')],
+ ['Apply when ready','Terminal   /   ~/Projects/shop',()=>cmd('git apply /path/to/changes.patch')+code('<em>$</em> modai --check-update\n<em>$</em> modai --update')+tag('MODAI   /   YOUR MODELS. YOUR MACHINE.')]
+];
+window.paint=(index,p,group,step)=>{
+  progress=p;const [h,c,body]=scenes[index];
+  $('heading').innerText=h;$('context').innerText=c;
+  $('crumb').innerText='0'+(group+1)+'   /   08';$('stamp').innerText='STEP 0'+(step+1);
+  $('content').innerHTML=body();
+  $('rail').innerHTML=Array.from({length:8},(_,i)=>'<i class="'+(i<group?'done':i===group?'active':'')+'"></i>').join('');
+  const t=1-Math.pow(1-Math.min(1,p*2.2),3);
+  $('content').style.transform='translateY('+(1-t)*14+'px)';
+  $('content').style.opacity=.5+.5*t;
+  return {size:scenes.length,overflow:$('content').scrollHeight>362||$('content').scrollWidth>1396||$('heading').offsetHeight>92};
+}
+</script>
+</html>

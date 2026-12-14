@@ -72,6 +72,7 @@ input[type=range]{padding:0;margin:7px 0;cursor:pointer}
 #modeHint{margin:6px 0 18px}
 .micro{margin:25px 0;color:#bfcbd2;overflow-wrap:anywhere;line-height:2}
 .micro b{display:inline-block;width:72px;color:var(--green)}
+.video-info{color:var(--muted);font:14px/1.6 var(--mono)}
 .cinema{grid-template-columns:2fr 1fr;gap:4%;margin-top:41px}
 video{background:#0b1014;display:block;width:100%;border-radius:15px;border:1px solid #303c42;aspect-ratio:16/9}
 #chapters{margin:14px 0 22px}
@@ -89,6 +90,6 @@ footer p{max-width:none;text-align:center}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}}
 .language{font:600 14px var(--mono);color:var(--green);padding:12px;border:1px solid #45564c;border-radius:9px}
 header{position:sticky;top:0}
-:root{scroll-padding-top:84px}
+main section[id]{scroll-margin-top:84px}
 @media(max-width:470px){.bar{gap:12px}.language{padding:10px}.git{font-size:13px}}
 @media(max-width:365px){.bar{gap:9px}.logo{gap:5px}.git{font-size:12px}.actions{flex-wrap:wrap}}

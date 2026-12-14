@@ -1,0 +1,36 @@
+Install on a Mac|Mac’e kurulum
+Let's use MODAI to fix a bug, run the tests, and review the patch on your Mac.	Mac’inde MODAI ile bir hatayı düzeltecek, testleri çalıştırıp yamayı inceleyeceğiz.
+On the MODAI website, choose Download for macOS.	MODAI sitesinde macOS için indirme düğmesine tıkla.
+Unzip the file, then open Install MODAI dot command.	ZIP dosyasını aç ve Install MODAI.command dosyasını çalıştır.
+Once setup finishes, open a new Terminal window.	Kurulum tamamlanınca yeni bir Terminal penceresi aç.
+Connect a model|Modeli bağla
+For this example, download Gemma four, E two B, in LM Studio.	Bu örnekte LM Studio’dan Gemma 4 E2B modelini indir.
+Start the local server on port twelve thirty-four.	Yerel sunucuyu 1234 numaralı bağlantı noktasında başlat.
+In Terminal, switch to your project folder and type MODAI.	Terminal’de proje klasörüne geç ve modai yaz.
+Pick your model from the menu. You can also use Ollama or a local GGUF file.	Menüden modelini seç. Ollama veya yerel bir GGUF dosyası da kullanabilirsin.
+Plan a repair|Onarım planı
+Back at the shell, run MODAI doctor to check your setup.	Komut satırında modai doctor ile kurulumunu denetle.
+Make sure your Git working tree is clean, and review the project's test commands.	Git çalışma dizininin temiz olduğundan emin ol ve projenin test komutlarını incele.
+Save a project rule so the next session can pick it up.	Bir sonraki oturumun hatırlaması için bir proje kuralı kaydet.
+Run Auto Mode|Otomatik çalışma
+Here's our task. Fix the cart total when a discount is applied.	Görevimiz, indirim uygulandığında sepet toplamını düzeltmek.
+Auto Mode works in a separate copy. Allow project commands only in a repository you trust.	Otomatik mod ayrı bir kopyada çalışır. Komut iznini yalnız güvendiğin depolara ver.
+With local first and the network turned off, the code stays on your machine.	Yerel öncelikli ve ağ erişimi kapalı çalışırken kod bilgisayarında kalır.
+Watch in Studio|Studio ile izle
+Open a second terminal in the same folder and run MODAI Studio.	Aynı klasörde ikinci bir terminal aç ve modai studio komutunu çalıştır.
+Follow the private link to see the model, memory use, and changed files.	Modeli, bellek kullanımını ve değişen dosyaları görmek için özel bağlantıyı aç.
+You can request a pause before the next model turn, then resume when you're ready.	Bir sonraki model turundan önce duraklatma isteyebilir, hazır olduğunda sürdürebilirsin.
+Verify in parallel|Paralel doğrulama
+MODAI checks likely failures first. A clean delivery still runs the full test suite.	MODAI olası hataları önce kontrol eder. Temiz teslimde tüm test paketi çalışır.
+For eligible projects, independent processes test the same patch in separate folders.	Uygun projelerde bağımsız süreçler aynı yamayı farklı klasörlerde sınar.
+If a worker crashes or a test goes missing, delivery stops.	Bir işçi çökerse veya bir test eksik kalırsa teslim durur.
+Resume a saved run|Kaydı sürdür
+For longer jobs, use overnight mode with automatic retries and a time limit.	Uzun işler için otomatik yeniden deneme ve süre sınırıyla gece modunu kullan.
+If your terminal closes, find the saved run I D.	Terminal kapanırsa kaydedilmiş oturumun kimliğini bul.
+If verification was interrupted, use that I D to recover delivery.	Doğrulama kesildiyse oturum kimliğiyle teslimi kurtar.
+The tests start fresh. The model doesn't have to write the patch again.	Testler baştan çalışır. Modelin yamayı yeniden yazması gerekmez.
+Review and update|İnceleme ve güncelleme
+Want a second opinion? Set up a cloud provider in the MODAI shell.	İkinci bir görüş ister misin? MODAI kabuğundan bir bulut sağlayıcısı ayarla.
+Set your rates and budget, and only share code you're allowed to send.	Birim fiyatları ve bütçeni belirle. Yalnızca gönderme iznin olan kodu paylaş.
+Inspect the finished patch, then check that it applies cleanly.	Hazır yamayı incele ve sorunsuz uygulanabildiğini kontrol et.
+Apply it when you're ready. You can check for updates right from Terminal.	Hazır olduğunda yamayı uygula. Güncellemeleri doğrudan Terminal’den kontrol edebilirsin.

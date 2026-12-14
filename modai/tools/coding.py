@@ -67,6 +67,7 @@ class CodingTools:
         self.experience = None
         self.repair_examples = None
         self.warm_large_suite = False
+        self.delivery_plan = None
         self.pytest_runtime = "cold"
 
     def _path(self, value: str = ".", *, must_exist: bool = False) -> Path:
@@ -324,7 +325,13 @@ class CodingTools:
                 if clean_env and is_pytest and os.name == "posix":
                     # A timed-out pytest controller must not leave workers running
                     # against the temporary checkout while it is removed.
-                    with subprocess.Popen(argv, start_new_session=True, **options) as process:
+                    command = argv
+                    if self.delivery_plan is not None:
+                        if argv[:4] != [sys.executable, "-m", "pytest", "-q"] or "-n" not in argv:
+                            raise ValueError("A delivery plan requires full parallel pytest")
+                        controller = Path(__file__).resolve().parents[1] / "quality" / "worker_controller.py"
+                        command = [sys.executable, str(controller), str(self.delivery_plan), *argv[3:]]
+                    with subprocess.Popen(command, start_new_session=True, **options) as process:
                         try:
                             process.wait(timeout=limit)
                         except BaseException:

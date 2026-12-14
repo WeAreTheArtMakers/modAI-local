@@ -80,8 +80,17 @@ $('#replay').onclick = () => {
   });
 };
 const film = $('#film');
-const chapters = !tr ? [[0,'Installation'], [11,'Local model'], [22,'Project memory'], [31,'Overnight task'],
-  [47,'Fault tracing'], [60,'Monitor and resume'], [71,'Patch review'], [84,'Cloud assistance']] : [[0, "Kurulum"], [8, "Model seçimi"], [16, "Proje belleği"], [25, "Gece modu"], [36, "Hata analizi"], [46, "İzleme ve devam"], [56, "Yama denetimi"], [66, "Bulut desteği"]];
+const chapters = [
+  [0.0, "Install on a Mac", "Mac’e kurulum"],
+  [16.906, "Connect a model", "Modeli bağla"],
+  [34.815, "Plan a repair", "Onarım planı"],
+  [46.987, "Run Auto Mode", "Otomatik çalışma"],
+  [62.337, "Watch in Studio", "Studio ile izle"],
+  [76.707, "Verify in parallel", "Paralel doğrulama"],
+  [92.335, "Resume a saved run", "Kaydı sürdür"],
+  [110.542, "Review and update", "İnceleme ve güncelleme"]
+].map(([time, en, turkish]) => [time, translate(en, turkish)]);
+if (tr && film.textTracks.length) film.textTracks[0].mode = 'showing';
 const language = $('.language');
 const alternate = language.href;
 function updateLanguageLink() {
@@ -93,6 +102,25 @@ function updateLanguageLink() {
 }
 addEventListener('scroll', updateLanguageLink, {passive:true});
 updateLanguageLink();
+// Carry the playhead to the other language once. Never start audio on navigation.
+const positionKey = 'modai.guide.560';
+language.addEventListener('click', () => {
+  try {
+    sessionStorage.removeItem(positionKey);
+    if (language.hash === '#video' && film.currentTime > 0 && !film.ended) {
+      sessionStorage.setItem(positionKey, String(film.currentTime));
+    }
+  } catch { /* Private browsing may disable storage. */ }
+});
+try {
+  const saved = Number(sessionStorage.getItem(positionKey));
+  sessionStorage.removeItem(positionKey);
+  if (location.hash === '#video' && Number.isFinite(saved) && saved > 0) {
+    const restore = () => { if (saved < film.duration) film.currentTime = saved; };
+    if (film.readyState) restore();
+    else film.addEventListener('loadedmetadata', restore, {once:true});
+  }
+} catch { /* The video also works without storage. */ }
 const links = chapters.map(([start,title]) => {
   const button = document.createElement('button');
   const num = document.createElement('span');

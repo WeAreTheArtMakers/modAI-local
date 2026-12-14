@@ -13,7 +13,7 @@ import time
 
 from runtime_context import set_workspace
 from modai.orchestration.durable import git, isolated_copy
-from modai.quality import delivery_history
+from modai.quality import delivery_history, worker_pool
 from modai.quality.independent import integrity, snapshot
 from modai.quality.probes import run_cases
 from modai.quality.project import ProjectVerifier
@@ -102,7 +102,10 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
             commands = discover_commands(root, full=True)
             report["commands"] = [name for name, _ in commands]
 
+            pool = None
+
             def execute(argv, timeout):
+                nonlocal pool
                 label = next((name for name, args in commands if args == argv), "other")
                 before = time.monotonic()
                 try:
@@ -125,6 +128,9 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                                 raise ValueError("Resource pressure returned before pytest retry")
                             if _setting(root, baseline) == "adaptive":
                                 workers = min(workers, 2)
+                        isolated = worker_pool.enabled(workers, frozen)
+                        if isolated and not worker_pool.have_space(root, workers):
+                            workers, mode, isolated = 1, "limited disk space", False
                         report["pytest_workers"] = workers
                         report["pytest_mode"] = mode
                         if workers > 1:
@@ -134,6 +140,10 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                         # Share only checked-hash runtime imports within this one clean command.
                         runner.warm_large_suite = sum(p.endswith(".py") for p in baseline) >= 40
                         budget = delivery_history.plan(rows, workers, mode, large=runner.warm_large_suite)
+                        if isolated:
+                            pool = worker_pool.WorkerPool(source, folder, root, frozen, profile, tree,
+                                                         state["base_commit"], workers)
+                            pool.prepare(runner, report)
                         allowed = check_time(budget["seconds"])
                         report["pytest_budget"] = dict(budget, effective_seconds=allowed)
                         report["pytest_timed_out"] = False
@@ -146,8 +156,12 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                             report["timing_saved"] = delivery_history.save(
                                 source, profile, rows, workers, time.monotonic() - measured, "timeout")
                             raise
+                        finally:
+                            runner.delivery_plan = None
                         report["pytest_runtime"] = runner.pytest_runtime
                         if result.get("exit_code") == 0:
+                            if pool:
+                                pool.check(report)
                             report["timing_saved"] = delivery_history.save(
                                 source, profile, rows, workers, time.monotonic() - measured, "passed")
                     # Informational only. The verifier still requires the real exit status.
@@ -220,6 +234,8 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                 or (c["name"] == "visual_design" and c["verdict"] == "UNAVAILABLE")
                 for c in report["checks"]
             ):
+                if pool:
+                    report["module_timings_saved"] = pool.remember()
                 report["verdict"] = "PASS"
     except (
         OSError,
