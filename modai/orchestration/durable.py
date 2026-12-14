@@ -11,9 +11,9 @@ from modai.core.checkpoints import replace_bytes
 from modai.security import sensitive_path
 
 
-def git(root, *args):
+def git(root, *args, timeout=90):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    result = subprocess.run(["git", *args], cwd=root, env=env, timeout=90,
+    result = subprocess.run(["git", *args], cwd=root, env=env, timeout=timeout,
                             stdin=subprocess.DEVNULL, capture_output=True)
     if result.returncode:
         raise RuntimeError(result.stderr.decode(errors="replace")[:500] or "Git command failed")
@@ -31,8 +31,10 @@ def isolated_copy(source: Path, run_dir: Path, state):
     if not (source / ".git").exists() or git(source, "status", "--porcelain").strip():
         raise ValueError("--isolate requires a clean Git repository root. Commit or set aside pending edits first.")
     head = git(source, "rev-parse", "HEAD").decode().strip()
-    git(source, "clone", "--quiet", "--no-local", "--depth=1", "--single-branch", "--",
-        str(source.resolve()), str(target.resolve()))
+    # A busy disk can take longer than ordinary Git commands to materialize a tree.
+    git(source, "clone", "--quiet", "--no-local", "--depth=1", "--single-branch",
+        "--template=", "-c", "checkout.workers=2", "--",
+        str(source.resolve()), str(target.resolve()), timeout=420)
     git(target, "remote", "remove", "origin")
     if git(target, "rev-parse", "HEAD").decode().strip() != head:
         raise ValueError("Source changed while making isolated copy")

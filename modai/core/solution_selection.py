@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 
 from modai.core.relation_repair import prompt_for, validated
+from modai.orchestration.durable import git
 from modai.quality import solutions
 from modai.quality.failure_memory import fingerprint
 from modai.quality.independent import CONFIG
@@ -44,7 +45,14 @@ def learn(archive, state, proof, before, after, *, when=None):
     scopes = []
     lines = before.splitlines()
     group = review_group(state["review_case"])
-    profiles = conditions(before, [c["line"] for c in group], state["test_baseline"])
+    root = Path(state["checkout"])
+    tracked = set(git(root, "ls-tree", "-r", "--name-only", "-z", state["base_commit"]).decode(
+        "utf-8", "surrogateescape").split("\0"))
+    profiles = conditions(
+        before, [c["line"] for c in group], state["test_baseline"], root=root,
+        path=group[0]["path"], profile=(state.get("handoff") or {}).get("profile", "guarded"),
+        tracked=tracked,
+    )
     for case in group:
         if case["line"] not in profiles or not 1 <= case["line"] <= len(lines):
             return False
@@ -131,6 +139,13 @@ def _backfill(harness, case):
             continue
 
 
+def _live_context(harness, case, text):
+    return conditions(
+        text, [case["line"]], harness.coding_tools.protected,
+        root=harness.workspace, path=case["path"], profile=harness.privacy_profile,
+    ).get(case["line"])
+
+
 def prefer(harness, case, text, old, schema):
     """Prioritize a legal current strategy. Never insert archived code into the prompt."""
     if not harness.archive or not solutions.enabled():
@@ -142,10 +157,10 @@ def prefer(harness, case, text, old, schema):
         available = dict(candidates(case, text, old, schema))
         if not available:
             return None
-        profile = conditions(text, [case["line"]], harness.coding_tools.protected).get(case["line"])
+        profile = _live_context(harness, case, text)
         options = dict.fromkeys(available, profile) if profile else {}
         selected = solutions.assess(harness.archive.path, key, options)
-        if selected["reason"] == "no_evidence":
+        if selected["reason"] in {"no_evidence", "dependency_changed"}:
             _backfill(harness, case)
             selected = solutions.assess(harness.archive.path, key, options)
         harness.events.emit(
@@ -176,7 +191,7 @@ def track_suggestion(harness, case, text, old, choice, edit):
         return
     baseline = harness.coding_tools.protected
     key = context(case, baseline, old)
-    ctx = conditions(text, [case["line"]], baseline).get(case["line"])
+    ctx = _live_context(harness, case, text)
     if key and ctx:
         expected = fingerprint(text.replace(edit["old"], edit["new"], 1))
         harness._pending_suggestion = (fingerprint(case), key, choice, ctx, expected)

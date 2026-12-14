@@ -31,9 +31,9 @@ def record(path, proof, rows, *, when=None, contexts=None):
             db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS solution_choices (
                 scope TEXT, option TEXT, proof TEXT, passed INTEGER, stamp INTEGER,
-                routine TEXT, module TEXT, PRIMARY KEY(scope, option, proof))""")
+                routine TEXT, module TEXT, dependencies TEXT, PRIMARY KEY(scope, option, proof))""")
             columns = {row[1] for row in db.execute("PRAGMA table_info(solution_choices)")}
-            for name in ("routine", "module"):
+            for name in ("routine", "module", "dependencies"):
                 if name not in columns:
                     db.execute(f"ALTER TABLE solution_choices ADD COLUMN {name} TEXT")
             db.execute("DELETE FROM solution_choices WHERE stamp < ?", (now - TTL,))
@@ -44,19 +44,20 @@ def record(path, proof, rows, *, when=None, contexts=None):
                     (
                         scope,
                         fingerprint(option),
-                        proof,
+                        fingerprint("imports", proof, ctx.dependencies) if ctx and ctx.dependencies else proof,
                         int(passed),
                         stamp,
                         ctx.routine if ctx else None,
                         ctx.module if ctx else None,
+                        ctx.dependencies if ctx else None,
                     )
                 )
             # A 5.8 vote can only acquire context from newly verified evidence
             # or a rechecked preserved patch. Never refresh its expiry on import.
             result = db.executemany(
-                """INSERT INTO solution_choices(scope,option,proof,passed,stamp,routine,module)
-                   VALUES (?,?,?,?,?,?,?) ON CONFLICT(scope,option,proof) DO UPDATE SET
-                   routine=excluded.routine,module=excluded.module,stamp=MIN(stamp,excluded.stamp)
+                """INSERT INTO solution_choices(scope,option,proof,passed,stamp,routine,module,dependencies)
+                   VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(scope,option,proof) DO UPDATE SET
+                   routine=excluded.routine,module=excluded.module,dependencies=excluded.dependencies,stamp=MIN(stamp,excluded.stamp)
                    WHERE routine IS NULL AND excluded.routine IS NOT NULL AND passed=excluded.passed""",
                 entries,
             )
@@ -109,7 +110,7 @@ def assess(path, scope, options):
     try:
         with closing(sqlite3.connect(path, timeout=0.5)) as db:
             rows = db.execute(
-                """SELECT option, passed, routine, module FROM solution_choices
+                """SELECT option, passed, routine, module, dependencies FROM solution_choices
                    WHERE scope=? AND stamp BETWEEN ? AND ? AND passed IN (0,1)
                    ORDER BY stamp DESC, rowid DESC LIMIT ?""",
                 (scope, now - TTL, now, LIMIT),
@@ -139,7 +140,8 @@ class MutationHistory:
             for edit in group.values():
                 sites.setdefault(edit.path, set()).add(edit.start + 1)
         profiles = {
-            name: conditions(original[name], lines, baseline["test_baseline"])
+            name: conditions(original[name], lines, baseline["test_baseline"],
+                             root=project, path=name, profile=profile)
             for name, lines in sites.items()
         }
         self.contexts = {}

@@ -426,3 +426,25 @@ def test_only_an_attributed_replay_failure_withdraws_a_suggestion(repo, reason):
         call.kwargs for call in second.events.emit.call_args_list if call.args[0] == "strategy_context"
     ]
     assert evaluations[0]["reason"] == ("contradicted" if reason == "same" else "exact")
+
+
+def test_search_learns_opposite_edits_from_a_transitive_import(repo):
+    runs = repo.parent / "runs"
+    (repo / "test_calc.py").write_text(
+        'from calc import compute\ndef test_delta(): assert compute({"v0":5,"v2":3}) == 7\n'
+    )
+    (repo / "fields.py").write_text("from settings import KEY\n")
+    source = "from fields import KEY\ndef compute(data):\n    n = data[KEY]\n    return n + 3\n"
+    for i, key in enumerate((0, 2, 0, 2)):
+        (repo / "calc.py").write_text("\n" * i + source)
+        (repo / "settings.py").write_text(f'KEY = "v{key}"\n')
+        commit(repo)
+        result = diagnose(repo, runs, "guarded", True, budget=8 if i < 2 else 1)
+        assert result["stable"] and result["passed"]
+        assert f"+    return n + {key + 2}" in Path(result["patch"]).read_text()
+        reason = result["solution_memory"]["reason"]
+        if i == 1:
+            assert reason == "dependency_changed"
+        elif i >= 2:
+            assert reason == "exact" and len(result["trials"]) == 1
+        assert not git(repo, "status", "--porcelain")

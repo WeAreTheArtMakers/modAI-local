@@ -7,20 +7,25 @@ from collections import Counter
 from dataclasses import dataclass
 
 from modai.quality.failure_memory import fingerprint
+from modai.quality.repair_dependencies import dependency_digest
 
 
 @dataclass(frozen=True)
 class Conditions:
     routine: str
     module: str
+    dependencies: str = ""
 
 
-def conditions(source, lines, protected):
+def conditions(source, lines, protected, *, root=None, path=None, profile='guarded', tracked=None):
     """Ignore comments and shifted lines. Treat module-level edits conservatively."""
     if len(source) > 512000:
         return {}
     try:
         tree = ast.parse(source)
+        dependencies = (
+            dependency_digest(root, path, tree, profile, tracked=tracked) if root is not None else ""
+        )
         module = fingerprint("module-v1", ast.dump(tree))
         contract = fingerprint(protected)
         functions = [
@@ -38,9 +43,9 @@ def conditions(source, lines, protected):
                 body = module
             else:
                 body = fingerprint([(type(n).__name__, n.name) for n in owners], ast.dump(owners[-1]))
-            result[line] = Conditions(fingerprint("routine-v1", contract, body), module)
+            result[line] = Conditions(fingerprint("routine-v1", contract, body), module, dependencies)
         return result
-    except (SyntaxError, ValueError, TypeError, RecursionError, OverflowError):
+    except (OSError, RuntimeError, LookupError, SyntaxError, ValueError, TypeError, RecursionError, OverflowError):
         return {}
 
 
@@ -55,14 +60,20 @@ def decide(options, rows):
     current = {fingerprint(option): (option, condition) for option, condition in options.items()}
     applicable = []
     known = False
-    for key, passed, routine, module in rows:
+    different = False
+    for key, passed, routine, module, *extra in rows:
         if key not in current or not routine or not module:
             continue
         known = True
         option, condition = current[key]
         if condition.routine == routine:
+            if condition.dependencies != ((extra[0] if extra else None) or ""):
+                different = True
+                continue
             applicable.append((option, passed, module, condition.module == module))
     if not applicable:
+        if different:
+            return result('dependency_changed')
         return result("routine_changed" if known else "no_evidence")
     exact = [entry for entry in applicable if entry[3]]
     evidence = exact or applicable
