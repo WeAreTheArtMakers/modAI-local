@@ -8,6 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 
 from modai.core.review_repair import expression_span, keyword_choices
 from modai.orchestration.durable import build_patch, git
@@ -51,7 +52,7 @@ def strategy(case, span, replacement):
     return None
 
 
-def remember(archive, state, patch, profile):
+def remember(archive, state, patch, profile, *, when=None):
     """Called only after the exact clean-replayed patch has been exported."""
     case = state.get("review_case")
     delivery = state.get("delivery", {})
@@ -62,7 +63,8 @@ def remember(archive, state, patch, profile):
         return False
     required = {"pytest", "pytest_replay", "test_integrity", "python_quality"}
     for report in (state["verification"], delivery):
-        if not required <= {c["name"] for c in report["checks"] if c["verdict"] == "PASS"}:
+        if (any(c["verdict"] == "FAIL" for c in report["checks"])
+                or not required <= {c["name"] for c in report["checks"] if c["verdict"] == "PASS"}):
             return False
     root = Path(state["checkout"]).resolve()
     source = root / case["path"]
@@ -72,10 +74,34 @@ def remember(archive, state, patch, profile):
         return False
     data = patch.read_bytes()
     sha = hashlib.sha256(data).hexdigest()
-    if sha != delivery["sha256"] or not data or build_patch(root, state, profile) != data:
+    if sha != delivery["sha256"] or not data:
         return False
-    before = git(root, "show", f"{state['base_commit']}:{case['path']}").decode("utf-8").splitlines()
-    after = source.read_text(encoding="utf-8").splitlines()
+    if case.get("relation"):
+        # Historical checkouts are read only. No index changes during recall.
+        from modai.core.project_history import _notes_path
+        from modai.quality.independent import integrity
+        from modai.quality.review import _relation, review_group
+
+        baseline = state.get("test_baseline")
+        if (not baseline or not state.get("long_memory") or state.get("cloud_coder")
+                or archive.path != _notes_path(Path(state["workspace"])).with_suffix(f".{profile}.sqlite3")
+                or not state.get("base_commit") or delivery.get("pytest_timed_out")
+                or delivery.get("distribution", {}).get("complete") is False
+                or (state.get("handoff") or {}).get("profile", profile) != profile
+                or integrity(root, baseline).verdict != "PASS"
+                or not all(_relation(c, root, baseline) for c in review_group(case))
+                or git(root, "rev-parse", "HEAD").decode().strip() != state["base_commit"]
+                or git(root, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD") != data):
+            return False
+    elif build_patch(root, state, profile) != data:
+        return False
+    before_text = git(root, "show", f"{state['base_commit']}:{case['path']}").decode("utf-8")
+    after_text = source.read_bytes().decode("utf-8")
+    if case.get("relation"):
+        from modai.core.solution_selection import learn
+
+        return learn(archive, state, sha, before_text, after_text, when=when)
+    before, after = before_text.splitlines(), after_text.splitlines()
     at = case["line"] - 1
     if not 0 <= at < len(before) or len(before) != len(after):
         return False
@@ -118,3 +144,19 @@ def hint(archive, case, span, choices):
     if action == "operand_types":
         return "Check the operand types and their compatibility."
     return ""
+
+
+def remember_export(project, state, patch, profile):
+    """Memory is optional, even when completing an interrupted delivery."""
+    from modai.core.long_memory import LongMemory
+
+    if not patch or not state.get("long_memory") or not state.get("review_case") or state.get("cloud_coder"):
+        return
+    try:
+        learned = remember(LongMemory(project, profile), state, patch, profile)
+        state.setdefault("repair_memory", {})["learned"] = learned
+        return learned
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, SyntaxError, AttributeError,
+            sqlite3.Error, subprocess.SubprocessError) as exc:
+        state.setdefault("repair_memory", {})["save_error"] = type(exc).__name__
+        return None

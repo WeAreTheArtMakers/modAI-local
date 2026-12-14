@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -15,6 +16,7 @@ from pathlib import Path
 from modai.core.checkpoints import digest, replace_bytes
 from modai.orchestration.durable import git, isolated_copy
 from modai.quality.independent import snapshot
+from modai.quality import solutions
 from modai.quality.edits import mutations, render, split_edits
 from modai.quality.locations import locate
 from modai.quality.pytest_policy import pytest_seconds, replay_env
@@ -278,6 +280,8 @@ def evaluate(
     deadline=None,
 ):
     patch = None
+    ranking = None
+    proofs = {}
 
     def assess(selection):
         nonlocal patch
@@ -313,22 +317,32 @@ def evaluate(
             ):
                 return None
             patch = diff
+            if ranking and diff and len(selection) == 1:
+                proofs[next(iter(selection.items()))] = fingerprint(diff)
             return tests
 
     def memory(evidence):
-        book = FailureMemory(
-            runs,
-            str(source),
-            profile,
-            baseline["base_commit"],
-            baseline["test_baseline"],
-            baseline.get("probes"),
-            sorted(evidence.passed),
-            sorted(evidence.failed),
-            sys.version,
-            sys.executable,
-        )
-        known = book.known()
+        nonlocal ranking
+        try:
+            book = FailureMemory(
+                runs,
+                str(source),
+                profile,
+                baseline["base_commit"],
+                baseline["test_baseline"],
+                baseline.get("probes"),
+                sorted(evidence.passed),
+                sorted(evidence.failed),
+                sys.version,
+                sys.executable,
+            )
+            known = book.known()
+        except sqlite3.Error:
+            return None, None
+        if mode == "mutation" and solutions.enabled() and not replay_env()["PYTEST_ADDOPTS"]:
+            ranking = solutions.MutationHistory(
+                book.path, source, profile, baseline, evidence, variants, original
+            )
         # Include every selected edit. A rejected single may still work in a pair.
         ids = {
             (k, v): fingerprint(e.path, e.start, e.stop, e.replacement)
@@ -339,10 +353,13 @@ def evaluate(
         def key(proposal):
             return fingerprint(sorted(ids[item] for item in proposal.items()))
 
-        return (
-            lambda p: known.get(key(p)),
-            lambda p, reason: book.record(key(p), reason),
-        )
+        def remember_rejection(proposal, reason):
+            try:
+                book.record(key(proposal), reason)
+            except sqlite3.Error:
+                pass
+
+        return lambda p: known.get(key(p)), remember_rejection
 
     from modai.quality.strategies import family
 
@@ -361,6 +378,7 @@ def evaluate(
         budget,
         memory=memory,
         strategy=strategy if mode == "mutation" else None,
+        prefer=lambda pair: ranking is not None and pair == ranking.preferred,
     )
     if mode == "mutation":
         for row in data["trials"]:
@@ -376,6 +394,8 @@ def evaluate(
     if data["passed"] and patch:
         replace_bytes(folder / "changes.patch", patch, 0o600)
         data["patch"] = str(folder / "changes.patch")
+    if ranking:
+        data["solution_memory"] = ranking.finish(data, proofs)
     secure_atomic_text(folder / "search.json", json.dumps(data, indent=2))
     return data
 

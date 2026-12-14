@@ -1305,7 +1305,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["review_progress"] = dict(data)
             material_change = True
             self.event("score", f"REVIEW · {data['start']} → {data['done']} / {data['total']}")
+        if event.kind == "strategy_decision":
+            state.setdefault("repair_memory", {})["adopted"] = data["adopted"]
+            material_change = True
         if event.kind == "strategy_recalled":
+            if data.get("choice"):
+                state.setdefault("repair_memory", {})["selection"] = {
+                    key: data[key] for key in ("field", "choice", "relation", "verified", "rejected")
+                }
             state.setdefault("repair_memory", {})["recalled"] = True
             material_change = True
             self.event("score", "MEMORY · verified strategy suggested, revalidation required")
@@ -1863,15 +1870,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     if state.get("isolated"):
                         patch = export_patch(get_workspace(), run_dir, state, self.settings.privacy_profile)
                         if patch and state.get("long_memory") and state.get("review_case") and not self.cloud_coder:
-                            from modai.core.repair_memory import remember
-                            try:
-                                archive = LongMemory(source, self.settings.privacy_profile)
-                                learned = remember(archive, state, patch, self.settings.privacy_profile)
-                                state.setdefault("repair_memory", {})["learned"] = learned
-                                if learned:
-                                    self.event("score", "MEMORY · saved verified repair strategy")
-                            except (OSError, ValueError, RuntimeError, KeyError, TypeError, SyntaxError, AttributeError,
-                                    sqlite3.Error, subprocess.SubprocessError):
+                            from modai.core.repair_memory import remember_export
+                            learned = remember_export(source, state, patch, self.settings.privacy_profile)
+                            if learned:
+                                self.event("score", "MEMORY · saved verified repair strategy")
+                            elif learned is None:
                                 self.event("warn", "Strategy memory unavailable. Verified patch preserved.")
                         answer += "\n" + (f"PATCH · {patch}" if patch else f"ISOLATED · {get_workspace()}")
                         if (not patch and self.auto_mode and self.settings.trust_project_commands

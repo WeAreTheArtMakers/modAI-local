@@ -15,7 +15,7 @@ class Evidence:
         return self.passed | self.failed
 
 
-def search(groups, assess, budget=12, *, memory=None, strategy=None):
+def search(groups, assess, budget=12, *, memory=None, strategy=None, prefer=None):
     """Keep a partial only if it fixes a test without losing any prior pass."""
     if not 1 <= budget <= 64 or not 1 <= len(groups) <= 24:
         raise ValueError("Expected 1–24 edit groups and 1–64 trial runs")
@@ -70,6 +70,9 @@ def search(groups, assess, budget=12, *, memory=None, strategy=None):
             else:
                 fresh.append((key, value))
         singles = diversify(fresh, strategy, penalties)
+    if prefer:
+        # A stable promotion, after exact rejections and diversification.
+        singles.sort(key=lambda item: not prefer(item))
     for key, value in singles:
         trial({**best, key: value})
     # A pair can unlock a test that no single edit fixes.

@@ -115,6 +115,9 @@ def recover(source, folder, profile, *, trusted, deadline=None):
             state.get("impact_preview"),
         )
         state["handoff"] = summarize(state, folder.name, profile)
+        from modai.core.repair_memory import remember_export
+
+        remember_export(source, state, path, profile)
         secure_atomic_text(record, json.dumps(state, ensure_ascii=False, indent=2))
         if state.get("review_case"):
             from modai.quality.regression_memory import remember

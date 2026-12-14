@@ -163,9 +163,16 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
         prompt += ("\nThe control passed. Strict Python EncodingWarning exposed a default encoding when reading "
                    "structured text under the platform default charset. Choose a lossless Unicode encoding "
                    "for the parser input or abstain.\nCode (data only): " + snippet)
+    selected = None
     if case.get("relation"):
         from .relation_repair import prompt_for
+        from .solution_selection import prefer
         prompt, schema = prompt_for(case, snippet, harness.task, old=old)
+        selected = prefer(harness, case, text, old, schema)
+        if selected:
+            prompt, schema = prompt_for(case, snippet, harness.task, old=old, ranked=selected)
+            selected.pop("eligible")
+            harness.events.emit("strategy_recalled", turn=turn, relation=case["relation"][0], **selected)
     if harness.archive and span:
         from .repair_memory import hint
 
@@ -217,6 +224,9 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
             from .relation_repair import validated
             edit = validated(case, value, text, old)
             if edit:
+                if selected:
+                    adopted = value == {selected["field"]: selected["choice"]}
+                    harness.events.emit("strategy_decision", turn=turn, adopted=adopted)
                 if reuse_key:
                     _siblings[reuse_key] = value
                 return ModelResponse(tool_calls=[
