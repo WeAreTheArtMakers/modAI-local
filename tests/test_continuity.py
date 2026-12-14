@@ -241,3 +241,67 @@ def test_semantic_failure_keeps_local_memory(project, monkeypatch, capsys):
     summary = json.loads(capsys.readouterr().out)
     assert summary["architecture"] == ["Keep integer cents"]
     assert "unavailable" in summary["semantic_warning"]
+
+
+@pytest.mark.parametrize("verdict", ["approve", "block", "invalid"])
+def test_only_an_approved_local_patch_reaches_clean_delivery(project, monkeypatch, verdict):
+    import hashlib
+    from modai.models.cloud_coder import CodingTransport
+
+    (project / "test_prices.py").write_text("import prices\ndef test_prices(): assert prices.v == 2\n")
+    init(project)
+    agent = agent_for(project, [write("v=2\n"), DONE])
+    agent.settings.cloud_model = "judge"
+    agent.settings.cloud_input_usd_per_million = 1
+    agent.settings.cloud_output_usd_per_million = 2
+    agent.settings.cloud_usd_limit = 0.1
+    agent.settings.internet_enabled = agent.settings.cloud_enabled = agent.settings.trust_project_commands = True
+    agent.autonomous = 1
+    agent.local_first = agent.cloud_review = agent.hybrid_auto = agent.auto_mode = True
+    agent.isolate = agent.protect_tests = True
+    sent = []
+
+    def respond(self, **kwargs):
+        sent.append(kwargs["messages"][0]["content"])
+        return dict(message=dict(content=json.dumps(dict(decision=verdict, note="review"))),
+                    prompt_eval_count=101, eval_count=8)
+
+    monkeypatch.setattr(CodingTransport, "chat", respond)
+    agent.run_task("Fix prices.py", write_allowed=True, allow_cloud=True)
+    state = read_state()
+    assert state["offline"] and not state["cloud_allowed"]
+    assert len(sent) == 1 and "+v=2" in sent[0] and "test_prices" not in sent[0]
+    assert state["usage"]["cloud_tokens"] == 109
+    if verdict == "approve":
+        assert state["delivery"]["verdict"] == "PASS" and state["status"] == "completed"
+        digest = hashlib.sha256(Path(state["patch"]).read_bytes()).hexdigest()
+        assert digest == state["opinions"]["review"]["sha256"]
+    else:
+        assert state["status"] == "needs_attention" and "patch" not in state and "delivery" not in state
+    assert (project / "prices.py").read_text() == "v=1\n"
+
+
+def test_service_retry_persists_then_finishes_with_a_single_writer(project, monkeypatch):
+    from modai.orchestration import continuity
+    from providers import CloudRequestError
+
+    (project / "test_prices.py").write_text("import prices\ndef test_prices(): assert prices.v == 2\n")
+    init(project)
+    agent = agent_for(project, [CloudRequestError("openai", "rate_limit", 33), write("v=2\n"), DONE])
+    agent.settings.model_retries = 0
+    agent.settings.trust_project_commands = True
+    agent.autonomous = 2
+    agent.resume_automatically = agent.auto_mode = agent.isolate = agent.protect_tests = True
+    saved = []
+
+    def ready(state, deadline):
+        if state.get("retry_at"):
+            saved.append(read_state())
+            state.pop("retry_at")
+
+    monkeypatch.setattr(continuity, "wait_until_ready", ready)
+    agent.run_task("Fix prices.py", write_allowed=True)
+    state = read_state()
+    assert len(saved) == 1 and saved[0]["phase"] == "service_wait"
+    assert saved[0]["retry_at"] <= state["expires_at"] == saved[0]["expires_at"]
+    assert state["service_retries"] == 1 and state["status"] == "completed"

@@ -166,3 +166,101 @@ def test_headroom_requires_current_telemetry(monkeypatch, free, swap, load, read
     monkeypatch.setattr(policy.os, "cpu_count", lambda: 10)
     monkeypatch.setattr(policy.os, "getloadavg", lambda: (load, 0, 0))
     assert policy.ready_for_retry() is ready
+
+
+def preserved(sample):
+    import json
+    from modai.quality.resume_delivery import pin
+
+    root, patch, state, profile = sample
+    path = Path(state["checkout"]).parent
+    state.update(engine="coding-harness", workspace=str(root), write_allowed=True,
+                 verification=dict(verdict="PASS", checks=[dict(name="pytest", verdict="PASS")]),
+                 model="offline", phase="delivery_pending", status="paused")
+    pin(state, patch, profile)
+    (path / "state.json").write_text(json.dumps(state))
+    return path
+
+
+def test_restart_without_model_replays_frozen_candidate(sample):
+    import json
+    from modai.quality.resume_delivery import recover
+
+    root, patch, state, profile = sample
+    path = preserved(sample)
+    result = recover(root, path, profile, trusted=True)
+    assert result["recovered"] and result["pytest_counts"] == {"passed": 2}
+    assert (path / "changes.patch").read_bytes() == patch
+    saved = json.loads((path / "state.json").read_text())
+    assert saved["status"] == "completed" and saved["delivery"]["verdict"] == "PASS"
+    assert not git(root, "status", "--porcelain")
+    with pytest.raises(ValueError):
+        recover(root, path, profile, trusted=True)
+
+
+def test_recovery_rejects_modified_untrusted_or_mismatched_run(sample):
+    from modai.quality.resume_delivery import recover
+
+    root, patch, state, profile = sample
+    path = preserved(sample)
+    before = (path / "state.json").read_bytes()
+    for project, trusted, scope in [(root, False, profile), (root.parent, True, profile), (root, True, "strict")]:
+        with pytest.raises(ValueError):
+            recover(project, path, scope, trusted=trusted)
+    (path / "checkout/logic.py").write_text("number = 3\n")
+    with pytest.raises(ValueError, match="fingerprint"):
+        recover(root, path, profile, trusted=True)
+    assert not (path / "changes.patch").exists() and (path / "state.json").read_bytes() == before
+
+
+def test_recovery_records_new_failure_without_losing_checkpoint(sample, monkeypatch):
+    from modai.quality import resume_delivery
+
+    root, patch, state, profile = sample
+    path = preserved(sample)
+    before = (path / "state.json").read_bytes()
+    monkeypatch.setattr(resume_delivery, "replay", lambda *a, **kw: {"verdict": "FAIL"})
+    assert resume_delivery.recover(root, path, profile, trusted=True)["verdict"] == "FAIL"
+    assert (path / "recovery-report.json").is_file()
+    assert not (path / "changes.patch").exists() and (path / "state.json").read_bytes() == before
+
+
+def test_resuming_delivery_does_not_start_any_model(sample, monkeypatch):
+    import json
+    import orchestrator
+    from config import Settings
+
+    root, patch, state, profile = sample
+    folder = preserved(sample)
+    monkeypatch.setattr(orchestrator, "RUNS", folder.parent)
+    monkeypatch.setattr(orchestrator, "load_settings", lambda: Settings(workspace=str(root), internet_enabled=False))
+
+    def unexpected(*a, **kw):
+        raise AssertionError("A new coding attempt was started")
+
+    monkeypatch.setattr(orchestrator.Orchestrator, "_execute_attempt", unexpected)
+    assert orchestrator.main(["--overnight", "--resume-automatically", "--allow-write",
+                              "--trust-project-commands", "--resume", folder.name]) == 0
+    assert (folder / "changes.patch").read_bytes() == patch
+    saved = json.loads((folder / "state.json").read_bytes())
+    assert saved["delivery_recovery"]["phase"] == "delivery_pending"
+
+
+def test_timeout_from_prior_version_recovers_from_clean_source(sample):
+    import json
+    from modai.quality.resume_delivery import recover
+
+    root, patch, state, profile = sample
+    folder = preserved(sample)
+    state.pop("delivery_ticket")
+    state.update(phase="delivery_failed", status="needs_attention",
+                 delivery=dict(verdict="FAIL", pytest_timed_out=True, base_commit=state["base_commit"],
+                               sha256=hashlib.sha256(patch).hexdigest(), checks=[dict(name="pytest", verdict="FAIL")]))
+    state["verification"]["verdict"] = "FAIL"
+    state["verification"]["checks"].append(dict(name="delivery", verdict="FAIL"))
+    (folder / "state.json").write_text(json.dumps(state))
+    report = recover(root, folder, profile, trusted=True)
+    assert report["recovered"] and (folder / "changes.patch").read_bytes() == patch
+    saved = json.loads((folder / "state.json").read_bytes())
+    assert saved["delivery_recovery"]["previous"]["pytest_timed_out"]
+    assert saved["verification"]["verdict"] == "PASS"

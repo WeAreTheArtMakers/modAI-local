@@ -64,6 +64,11 @@ def export_patch(folder, run_dir, state, profile):
     if not patch:
         return None
     delivery = state.get("delivery")
+    if state.get("cloud_review"):
+        opinion = state.get("opinions", {}).get("review", {})
+        if (not delivery or opinion.get("decision") != "approve"
+                or opinion.get("sha256") != hashlib.sha256(patch).hexdigest()):
+            raise ValueError("Matching independent review and clean delivery required")
     if delivery and (delivery["verdict"] != "PASS" or delivery["sha256"] != hashlib.sha256(patch).hexdigest()):
         raise ValueError("Patch changed after independent verification")
     path = run_dir / "changes.patch"

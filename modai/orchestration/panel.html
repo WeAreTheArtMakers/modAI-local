@@ -1,41 +1,117 @@
-<!doctype html><html lang="en"><meta charset="utf-8">
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MODAI · Run control</title>
+<title>MODAI Studio</title>
 <style>
-body{margin:8vh auto;padding:0 5vw;max-width:810px;background:#090c10;color:#eff5fa;font:16px/1.6 system-ui}
-header,article{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-b,button,small{font:600 15px monospace;color:#c0fb70}
-h1{font-size:clamp(35px,7vw,65px);letter-spacing:-.05em;margin-bottom:0}
-p{color:#afbfcc;margin-top:6px}
-article{background:#10161d;border:1px solid #303a42;padding:24px;border-radius:14px;margin-top:16px;overflow-wrap:anywhere}
-button{cursor:pointer;border:0;border-radius:9px;background:#c0fb70;color:#090c10;padding:14px 22px}
+:root{color-scheme:dark;--ink:#f0f4f1;--dim:#9ba8b4;--edge:#2b323a;--lime:#c0fc70;--blue:#95caff;--paper:#12171d}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0f13;color:var(--ink);font:15px/1.55 system-ui,sans-serif}
+header,main,footer{width:min(1120px,92vw);margin:auto}
+header,.bar,.row,.brand{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:86px;border-bottom:1px solid var(--edge)}
+.brand{font-weight:750;font-size:18px;letter-spacing:-.04em;gap:8px}.brand span{color:var(--dim);font-weight:450}
+.logo{color:#091407;background:var(--lime);font:900 19px monospace;padding:1px 7px 4px;border-radius:6px}
+main{padding:40px 0 26px}h1{font-size:clamp(30px,4vw,46px);line-height:1.13;margin:7px 0 12px;letter-spacing:-.045em;overflow-wrap:anywhere}
+h2,.eyebrow,.dim,.state,button,select,code,footer,.row{font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
+h2,.eyebrow{letter-spacing:.11em;text-transform:uppercase;font-size:11px;color:var(--dim);font-weight:650;margin:0}
+h2{margin-bottom:16px}.dim,footer{color:var(--dim)}
+#connection,.good{color:var(--lime)}.bad{color:#ff948e}.info{color:var(--blue)}
+button,select{padding:10px 13px;border:1px solid #414850;background:var(--paper);color:var(--ink);border-radius:7px;cursor:pointer;max-width:100%}
+button{color:#132010;background:var(--lime);font-weight:700}button:disabled{opacity:.6}
+.options{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+.stats,.grid{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:26px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}
+section{border:1px solid var(--edge);border-radius:11px;background:var(--paper);padding:21px;overflow-wrap:anywhere}
+strong{font-size:clamp(23px,2.7vw,31px);line-height:1.35;font-variant-numeric:tabular-nums;letter-spacing:-.04em;display:block;margin:4px 0}
+.row{padding:10px 0;border-top:1px solid var(--edge);gap:6px}.row:last-child{padding-bottom:0}.row span:first-child{flex:1;min-width:90px}
+.count{color:var(--blue);font-variant-numeric:tabular-nums}
+footer{padding:0 0 30px;font-size:12px}.empty{margin-top:24px;min-height:180px;padding:32px}code{color:var(--lime)}[hidden]{display:none!important}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}section{padding:16px}header{height:68px}main{padding:26px 0}.brand{font-size:16px}.stats,.grid{gap:10px}}
+@media(max-width:420px){.stats section{padding:12px}strong{font-size:21px}.dim,.row,.state{font-size:12px}h2{margin-bottom:8px}.options{width:100%}select{flex:1;min-width:0}}
 </style>
-<header><b>❯ MODAI</b><small id="status" role="status"></small></header>
-<h1>Run control</h1>
-<p>Pause takes effect before the next model turn. The time limit keeps running. Keep this link private.</p>
-<main></main>
+<header><div class="brand"><b class="logo">&gt;_</b> MODAI <span>Studio</span></div><div class="state" role="status" id="connection">Connecting…</div></header>
+<main>
+  <div class="bar">
+    <div><div id="project" class="eyebrow">Project</div><h1 id="headline">Run control</h1><div id="meta" class="dim"></div></div>
+    <div class="options"><select aria-label="Session" id="sessions" hidden></select><button id="action" hidden>Pause</button></div>
+  </div>
+  <div id="view"></div>
+</main>
+<footer>Pause takes effect before the next model turn. The time limit keeps running. Keep the session link private.</footer>
 <script>
-const token=location.hash.slice(1);
-history.replaceState(null,'','/');
-const main=document.querySelector('main'),statusLine=document.querySelector('#status');
-async function refresh(action='/jobs'){
-  try{
-    const response=await fetch(action,{method:action==='/jobs'?'GET':'POST',headers:{Authorization:'Bearer '+token}});
-    if(!response.ok)throw Error();
-    if(action!=='/jobs')return refresh();
-    const jobs=await response.json();
-    statusLine.textContent='● Connected';
-    main.textContent=jobs.length?'':'Waiting for an active auto-mode session in this project…';
-    for(const j of jobs){
-      const card=document.createElement('article'),body=document.createElement('div'),id=document.createElement('b'),control=document.createElement('button');
-      id.textContent=j.id;
-      const state=j.requested && j.status!=='paused'?'pause requested':j.status;
-      body.append(id,document.createElement('br'),'Turn '+j.turn+' · '+state+' · '+new Date(j.updated*1000).toLocaleTimeString());
-      control.textContent=j.requested?'Resume':'Pause';
-      control.onclick=()=>refresh((j.requested?'/resume/':'/pause/')+j.id);
-      card.append(body,control);main.append(card);
-    }
-  }catch{statusLine.textContent='Disconnected';main.textContent='Open the private link printed in your terminal.'}
+const el=id=>document.getElementById(id), token=location.hash.slice(1);
+history.replaceState(null,'',location.pathname);
+const session=el('sessions'), button=el('action'), view=el('view');
+let active=null, selected='', busy=false, snapshot=null;
+const fmt=n=>n==null?'—':n.toLocaleString('en-US');
+const usd=n=>n==null?'—':'$'+n.toFixed(n>0&&n<0.01?5:2);
+const pretty=s=>s.replaceAll('_',' ');
+function add(parent,tag,text='',css=''){
+  const node=document.createElement(tag);
+  node.className=css;node.textContent=text;parent.append(node);return node;
 }
-refresh(); setInterval(()=>refresh(),3000);
-</script></html>
+function draw(data){
+  snapshot=data;
+  const runs=data.runs, row=runs.find(j=>j.id===selected)||runs[0];
+  el('project').textContent='Project / '+data.project;
+  session.hidden=runs.length<2;button.hidden=true;
+  view.replaceChildren();
+  if(!row){
+    el('headline').textContent='Ready for a run';el('meta').textContent='No recent coding sessions in this folder.';
+    const card=add(view,'section','','empty');
+    add(card,'h2','Start in another terminal');
+    add(card,'code','modai --auto-mode --allow-write --trust-project-commands "Review this project and fix one bug"');
+    add(card,'p','Review project commands before enabling them. Your session will appear here.','dim');
+    return;
+  }
+  const ids=runs.map(j=>j.id).join(',');
+  if(ids!==session.dataset.ids){
+    session.replaceChildren();for(const j of runs)add(session,'option',j.id).value=j.id;
+    session.dataset.ids=ids;
+  }
+  session.value=row.id;active=row.live;
+  const status=active?(active.requested&&active.status!=='paused'?'pause requested':active.status):row.status;
+  el('headline').textContent=pretty(status).replace(/^./,s=>s.toUpperCase());
+  el('meta').textContent=[row.cloud?'Cloud writer':'Local writer',row.model,'Turn '+fmt(active?.turn??row.turn),pretty(row.phase)].join('  /  ');
+  if(active){button.hidden=false;button.textContent=active.requested?'Resume':'Pause'}
+  const stats=add(view,'div','','stats'), grid=add(view,'div','','grid');
+  function metric(name,note,caption){
+    const c=add(stats,'section');add(c,'h2',name);add(c,'strong',note);add(c,'span',caption,'dim');
+  }
+  metric('Peak context',fmt(row.peak),'of '+fmt(row.context)+' tokens');
+  metric('Free memory',row.free==null?'—':fmt(row.free)+'%',row.ram?(row.ram/2**30).toFixed(0)+' GiB · last sample':'No sample');
+  metric('Tokens',fmt((row.local||0)+(row.remote||0)),fmt(row.remote)+' cloud');
+  metric('Cloud estimate',row.uncertain?'Pending':usd(row.cost??(row.remote?null:0)),row.limit?'Limit '+usd(row.limit):'Per session');
+  function group(title,items,empty){
+    const card=add(grid,'section');add(card,'h2',title);
+    if(!items.length)add(card,'span',empty,'dim');
+    for(const [key,val] of items){
+      const line=add(card,'div','','row');add(line,'span',key);
+      const color=/^(PASS|passed|observed|changed)$/.test(val)?'good':/^(FAIL|failed)$/.test(val)?'bad':'info';
+      add(line,'span',val,color);
+    }
+  }
+  group('Work plan',row.plan.map((x,i)=>[String(i+1).padStart(2,'0')+'  '+pretty(x.kind),x.status]),'No steps recorded');
+  const checks=row.checks.map(x=>[pretty(x.name),x.verdict]);
+  if(row.delivery!=='unknown')checks.push(['Clean delivery'+(row.passed?' · '+fmt(row.passed)+' passed':''),row.delivery]);
+  group('Verification',checks,'Awaiting checks');
+  group('Changed files',row.files.map(f=>[f,'edited']),'No visible changes');
+  group('Continuity',[['Memory extract',row.memory==null?'—':fmt(row.memory)+' B'],['Service retries',fmt(row.retries)],
+    ['Clean replay',row.seconds==null?'—':row.seconds.toFixed(1)+' s'],['Recovery',row.recovery?'Recovered':'—']]);
+}
+async function refresh(action){
+  if(busy||!token){if(!token)el('connection').textContent='Open private link';return}
+  busy=true;button.disabled=true;
+  const headers={Authorization:'Bearer '+token};
+  try{
+    if(action&&!(await fetch(action,{method:'POST',headers})).ok)throw Error();
+    const response=await fetch('/overview',{headers});if(!response.ok)throw Error();
+    draw(await response.json());el('connection').textContent='● Connected';el('connection').className='state';
+  }catch{el('connection').textContent='Disconnected';button.hidden=true}
+  finally{busy=false;button.disabled=false}
+}
+session.onchange=()=>{selected=session.value;draw(snapshot)};
+button.onclick=()=>{if(active)refresh((active.requested?'/resume/':'/pause/')+active.id)};
+refresh();setInterval(()=>{if(!document.hidden)refresh()},4000);
+</script>
+</html>

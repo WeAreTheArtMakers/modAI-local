@@ -46,7 +46,13 @@ def prompt_for(case, snippet, task, *, old=""):
         )
         return prompt, dict(type="object", properties={"expression": {"type": "string"}},
                             required=["expression"], additionalProperties=False)
-    if kind == "negative_limit":
+    if kind == "directory_input":
+        explanation = (
+            "A directory-only API silently returned an empty list for an existing regular file. "
+            "The path exists, so ENOENT would be incorrect. Select the Python exception for ENOTDIR when listing a file as a directory. Preserve the existing missing-path behavior."
+        )
+        fields = {"strategy": ["NotADirectoryError", "FileNotFoundError", ""]}
+    elif kind == "negative_limit":
         explanation = (
             "A negative result budget returned records or reported missing rows on an empty page. "
             "Choose a Python expression to normalize the integer limit before collecting rows. "
@@ -146,6 +152,17 @@ def edit_for(case, value, text, old):
         return None
     if case["relation"][0] == "relocation":
         return _path_edit(case, value, text, old)
+    if case["relation"][0] == "directory_input":
+        method = case["relation"][2]
+        if (value != {"strategy": "NotADirectoryError"} or method not in {"ls", "find"}
+                or not old.strip().startswith(f"def {method}(")):
+            return None
+        lines = text.splitlines()[case["line"] - 1:case["line"] + 2]
+        if len(lines) != 3 or lines[0] != old or lines[-1].strip() != "target = self._path(path, must_exist=True)":
+            return None
+        prefix = "\n".join(lines)
+        indent = lines[-1][:len(lines[-1]) - len(lines[-1].lstrip())]
+        return {"old": prefix, "new": prefix + f"\n{indent}if not target.is_dir():\n{indent}    raise NotADirectoryError(path)"}
     if case["relation"][0] == "negative_limit":
         method = case["relation"][2]
         if (set(value) != {"strategy"} or value["strategy"] not in limit_options() or method not in {"find", "ls"}

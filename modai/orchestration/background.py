@@ -16,7 +16,7 @@ APP = Path(__file__).resolve().parents[2]
 
 def validate_options(args, defaults):
     allowed = set(
-        """workspace background task advisors finish_on_pass auto_mode allow_write trust_project_commands
+        """workspace background task advisors overnight resume_automatically finish_on_pass auto_mode allow_write trust_project_commands
         no_internet no_color language mode low_memory model gguf auto_model fallback_model
         context_size max_hours cycles oracle acceptance independent_review counterexamples
         queue_run resume dynamic_load dynamic_context adaptive_resources long_memory

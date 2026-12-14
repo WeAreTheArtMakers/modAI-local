@@ -48,7 +48,10 @@ def auto_replay(source, patch, state, profile, *, trusted, deadline=None, checkp
     # Never reset the task deadline. Reserve at least the previous pytest
     # window for a new attempt, in addition to a short observation period.
     required = first["pytest_budget"]["effective_seconds"]
-    for delay in (1, 5, 15):
+    waits = (1, 5, 15)
+    if state.get("resume_automatically") and deadline is not None:
+        waits += (30, 60, 120)
+    for delay in waits:
         if deadline is not None and deadline - time.monotonic() < required + delay + 2:
             return skip("deadline")
         time.sleep(delay)

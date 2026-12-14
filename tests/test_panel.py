@@ -101,3 +101,38 @@ def test_panel_tls_link_and_certificate(tmp_path):
     finally:
         http.shutdown()
         http.server_close()
+
+
+def test_studio_is_authenticated_project_only_and_omits_raw_data(tmp_path):
+    import json
+
+    root = tmp_path.resolve()
+    folder = root / "20261214-101000-111111"
+    folder.mkdir()
+    state = dict(workspace=str(root), engine="coding-harness", model="lmstudio:google/gemma-4-e2b",
+                 status="completed", phase="complete", task="never echo this", final="private",
+                 changed_paths=["src/app.py", ".env", "../private", "secrets.json"],
+                 work_plan=[dict(kind="objective", status="passed", title="private")],
+                 delivery=dict(verdict="PASS", seconds=5, pytest_counts=dict(passed=2)),
+                 verification=dict(checks=[dict(name="pytest", errors=["private"], verdict="PASS")]))
+    (folder / "state.json").write_text(json.dumps(state))
+    other = root / "20261214-101001-222222"
+    other.mkdir()
+    (other / "state.json").write_text(json.dumps(dict(state, workspace="/other")))
+    http, link = server(root, root, port=0)
+    url, token = link.split("#")
+    worker = threading.Thread(target=http.serve_forever, daemon=True)
+    worker.start()
+    try:
+        with httpx.Client(base_url=url, trust_env=False) as client:
+            assert client.get("/overview").status_code == 403
+            client.headers["Authorization"] = "Bearer " + token
+            result = client.get("/overview")
+            assert result.status_code == 200 and "never echo" not in result.text and "private" not in result.text
+            row, = result.json()["runs"]
+            assert row["files"] == ["src/app.py"] and row["passed"] == 2 and not row["live"]
+            assert client.get("/").headers["Cache-Control"] == "no-store"
+    finally:
+        http.shutdown()
+        http.server_close()
+        worker.join(3)

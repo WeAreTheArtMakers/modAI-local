@@ -148,6 +148,10 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None):
             ):
                 return self.reply(403)
             current = list(jobs(runs, workspace))
+            if self.command == "GET" and self.path == "/overview":
+                from .studio import overview
+                data = overview(runs, workspace, [job for job, _ in current])
+                return self.reply(200, json.dumps(data).encode())
             if self.command == "GET" and self.path == "/jobs":
                 return self.reply(200, json.dumps([job for job, _ in current]).encode())
             if self.command == "POST" and self.headers.get("Origin") == url:

@@ -87,6 +87,10 @@ class VerificationPhase:
             from modai.quality.regression_memory import remembered_tests
             remembered = remembered_tests(self.review_project, self.run_dir.parent, baseline,
                                           changed, self.privacy_profile, excluded)
+            from modai.core.evidence_memory import failed_nodes
+            recent = failed_nodes(self.review_project, self.run_dir.parent, baseline, changed,
+                                  excluded.union(remembered), self.privacy_profile)[:max(0, 3 - len(remembered))]
+            remembered = recent + remembered
             priority = remembered + prioritize(self.workspace, changed, baseline, self.privacy_profile,
                                                excluded.union(remembered), limit=4 - len(remembered))
             if priority:

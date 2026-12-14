@@ -108,7 +108,7 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
     # A model expression is local to one group and class. Never copy a whole
     # line across sites. Reparse each site and require both live replays.
     reuse_key = None
-    if _siblings is not None and case.get("relation", [None])[0] in {"relocation", "negative_limit"}:
+    if _siblings is not None and case.get("relation", [None])[0] in {"relocation", "negative_limit", "directory_input"}:
         from .relation_repair import validated
         reuse_key = (name, case["relation"][1], case["relation"][0])
         if reuse_key in _siblings:
@@ -230,6 +230,8 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
             elif "strategy" in schema["properties"]:
                 reason = "counterexample_not_resolved"
                 prompt += "\nThe previous choice leaves a boundary case broken. Reconsider the other strategy."
+                if case["relation"][0] == "directory_input":
+                    prompt += " Distinguish an existing file from a missing path. The file exists."
             elif case["relation"][0] == "page_boundary":
                 reason = "failed_exact_fit_or_overflow"
                 prompt += "\nCheck both cases: len(rows) equal to limit gives False. One more gives True."
