@@ -84,6 +84,31 @@ modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
 
 Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
 
+## Learn which tests to run first in 5.7.0
+
+A fix to one Python method can break a test that calls it indirectly. MODAI now remembers that relationship even when the writer later repairs the mistake in the same session. In a controlled MODAI checkout, the relevant parameterized test was missing from the first four static suggestions. The next bad change reached that test first and stopped after **1.32 seconds**. [Read the experiment and its limits](docs/experiments/change-history-570.md).
+
+Start with a clean Git project whose commands you have reviewed. A local model and protected pytest tests are enough to use this feature. No separate training command is needed.
+
+```bash
+modai --auto-mode --local-first --no-internet --allow-write \
+  --trust-project-commands "Fix a reproducible bug and run the tests"
+modai --list-runs
+modai --inspect-run RUN_ID
+```
+
+Replace `RUN_ID` with the saved identifier. Look under `verification.checks` for `pytest_impact` and its `details.change_history`. The entries show the current test name, the number of distinct failed source versions and the ranking score. For distributed delivery, `delivery.change_history` shows the priorities passed to the file scheduler.
+
+| Stage | What happens |
+| --- | --- |
+| Candidate check | Up to three learned tests lead a four-test preflight. Pytest stops at the first failure. Protected checks, earlier confirmed regressions and static analysis supply the remaining candidates. |
+| Clean delivery | Eligible independent workers start higher-risk files early, then use measured durations. The complete suite and acceptance checks still run for successful delivery. A model cannot override a failed check. |
+| Next run | Each distinct failed source version contributes once per test. Its weight halves every seven days and is split across the functions changed together. The score only determines order. |
+
+The new index under `~/.modai/projects` holds at most 256 associations per project path and privacy profile. It stores hashes, counts and times. It ignores evidence older than 30 days, changed tests and changed protected configuration. Current test selectors are reconstructed from the checkout. Parameter values, source, prompts and test logs are excluded from this index. This feature is for POSIX hosts and small, identifiable Python changes. Missing evidence leaves the existing checks in place.
+
+Set `MODAI_TEST_LEARNING=0` to disable reads and writes for this index. Existing project notes, verified runs and duration history have separate storage. Use `MODAI_DELIVERY_WORKERS=1` if test files share resources.
+
 ## Faster clean delivery in 5.6.0
 
 On a 16 GiB M1 Pro, three workers rechecked the same patch against all 810 tests in **233.25 seconds** with file timings, down from **279.72 seconds** with three workers on 5.5.0. The first isolated run took 247.82 seconds. These are individual runs under varying load. [See the controls, Gemma run and cloud checks](docs/experiments/distribution-560.md).
@@ -345,7 +370,7 @@ A pass covers the discovered checks. Inspect `delivery.commands` and `delivery.c
 
 After a successful isolated Python review, MODAI indexes up to 64 verified runs per workspace and privacy profile. The local index stores a run identifier and hashes of the source path and final record. Keep the original run and exported patch. The index points to that evidence and becomes unusable if either is missing or changed. This lets a project keep its own history even after 250 newer sessions elsewhere.
 
-On the next edit, up to two previously relevant tests get priority within the four-test candidate check. MODAI checks the file, protected test fingerprint, profile and verified patch. Ordinary pytest reproductions can influence this order. Supported boundary checks also run again during clean delivery. A previous pass cannot certify a new patch.
+Up to two previously relevant verified tests can fill available slots after the function-level matches in the four-test candidate check. MODAI checks the file, protected test fingerprint, profile and verified patch. Ordinary pytest reproductions can influence this order. Supported boundary checks also run again during clean delivery. A previous pass cannot certify a new patch.
 
 Use `modai --inspect-run RUN_ID` to see `pytest_impact` → `details.remembered` when tests were recalled and `delivery.recalled_diagnostics` when earlier checks were replayed. [Reproduction and timing report](docs/experiments/verification-memory.md).
 
@@ -593,6 +618,21 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+### 5.7.0 ile geçmiş hatalardan öğrenen test sırası
+
+MODAI, hangi Python fonksiyonundaki değişikliğin hangi testi bozduğunu proje bazında hatırlar. Görev daha sonra başarıyla tamamlansa bile ara denemelerden öğrenebilir. Aynı sınıf ve fonksiyon yeniden değiştiğinde ilgili testi öne alır. Hatalı aday erken elenir. Başarılı bir adayın temiz tesliminde test paketi eksiksiz çalışır.
+
+```bash
+modai --auto-mode --local-first --no-internet --allow-write \
+  --trust-project-commands "Hatayı yeniden üret, düzelt ve testleri çalıştır"
+modai --list-runs
+modai --inspect-run RUN_ID
+```
+
+Komutları yalnızca incelediğin ve güvendiğin temiz Git projesinde çalıştır. `RUN_ID` yerine kayıt numarasını yaz. `pytest_impact` içindeki `details.change_history` bölümünde seçilen testi, farklı hatalı sürüm sayısını ve puanı görebilirsin.
+
+Aynı yamanın tekrarı puanı artırmaz. Her kaydın ağırlığı yedi günde yarıya iner. 30 günü aşan kayıtlar ve değişen testler dikkate alınmaz. En fazla 256 ilişki yerelde tutulur. Bu özelliği kapatmak için komutun başına `MODAI_TEST_LEARNING=0` ekle. [Deney sonuçları ve kapsam](docs/experiments/change-history-570.md).
 
 ### 5.6.0 ile bağımsız süreçlerde teslim doğrulaması
 
