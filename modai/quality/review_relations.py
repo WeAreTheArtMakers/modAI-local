@@ -21,6 +21,7 @@ else:
 
 
 ERRORS = {**counterexamples.ERRORS, **line_boundaries.ERRORS, "relocation": "RelocationError",
+          "negative_limit": "NegativeLimitError",
           "regex_option": "PatternOptionError", "page_boundary": "PageBoundaryError"}
 
 
@@ -49,6 +50,12 @@ def sites(cls):
                         yield "regex_option", fn.name, n.lineno
         if fn.name in {"find", "ls"} and "limit" in args and any(
                 isinstance(n, ast.Attribute) and n.attr == "rglob" for n in ast.walk(fn)):
+            if ("path" in args and fn.body[0].lineno == fn.lineno + 1
+                    and any(isinstance(s, ast.Slice) and isinstance(s.upper, ast.Name)
+                            and s.upper.id == "limit" for s in ast.walk(fn))
+                    and not any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+                                and n.id == "limit" for n in ast.walk(fn))):
+                yield "negative_limit", fn.name, fn.lineno
             for n in fn.body:
                 if not isinstance(n, ast.Return) or not isinstance(n.value, ast.Dict):
                     continue
@@ -63,7 +70,7 @@ def valid(relation):
     return (isinstance(relation, list) and len(relation) == 3
             and all(isinstance(v, str) and v.isidentifier() and len(v) <= 80 for v in relation)
             and not relation[1].startswith("_")
-            and ((relation[0] == "relocation" and relation[2] in {"find", "ls"}) or
+            and ((relation[0] in {"relocation", "negative_limit"} and relation[2] in {"find", "ls"}) or
                  line_boundaries.METHODS.get(relation[0]) == relation[2] or
                  counterexamples.METHODS.get(relation[0]) == relation[2] or
                  (relation[0], relation[2]) in {("regex_option", "grep"), ("page_boundary", "find"),
@@ -105,6 +112,35 @@ def compare(kind, result, args, repeat):
     return not exact["truncated"]
 
 
+def limit_check(method, receiver, result, call):
+    """Empty and nonempty pages must agree with a zero count for a negative budget."""
+    import tempfile
+    from copy import copy
+
+    key = "entries" if method == "ls" else "matches"
+    if not isinstance(result, dict) or not isinstance(result.get(key), list):
+        return None
+    view = copy(receiver)
+    if view is receiver:
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        view.workspace = Path(folder).resolve()
+        options = {"pattern": "*"} if method == "find" else {"depth": 1}
+        valid_limits = []
+        for count in (0, 6):
+            names = [f"row{i}" for i in range(count)]
+            for name in names:
+                (view.workspace / name).touch()
+            for limit in (0, 1, count, count + 1, -1, -2, -8):
+                page = call(view, path=".", limit=limit, **options)
+                size = max(0, limit)
+                ok = page.get(key) == names[:size] and page.get("truncated") is (count > size)
+                if limit >= 0 and not ok:
+                    return None
+                valid_limits.append(ok)
+        return all(valid_limits)
+
+
 @contextmanager
 def observe(root, spec, results):
     """Wrap a method already imported by the selected test for its call phase only."""
@@ -133,6 +169,8 @@ def observe(root, spec, results):
 
                     if kind == "relocation":
                         same = relocation.check(original, args[0], result, rerun)
+                    elif kind == "negative_limit":
+                        same = limit_check(method, args[0], result, rerun)
                     elif kind in line_boundaries.METHODS:
                         same = line_boundaries.check(kind, result, args[0], rerun)
                     elif kind in counterexamples.METHODS:

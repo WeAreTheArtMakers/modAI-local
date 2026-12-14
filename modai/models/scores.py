@@ -53,18 +53,28 @@ def task_category(task: str) -> str:
     if len(files) > 1 or any(term in text for term in (
             "multi-file", "multiple files", "across files", "çok dosya", "birden fazla dosya", "iki dosya")):
         return "multi"
-    if any(term in text for term in ("bug", "fix", "repair", "fail", "hata", "düzelt", "onar")):
+    if re.search(r"\b(?:bug|fix|repair|fail|hata|düzelt|onar)\w*", text):
         return "repair"
+    if re.search(r"\b(?:refactor|yeniden düzenle|yeniden yapılandır|sadeleştir)\w*", text):
+        return "refactor"
+    if re.search(r"\b(?:optimi[sz]|speed up|performan|hızlandır|iyileştir.*bellek|reduce latency)\w*", text):
+        return "performance"
+    if re.search(r"\b(?:tests?|testler\w*|unit test|pytest|coverage|specs?)\b", text):
+        return "tests"
+    if re.search(r"\b(?:implement|create|feature|add|geliştir|oluştur|ekle|uygula)\w*", text):
+        return "feature"
     return "other"
 
 
-def ranked_models(models: list[str], category: str, recent=None) -> list[str]:
-    """Only compare successful batches from the requested scenario."""
-    if category not in TASKS and (category != "other" or not recent):
+def measured_ranking(models, category, recent=None, *, durations=None, cloud=False):
+    """Smooth small samples. Only break quality/evidence ties with successful latency."""
+    if category not in {*TASKS, "other", "refactor", "performance", "tests", "feature"}:
         return []
     ranked = []
     for model in set(models):
         try:
+            if cloud or category not in TASKS:
+                raise ValueError("Project history only")
             data = json.loads(score_path(model, category).read_text(encoding="utf-8"))
             passed, attempts = int(data["passed"]), int(data["attempts"])
             seconds = float(data["median_wall_seconds"])
@@ -79,5 +89,14 @@ def ranked_models(models: list[str], category: str, recent=None) -> list[str]:
         weight = min(attempts, 6)
         wins = (weight * passed / attempts if attempts else 0) + 2 * sum(results)
         total = weight + 2 * len(results)
-        ranked.append((-wins / total, -total, seconds, model))
-    return [item[-1] for item in sorted(ranked)]
+        seconds = (durations or {}).get(model, seconds)
+        ranked.append(dict(model=model, score=(wins + 1) / (total + 2), weight=total,
+                           project_passed=sum(results), project_attempts=len(results),
+                           benchmark_attempts=attempts, median_seconds=seconds if math.isfinite(seconds) else None))
+    return sorted(ranked, key=lambda r: (-r["score"], -r["weight"],
+                                         r["median_seconds"] if r["median_seconds"] is not None else math.inf,
+                                         r["model"]))
+
+
+def ranked_models(models: list[str], category: str, recent=None) -> list[str]:
+    return [row["model"] for row in measured_ranking(models, category, recent)]

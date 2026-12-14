@@ -10,6 +10,10 @@ launcher_name="${0:t}"
 app_dir="${0:A:h}"
 python_bin="$app_dir/.venv/bin/python"
 entry="$app_dir/orchestrator.py"
+if [[ -f "$app_dir/.modai-managed" ]]; then
+  export PATH="$app_dir/.venv/bin:$PATH"
+  unset PYTHONPATH PYTHONHOME
+fi
 
 if [[ ! -x "$python_bin" ]]; then
   echo "HATA: Sanal ortam bulunamadı. Önce ./setup.sh çalıştırın." >&2

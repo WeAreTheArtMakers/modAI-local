@@ -25,45 +25,76 @@ def capabilities(workspace, runs):
     return result
 
 
-def project_choices(workspace, runs, category, lang, targets, oracle=None):
-    """Prefer tested outcomes on the target file, then its non-root directory."""
-    from modai.core.project_history import outcomes
-    general = outcomes(workspace, runs, category, lang)
+
+def observations(workspace, runs, category, lang, targets, oracle=None, *, cloud=False):
+    """One bounded read. Time and quality must refer to the same scope and writer."""
     paths = {Path(p) for p in targets}
     folders = {p.parent for p in paths if p.parent != Path(".")}
-    exact, nearby = defaultdict(list), defaultdict(list)
-    scope = {model: "project" for model in general}
-    if paths:
-        for state, changes in tested_runs(workspace, runs):
-            if state["model_plan"].get("category") != category:
-                continue
-            if lang != "unknown" and language(changes) != lang:
-                continue
-            model = state["model"]
+    groups = defaultdict(lambda: defaultdict(list))
+    for state, changes in tested_runs(workspace, runs, cloud=cloud):
+        plan = state["model_plan"]
+        model = state["model"]
+        if (plan.get("category") != category or model.startswith("cloud:") != cloud
+                or (cloud and (not state.get("isolated") or state.get("advisors")))):
+            continue
+        scopes = ["project"]
+        same_language = lang != "unknown" and language(changes) == lang
+        if same_language:
+            scopes.append("language")
+        if lang == "unknown" or same_language:
             touched = {Path(p) for p in changes if isinstance(p, str)}
-            if touched & paths and len(exact[model]) < 12:
-                exact[model].append(verified(state))
-            if folders & {p.parent for p in touched} and len(nearby[model]) < 12:
-                nearby[model].append(verified(state))
-        for label, samples in (("directory", nearby), ("file", exact)):
-            for model, rows in samples.items():
-                if len(rows) >= 2:
-                    general[model], scope[model] = rows, label
-    if oracle:
-        matched = defaultdict(list)
-        for state, changes in tested_runs(workspace, runs):
+            if folders & {p.parent for p in touched}:
+                scopes.append("directory")
+            if touched & paths:
+                scopes.append("file")
             probes = state.get("probes")
-            if (not isinstance(probes, dict) or probes.get("oracle") != oracle
-                    or state["model_plan"].get("category") != category
-                    or (lang != "unknown" and language(changes) != lang)
-                    or not any(isinstance(c, dict) and c.get("name") == "acceptance"
-                               and c.get("verdict") in {"PASS", "FAIL"}
-                               for c in state["verification"].get("checks", []))):
-                continue
-            model = state["model"]
-            if len(matched[model]) < 12:
-                matched[model].append(verified(state))
-        for model, rows in matched.items():
-            if len(rows) >= 2:
-                general[model], scope[model] = rows, "oracle:" + oracle
-    return general, scope
+            if (oracle and isinstance(probes, dict) and probes.get("oracle") == oracle
+                    and any(isinstance(c, dict) and c.get("name") == "acceptance"
+                            and c.get("verdict") in {"PASS", "FAIL"}
+                            for c in state["verification"].get("checks", []))):
+                scopes.append("oracle:" + oracle)
+        seconds = state.get("elapsed_seconds")
+        if type(seconds) not in (int, float) or not 0 < seconds <= 31_536_000:
+            seconds = None
+        for scope in scopes:
+            bucket = groups[model][scope]
+            if len(bucket) < 12:
+                bucket.append((verified(state), seconds))
+    results, provenance, times = {}, {}, {}
+    for model, buckets in groups.items():
+        for key in ("oracle:" + str(oracle), "file", "directory", "language", "project"):
+            if key == "project" or len(buckets[key]) >= 2:
+                rows = buckets[key]
+                results[model] = [ok for ok, _ in rows]
+                provenance[model] = key
+                timed = [duration for ok, duration in rows if ok and duration]
+                if timed:
+                    times[model] = median(timed)
+                break
+    return results, provenance, times
+
+
+def project_choices(workspace, runs, category, lang, targets, oracle=None):
+    return observations(workspace, runs, category, lang, targets, oracle)[:2]
+
+
+def cloud_plan(workspace, runs, task, candidates):
+    """Rank only cloud identities explicitly named on this invocation. Never contact providers."""
+    import re
+    from modai.core.work_plan import FILE, task_language
+    from modai.models.scores import measured_ranking, task_category
+
+    names = list(dict.fromkeys(candidates))
+    if not 1 <= len(names) <= 8 or not all(re.fullmatch(
+            r"(openai|anthropic|google|groq):[A-Za-z0-9][A-Za-z0-9._/-]{0,119}", n)
+            and ".." not in n for n in names):
+        raise ValueError("Specify 1–8 --cloud-candidate provider:model values")
+    pool = ["cloud:" + name for name in names]
+    category, lang = task_category(task), task_language(task)
+    recent, scope, times = observations(workspace, runs, category, lang, FILE.findall(task), cloud=True)
+    ranked = measured_ranking(pool, category, recent, durations=times, cloud=True)
+    return dict(primary=ranked[0]["model"] if ranked else pool[0], category=category, language=lang,
+                review="", fallback="", switched=False, ranking=ranked,
+                selection="measured" if ranked else "first_allowed",
+                project_scope={m: scope[m] for m in pool if m in scope},
+                project_results={m: [sum(recent[m]), len(recent[m])] for m in pool if m in recent})

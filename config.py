@@ -11,7 +11,9 @@ from modai.security import PRIVACY_PROFILES
 
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_CONFIG = ROOT / "config.json"
+MANAGED_INSTALL = (ROOT / ".modai-managed").is_file()
+DATA_ROOT = ROOT.parent.parent / "data" if MANAGED_INSTALL else ROOT
+DEFAULT_CONFIG = DATA_ROOT / "config.json"
 
 
 @dataclass(slots=True)

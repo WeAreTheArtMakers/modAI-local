@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from config import DEFAULT_CONFIG, ROOT, Settings, load_settings
+from config import DATA_ROOT, DEFAULT_CONFIG, MANAGED_INSTALL, ROOT, Settings, load_settings
 from contracts import artifact_fingerprints, evaluate_artifact_contract, infer_artifact_contract
 from evidence_cache import EvidenceCache
 from model_advisor import detect_hardware, recommend_model, recommendation as model_recommendation
@@ -46,7 +46,7 @@ from modai.core.session import SessionStore
 from modai.core.handoff import context as handoff_context, note_failure, summarize
 from modai.models.llamacpp import LlamaCppClient, PREFIX as CPP_PREFIX, catalog as gguf_catalog, identifier as gguf_id
 from modai.models.lmstudio import LMStudioClient, PREFIX as LM_PREFIX
-from modai.models.scores import score_lines, ranked_models, task_category
+from modai.models.scores import score_lines, measured_ranking, task_category
 from modai.core.project_history import TESTS, decisions, performance, project_memory
 from modai.core.graph import index_scope, project_graph
 from modai.core.long_memory import LongMemory
@@ -67,7 +67,7 @@ from modai.core.work_plan import FILE, task_language, advance, work_plan, eviden
 from modai.models.semantic import semantic_search
 from modai.core.insights import estimate, model_size, patterns
 from modai.core.conflicts import reconcile
-from modai.models.capabilities import capabilities, project_choices
+from modai.models.capabilities import capabilities, observations, cloud_plan
 from modai.orchestration.durable import continuation, export_patch, isolated_copy
 from modai.ui.live import observe
 from modai.models.residency import ModelSlot, OllamaSlot
@@ -81,7 +81,7 @@ from modai.orchestration.scheduler import (LocalInferenceScheduler, ResourceSnap
 
 
 PROMPTS = ROOT / "prompts"
-MEMORY = ROOT / "memory"
+MEMORY = DATA_ROOT / "memory"
 RUNS = MEMORY / "runs"
 VERSION = HARNESS_VERSION
 WEB_TOOLS = {"search_web", "fetch_url"}
@@ -1527,12 +1527,18 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         return self._execute_harness(run_dir, state, resume=True)
 
     def _model_plan(self, task: str, allowed: bool, *, quiet=False) -> dict:
+        if self.cloud_coder and getattr(self, "writer_plan", None):
+            plan = self.writer_plan
+            if not quiet:
+                self.event("score", f"AUTO · {plan['category']} · {plan['primary']} · {plan['selection']}")
+            return dict(plan)
         category = task_category(task)
         language = task_language(task)
         review = self.settings.review_model.strip() if allowed else ""
         fallback = self.settings.fallback_model.strip()
         primary = self.settings.model
         evidence, model_scope = {}, {}
+        ranking = []
         profiles = []
         if self.settings.dynamic_load and not self.settings.auto_model and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
             raise ValueError("Select an LM Studio model for dynamic loading, e.g. --model lmstudio:google/gemma-4-e2b")
@@ -1557,8 +1563,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 if candidate and candidate not in available:
                     raise ValueError(f"Unknown local model {candidate}. See modai --list-models")
             if self.settings.auto_model:
-                evidence, model_scope = project_choices(get_workspace(), RUNS, category, language, FILE.findall(task), self.oracle)
-                ranked = ranked_models([m for m in available if m not in (review, fallback)], category, evidence)
+                evidence, model_scope, durations = observations(
+                    get_workspace(), RUNS, category, language, FILE.findall(task), self.oracle)
+                candidates = [m for m in available if m not in (review, fallback) and not m.startswith("cloud:")]
+                if profiles:
+                    candidates = [m for m in candidates if any(m == p["model"] for p in profiles)]
+                ranking = measured_ranking(candidates, category, evidence, durations=durations)
+                ranked = [row["model"] for row in ranking]
                 if profiles:
                     # Preserve task-specific wins among measured, currently viable models.
                     by_model = [p["model"] for p in profiles]
@@ -1581,6 +1592,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         return {"primary": primary, "fallback": fallback, "review": review,
                 **({"calibration": profiles[0], "alternatives": profiles[1:]} if profiles else {}),
                 "category": category, "language": language, "switched": False,
+                "ranking": ranking, "selection": "measured" if ranking else "calibration" if profiles else "configured",
                 "project_scope": model_scope,
                 "project_results": {m: [sum(rows), len(rows)] for m, rows in evidence.items()}}
 
@@ -3800,6 +3812,8 @@ def persist_cloud_settings(settings: Settings) -> None:
 
 def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bool = False) -> str:
     ui.banner(orchestrator.settings)
+    if getattr(orchestrator, "update_notice", ""):
+        print(orchestrator.update_notice)
     while True:
         try:
             task = input(ui.style(ui.t("sen › ", "you › "), "bold", "cyan")).strip()
@@ -4049,6 +4063,8 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
                 if orchestrator.settings.cloud_enabled else tx("kapalı (yerel varsayılan)", "off (local default)")
             ),
         ]
+        if getattr(orchestrator, "update_notice", ""):
+            footer.insert(0, orchestrator.update_notice)
         choice = dashboard.choose(tx("ANA MERKEZ", "COMMAND CENTER"), options, footer=footer)
         if choice is None or choice == 9:
             dashboard.clear()
@@ -4241,6 +4257,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--finish-on-pass",action="store_true",help="Stop a single-target repair after two fresh green checks")
     parser.add_argument("--advisors", type=int, choices=range(1,5), help="Independent task-only planning roles before the writer")
     parser.add_argument("--cloud-coder",action="store_true",help="Send task, project context and tool output to the configured cloud API for coding")
+    parser.add_argument("--cloud-candidate", action="append", metavar="PROVIDER:MODEL",
+                        help="Explicit cloud writer pool for --auto-model or --explain-model (repeatable)")
     parser.add_argument("--background", action="store_true", help="Submit a local auto-mode job to macOS launchd")
     parser.add_argument("--jobs", action="store_true", help="Show background jobs for this workspace")
     parser.add_argument("--panel", action="store_true", help="Start live project controls")
@@ -4369,7 +4387,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--session', nargs='?', const='', metavar='RUN_ID', help='Bir coding-harness oturumunun özetini göster')
     parser.add_argument("--max-parallel-agents", type=int, help="Paralel ajan sınırı; 0=donanımdan otomatik")
     parser.add_argument("--no-color", action="store_true")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
+    parser.add_argument("--version", action="version", version=f"MODAI {VERSION}")
+    update = parser.add_mutually_exclusive_group()
+    update.add_argument("--check-update", action="store_true", help="Check the latest stable macOS release")
+    update.add_argument("--update", action="store_true", help="Verify and install the latest macOS release")
     return parser
 
 
@@ -4379,6 +4400,12 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     args = parser.parse_args(argv)
     explicit_dynamic = args.dynamic_load
     try:
+        if args.check_update or args.update:
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items()
+                   if k not in {"check_update", "update", "workspace", "language", "no_color"}):
+                raise ValueError("Run --check-update or --update separately, with network access")
+            from modai.updates import check
+            return check(install=args.update, managed=MANAGED_INSTALL)
         if args.gguf or (args.model and args.model.startswith(CPP_PREFIX)):
             if args.auto_model:
                 raise ValueError("Choose a GGUF or --auto-model, not both")
@@ -4387,6 +4414,29 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             from modai.orchestration.background import validate_options
             validate_options(args, parser.parse_args([]))
         settings = load_settings()
+        writer_plan = None
+        if args.cloud_candidate:
+            if (not args.task or args.resume is not None or args.model or args.gguf or args.background
+                    or args.enqueue or args.queue_run or args.research_only or args.calibrate
+                    or not (args.explain_model or (args.cloud_coder and args.auto_model))):
+                raise ValueError("Use --cloud-candidate with --explain-model or a fresh --cloud-coder --auto-model task")
+            cloud_root = Path(args.workspace or settings.workspace).expanduser()
+            if not cloud_root.is_absolute():
+                cloud_root = (Path.cwd() if args.workspace else ROOT) / cloud_root
+            if not cloud_root.is_dir():
+                raise ValueError("Select an existing workspace")
+            writer_plan = cloud_plan(cloud_root, RUNS, " ".join(args.task), args.cloud_candidate)
+            if args.explain_model:
+                print(json.dumps(writer_plan, ensure_ascii=False, indent=2))
+                return 0
+            _, provider, model = writer_plan["primary"].split(":", 2)
+            if (provider, model) != (settings.cloud_provider, settings.cloud_model):
+                if settings.cloud_usd_limit is not None:
+                    raise ValueError("A USD limit requires pricing for the selected writer. Configure that model first.")
+                settings.cloud_input_usd_per_million = settings.cloud_output_usd_per_million = None
+                settings.cloud_billing_tier = "unknown"
+            settings.cloud_provider, settings.cloud_model = provider, model
+            args.auto_model = False
         if args.calibrate:
             from modai.models.calibration import run
             allowed = {"calibrate", "calibration_model", "calibration_contexts", "calibration_layers",
@@ -4611,6 +4661,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.hybrid_auto = args.auto_mode and args.allow_cloud
         orchestrator.advisors = args.advisors or 0
         orchestrator.cloud_coder = args.cloud_coder
+        orchestrator.writer_plan = writer_plan
         if args.cloud_coder:
             settings.long_memory=False
         if args.auto_mode or args.cloud_coder:
@@ -4861,10 +4912,16 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             return 0 if status in (None, "completed") else 1
         elif not args.shell and interactive_terminal():
             try:
+                if MANAGED_INSTALL and settings.internet_enabled:
+                    from modai.updates import notice
+                    orchestrator.update_notice = notice(DATA_ROOT, settings.language)
                 dashboard_loop(orchestrator, ui, Dashboard(not args.no_color, language=settings.language))
             except EOFError:
                 Dashboard.clear()
         else:
+            if MANAGED_INSTALL and settings.internet_enabled and interactive_terminal():
+                from modai.updates import notice
+                orchestrator.update_notice = notice(DATA_ROOT, settings.language)
             command_shell(orchestrator, ui)
         return 0
     except (OSError, RuntimeError, ValueError, TimeoutError, json.JSONDecodeError, sqlite3.Error, httpx.HTTPError) as exc:

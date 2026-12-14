@@ -108,9 +108,9 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
     # A model expression is local to one group and class. Never copy a whole
     # line across sites. Reparse each site and require both live replays.
     reuse_key = None
-    if _siblings is not None and case.get("relation", [None])[0] == "relocation":
+    if _siblings is not None and case.get("relation", [None])[0] in {"relocation", "negative_limit"}:
         from .relation_repair import validated
-        reuse_key = (name, case["relation"][1])
+        reuse_key = (name, case["relation"][1], case["relation"][0])
         if reuse_key in _siblings:
             edit = validated(case, _siblings[reuse_key], text, old)
             if edit:

@@ -172,12 +172,18 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
     return lines
 
 
-def tested_runs(workspace: Path, runs: Path):
+def tested_runs(workspace: Path, runs: Path, *, cloud=False):
     """Share a single evidence rule between automatic routing and the capability table."""
     for state in history(workspace, runs):
         plan = state.get("model_plan")
-        if (not isinstance(plan, dict) or not state.get("write_allowed") or state.get("cloud_allowed")
+        if (not isinstance(plan, dict) or not state.get("write_allowed")
+                or bool(state.get("cloud_allowed")) != cloud or bool(state.get("cloud_coder")) != cloud
                 or plan.get("review") or plan.get("switched") or not isinstance(state.get("model"), str)):
+            continue
+        delivery = state.get("delivery") or {}
+        if (not isinstance(delivery, dict) or delivery.get("pytest_timed_out")
+                or delivery.get("error") or delivery.get("retry_skipped")
+                or (verified(state) and state.get("isolated") and delivery.get("verdict") != "PASS")):
             continue
         previous = state.get("rollback")
         evidence = state["verification"]

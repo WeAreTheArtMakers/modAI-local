@@ -19,6 +19,14 @@ def boundary_options():
     return options
 
 
+def limit_options():
+    """Reject operators that would change valid counts or reveal rows on a negative budget."""
+    patterns = {"max(0, limit)": lambda n: max(0, n), "max(limit, 0)": lambda n: max(n, 0),
+                "min(0, limit)": lambda n: min(0, n), "abs(limit)": abs}
+    return [expr for expr, op in patterns.items()
+            if all(op(n) == expected for n, expected in ((-8, 0), (-1, 0), (0, 0), (1, 1), (6, 6)))]
+
+
 def prompt_for(case, snippet, task, *, old=""):
     if not valid(case.get("relation")):
         raise ValueError("Unsupported diagnostic")
@@ -38,7 +46,14 @@ def prompt_for(case, snippet, task, *, old=""):
         )
         return prompt, dict(type="object", properties={"expression": {"type": "string"}},
                             required=["expression"], additionalProperties=False)
-    if kind in line_boundaries.METHODS:
+    if kind == "negative_limit":
+        explanation = (
+            "A negative result budget returned records or reported missing rows on an empty page. "
+            "Choose a Python expression to normalize the integer limit before collecting rows. "
+            "Negative counts must behave like zero. Keep every non-negative count unchanged."
+        )
+        fields = {"strategy": [*limit_options(), ""]}
+    elif kind in line_boundaries.METHODS:
         explanation = (
             "An embedded form feed in a physical line changed the line count or clipped a search result. "
             "Editors and ripgrep use physical file records. Preserve every non-newline character. "
@@ -131,6 +146,14 @@ def edit_for(case, value, text, old):
         return None
     if case["relation"][0] == "relocation":
         return _path_edit(case, value, text, old)
+    if case["relation"][0] == "negative_limit":
+        method = case["relation"][2]
+        if (set(value) != {"strategy"} or value["strategy"] not in limit_options() or method not in {"find", "ls"}
+                or not old.strip().startswith(f"def {method}(") or not old.endswith(":")
+                or "limit:" not in old):
+            return None
+        indent = old[:len(old) - len(old.lstrip())]
+        return {"old": old, "new": old + "\n" + indent + "    limit = " + value["strategy"]}
     if case["relation"][0] in line_boundaries.METHODS:
         if set(value) != {"strategy"}:
             return None
