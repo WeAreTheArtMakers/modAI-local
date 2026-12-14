@@ -112,6 +112,7 @@ class CodingTools:
                              or (bool(rendered) and len(line) > output_limit)}
 
     def ls(self, path: str = ".", depth: int = 2, limit: int = 300) -> dict[str, Any]:
+        limit = max(0, limit)
         target = self._path(path, must_exist=True)
         base_parts = len(target.parts)
         entries: list[str] = []
@@ -131,6 +132,7 @@ class CodingTools:
         return {"path": self._relative(target), "entries": entries[:limit], "truncated": len(entries) > limit}
 
     def find(self, pattern: str = "*", path: str = ".", limit: int = 200) -> dict[str, Any]:
+        limit = max(0, limit)
         target = self._path(path, must_exist=True)
         # v4.1: harness-internal paths stay out of model-facing discovery.
         ignored = {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache",
