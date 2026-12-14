@@ -110,16 +110,51 @@ def test_no_unbounded_or_concealed_retries(sample, monkeypatch, mode, expected):
                                 deadline=time.monotonic() + 20 if mode == "deadline" else None)
     assert len(calls) == expected and result["verdict"] == "FAIL"
     assert not result.get("recovered_from_timeout")
-    if mode == "pressure":
+    if mode in {"pressure", "pressure_after_wait"}:
         assert result["retry_skipped"] == "resources"
+        assert result["pytest_timed_out"] and not result.get("first_attempt")
     if mode == "deadline":
         assert result["retry_skipped"] == "deadline"
     if mode == "twice":
         assert result["first_attempt"]["pytest_timed_out"] and result["pytest_timed_out"]
     if mode == "changed_source":
         assert result["first_attempt"]["pytest_timed_out"] and result["error"]
-    if mode == "pressure_after_wait":
-        assert result["first_attempt"]["pytest_timed_out"] and not result.get("pytest_workers")
+
+
+def test_manual_recheck_does_not_confuse_failure_text_with_timeout(sample, monkeypatch):
+    import json
+
+    root, patch, state, profile = sample
+    run = Path(state["checkout"]).parent
+    monkeypatch.setattr(delivery.CodingTools, "bash", lambda *a, **kw:
+                        {"exit_code": 1, "output": "assertion failed: timed out after 30 seconds"})
+    failed = policy.auto_replay(*sample, trusted=True)
+    assert failed["pytest_timed_out"] is False
+    state.update(status="needs_attention", phase="delivery_failed", delivery=failed,
+                 workspace=str(root), verification={"checks": [{"name": "pytest", "verdict": "PASS"}]})
+    (run / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    with pytest.raises(ValueError, match="timeout"):
+        delivery.recheck(root, run, profile, trusted=True)
+
+
+@pytest.mark.parametrize("setting,expected", [("adaptive", 2), ("3", 3)])
+def test_recheck_resamples_and_limits_automatic_parallelism(sample, monkeypatch, setting, expected):
+    monkeypatch.setenv("MODAI_DELIVERY_WORKERS", setting)
+    sizes = iter([(1, "system pressure"), (3, "loadfile")])
+    monkeypatch.setattr(delivery, "delivery_workers", lambda *a: next(sizes))
+    commands = []
+
+    def attempt(self, argv, timeout, **kwargs):
+        commands.append(argv)
+        if len(commands) == 1:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return {"exit_code": 0, "output": "2 passed in 0.12s"}
+
+    monkeypatch.setattr(delivery.CodingTools, "bash", attempt)
+    result = policy.auto_replay(*sample, trusted=True)
+    assert result["first_attempt"]["pytest_workers"] == 1 and "-n" not in commands[0]
+    assert result["pytest_workers"] == expected and result["recovered_from_timeout"]
+    assert commands[1] == [*commands[0], "-n", str(expected), "--dist=loadfile", "--max-worker-restart=0"]
 
 
 @pytest.mark.parametrize("free,swap,load,ready", [(40, 2, 2, True), (40, 900, 2, False),

@@ -114,12 +114,14 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                         if retry:
                             from modai.quality.delivery_retry import ready_for_retry
                             if not ready_for_retry():
+                                report["retry_skipped"] = "resources"
                                 raise ValueError("Insufficient resources after waiting for pytest retry")
                         workers, mode = delivery_workers(root, baseline)
                         if retry:
                             from modai.quality.pytest_policy import _setting
                             if mode in {"memory pressure", "system pressure", "no memory telemetry",
                                         "no load telemetry"}:
+                                report["retry_skipped"] = "resources"
                                 raise ValueError("Resource pressure returned before pytest retry")
                             if _setting(root, baseline) == "adaptive":
                                 workers = min(workers, 2)
@@ -134,6 +136,7 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
                         budget = delivery_history.plan(rows, workers, mode, large=runner.warm_large_suite)
                         allowed = check_time(budget["seconds"])
                         report["pytest_budget"] = dict(budget, effective_seconds=allowed)
+                        report["pytest_timed_out"] = False
                         measured = time.monotonic()
                         try:
                             result = runner.bash(argv, allowed, clean_env=True)
@@ -237,10 +240,14 @@ def _timeout_candidate(run_dir, state, profile):
     failed = [c for c in report.get("checks", []) if c.get("verdict") == "FAIL"]
     previous = state.get("verification", {}).get("checks", [])
     checkout = run_dir.resolve() / "checkout"
+    # Retain compatibility with runs recorded before structured timeout events.
+    timeout = report.get("pytest_timed_out")
+    if "pytest_timed_out" not in report and len(failed) == 1:
+        timeout = any("timed out after" in e for e in failed[0].get("errors", []))
     if (report.get("verdict") != "FAIL" or report.get("error")
             or report.get("base_commit") != state.get("base_commit")
             or len(failed) != 1 or failed[0]["name"] != "pytest"
-            or not any("timed out after" in e for e in failed[0].get("errors", []))
+            or timeout is not True
             or not any(c["name"] == "pytest" and c["verdict"] == "PASS" for c in previous)
             or any(c["verdict"] == "FAIL" and c["name"] != "delivery" for c in previous)
             or not state.get("test_baseline") or not state.get("changed_paths")

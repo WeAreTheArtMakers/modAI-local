@@ -64,6 +64,11 @@ def auto_replay(source, patch, state, profile, *, trusted, deadline=None, checkp
     # replay creates a new clone, validates HEAD and the protected baseline,
     # and resamples worker capacity inside the existing delivery slot.
     second = replay(source, patch, state, profile, trusted=True, deadline=deadline, retry=True)
+    if (second.get("retry_skipped") == "resources" and not second.get("error")
+            and second["sha256"] == first["sha256"] and second["base_commit"] == first["base_commit"]
+            and [c["name"] for c in second["checks"] if c["verdict"] == "FAIL"] == ["pytest"]):
+        # No second pytest started. Keep the original timeout eligible for a manual recheck.
+        return skip("resources")
     if (second["sha256"] != first["sha256"] or second["base_commit"] != first["base_commit"]
             or not any(c["name"] == "pytest" and c["verdict"] == "PASS" for c in second["checks"])):
         second["verdict"] = "FAIL"

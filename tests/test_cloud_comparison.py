@@ -51,7 +51,13 @@ def retry_workers(previous, capacity, timed_out, seconds_left):
 
 def test_benchmark_accepts_regular_python_and_catches_wrong_newlines(tmp_path):
     result = bench.evaluate(bench.source(GOOD), tmp_path)
-    assert result["passed"] == result["total"] == 38 and result["repeat_250_ms"] is not None
+    assert result["passed"] == result["strict_passed"] == result["total"] == 38 and result["repeat_250_ms"] is not None
+    extra = GOOD.replace("if not text", "if not isinstance(text, str) or not text")
+    result = bench.evaluate(extra, tmp_path)
+    assert result["passed"] == 38 and result["strict_passed"] == 14
+    assert result["invalid_times_handled"] == 0 and result["invalid_times_total"] == 3
+    guarded = GOOD.replace("if not timed_out", "if type(seconds_left) is not int or not timed_out")
+    assert bench.evaluate(guarded, tmp_path)["invalid_times_handled"] == 3
     wrong = GOOD.replace('if not text: return []', 'return text.splitlines(keepends)')
     result = bench.evaluate(bench.source(wrong), tmp_path)
     assert result["physical_rows"] < 24 and result["retry_workers"] == 14
@@ -84,7 +90,7 @@ def test_cli_uses_fixed_prompt_and_never_returns_provider_content(monkeypatch, p
                                      result=GOOD, usage={"input_tokens": 87, "output_tokens": 13}))
         return SimpleNamespace(returncode=0, stdout=stdout)
     monkeypatch.setattr(bench.subprocess, "run", respond)
-    monkeypatch.setattr(bench, "evaluate", lambda code, path: {"passed": 38})
+    monkeypatch.setattr(bench, "evaluate", lambda code, path: {"passed": 38, "strict_passed": 38})
     report = bench.measure(provider, "cli")
     assert report["status"] == "pass" and report["input_tokens"] == 87
     assert "def physical_rows" not in json.dumps(report)

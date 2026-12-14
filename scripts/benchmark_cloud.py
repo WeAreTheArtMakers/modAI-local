@@ -36,6 +36,9 @@ WORKERS = ((1, 1, True, 60, 1), (1, 3, True, 60, 2), (4, 2, True, 80, 2), (1, 0,
            (1, 1, False, 61, 0), (1, 4, True, 59, 0), (1.2, 2, True, 60, 0), ("1", 4, True, 61, 0),
            (2, "3", True, 100, 0), (1, 2.2, True, 60, 0))
 TOTAL = 2 * len(SAMPLES) + len(WORKERS)
+# Exploratory inputs outside the original numeric time contract. Report
+# separately so that adding them cannot change the paired score or timing.
+INVALID_TIMES = (None, "60", [])
 
 
 def cli(provider, model, directory):
@@ -102,6 +105,7 @@ def source(text):
 
 def evaluate(code, directory):
     # The fixed driver keeps reference values and prompts outside the submitted functions.
+    code = source(code)
     rows = []
     for text in SAMPLES:
         for keep in (False, True):
@@ -118,17 +122,23 @@ if sys.platform in ('darwin','linux'):
     resource.setrlimit(resource.RLIMIT_CPU, (2, 2))
     if sys.platform == 'linux':
         resource.setrlimit(resource.RLIMIT_AS, (256 * 1024**2, 256 * 1024**2))
-code, cases = json.load(sys.stdin)
-scope = {'__builtins__': {key: getattr(builtins, key) for key in
-         'len list min max range bool int isinstance type enumerate str float'.split()}}
-exec(compile(code, '<submission>', 'exec'), scope)
-bits = []
-for name, args, expected in cases:
-    try:
-        value = scope[name](*args)
-        bits.append(type(value) is type(expected) and value == expected)
-    except Exception:
-        bits.append(False)
+code, cases, invalid_times = json.load(sys.stdin)
+names = 'len list min max range bool int isinstance type enumerate'.split()
+compiled = compile(code, '<submission>', 'exec')
+def check(available):
+    scope = {'__builtins__': {key: getattr(builtins, key) for key in available}}
+    exec(compiled, scope)
+    bits = []
+    for name, args, expected in cases:
+        try:
+            value = scope[name](*args)
+            bits.append(type(value) is type(expected) and value == expected)
+        except Exception:
+            bits.append(False)
+    return scope, bits
+
+# Measure ordinary functionality separately from following the exact prompt.
+scope, bits = check(names + ['str', 'float'])
 start = time.perf_counter()
 if all(bits):
     for _ in range(250):
@@ -136,15 +146,27 @@ if all(bits):
             if scope[name](*args) != expected:
                 raise ValueError("unstable result")
 elapsed = (time.perf_counter() - start) * 1000
-print(json.dumps([bits, round(elapsed, 3) if all(bits) else None]))
+safe = 0
+for seconds in invalid_times:
+    try:
+        value = scope['retry_workers'](1, 2, True, seconds)
+        safe += int(type(value) is int and value == 0)
+    except Exception:
+        pass
+try:
+    strict = sum(check(names)[1])
+except Exception:
+    strict = 0
+print(json.dumps([bits, round(elapsed, 3) if all(bits) else None, safe, strict]))
 """
-    result = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", driver], input=json.dumps([code, cases]),
+    result = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", driver], input=json.dumps([code, cases, INVALID_TIMES]),
                             cwd=directory, env={}, capture_output=True, text=True, timeout=5, check=True)
-    bits, elapsed = json.loads(result.stdout)
+    bits, elapsed, safe, strict = json.loads(result.stdout)
     if len(bits) != TOTAL:
         raise ValueError("missing tests")
     return {"physical_rows": sum(bits[:len(rows)]), "retry_workers": sum(bits[len(rows):]),
-            "passed": sum(bits), "total": TOTAL, "lines": len(code.splitlines()),
+            "passed": sum(bits), "strict_passed": strict, "total": TOTAL, "lines": len(code.splitlines()),
+            "invalid_times_handled": safe, "invalid_times_total": len(INVALID_TIMES),
             "repeat_250_ms": elapsed}
 
 
@@ -172,7 +194,7 @@ def measure(provider, transport):
                     report[key] = usage[key]
             code = source(text)
             report.update(code_sha256=hashlib.sha256(code.encode()).hexdigest(), **evaluate(code, tmp))
-            report["status"] = "pass" if report["passed"] == TOTAL else "failed_cases"
+            report["status"] = "pass" if report["passed"] == report["strict_passed"] == TOTAL else "failed_cases"
         except CloudRequestError as exc:
             report["status"] = exc.code
         except (KeyError, TypeError, ValueError, SyntaxError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
