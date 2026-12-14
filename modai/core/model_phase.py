@@ -1,5 +1,6 @@
 """Model transport/recovery phase, independent of tool execution and routing."""
 from __future__ import annotations
+import re
 import time
 from typing import Any
 from modai.models.ollama import ToolCompatibilityError
@@ -42,6 +43,10 @@ class ModelPhase:
                 if self._reduced_context_retry and self._runtime_reduced_ctx:
                     gen_kw["_reduced_context"] = True
                 prompt = self._prompt(schemas)
+                live = getattr(self, "live_routing", None)
+                if live and not recovery and schemas and (guidance := live.guidance()):
+                    prompt = [*prompt, {"role": "user", "content": guidance}]
+                    gen_kw.update(think_override=False, stream_override=False)
                 if recovery:
                     prompt = [*prompt, {"role": "user", "content": recovery}]
                     gen_kw.update(think_override=False, stream_override=False)
@@ -74,6 +79,13 @@ class ModelPhase:
                     # native batches. A malformed argument invalidates its peers.
                     invalid_tool = (any(c.argument_error for c in response.tool_calls)
                                     or bool(recover_tools and response.truncated and response.tool_calls))
+                    # A displayed function envelope is not a tool call. Never
+                    # execute or extract the apparent arguments from this reply.
+                    if (live and recover_tools and schemas and not response.tool_calls
+                            and not self.coding_tools.mutated_paths
+                            and re.match(r'^\s*(?:```(?:json)?\s*)?\{\s*"name"\s*:', response.content)
+                            and re.search(r'"arguments"\s*:', response.content)):
+                        invalid_tool = True
                     if inspect_only:
                         allowed = {s["function"]["name"] for s in schemas}
                         invalid_tool |= (len(response.tool_calls) != 1 or
@@ -126,6 +138,8 @@ class ModelPhase:
                 if self.coding_tools.mutated_paths:
                     report = self._verify()
                 if isinstance(exc, ToolCompatibilityError):
+                    if recovery:
+                        self.events.emit("protocol_exhausted", turn=turns)
                     return None, report, self._result(
                         "needs_attention",
                         f"{exc} Session and completed file changes were preserved for resume.",

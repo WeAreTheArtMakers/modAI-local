@@ -182,6 +182,9 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.last_latency = 0
         self.probes = None
         self.review_enabled = False
+        self.live_routing = None
+        self.recheck_lookup = False
+        self.release_for_tests = None
         self.guided_only = False
         self.review_project = None
         self.resume_scan = False
@@ -616,6 +619,12 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 return self._result("aborted", "Task aborted by the user.", report, turns)
 
             steering_items = self.session.take_steering()
+            if (self.live_routing and self.live_routing.mode == "handoff"
+                    and not self.coding_tools.mutated_paths and not steering_items
+                    and not self.session.pending()):
+                self.handoff_reason = "capability_limit"
+                return self._result("needs_attention", "Repeated model errors. Session preserved.",
+                                    report, turns)
             if steering_items:
                 search_after_repeat = False
                 unguided_review = False
@@ -690,7 +699,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             response = None
             recovered_constants = False
             scoped_lookup = False
-            if (turns == 1 and not resume and not steering_items and not unguided_review
+            if (turns == 1 and (not resume or self.recheck_lookup) and not steering_items and not unguided_review
                     and self.review_enabled and self.open_review and self.confirm_repair
                     and not self.coding_tools.mutated_paths and not self.session.pending()
                     and self.allow_project_commands and self.coding_tools.protected
@@ -707,7 +716,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         scoped_lookup = True
                         note_review("clean_replay", "confirmed", "propose_edit",
                                     hypothesis="scoped_lookup", **case)
-            if self.guided_only and not scoped_lookup:
+            if (self.guided_only or self.recheck_lookup) and not scoped_lookup:
                 return self._result("needs_attention", "No matching verified repair for this guided model. "
                                     "Select a writer with --model.", report, turns)
             if ((unguided_review or scoped_lookup)
@@ -1400,6 +1409,9 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         verification = report.as_dict() if report else {"verdict": "MISSING", "checks": []}
         if status == "completed" and verification["verdict"] != "PASS":
             status, final = "needs_attention", self._failure_summary(report)
+        if (status == "needs_attention" and self.live_routing and self.live_routing.mode == "handoff"
+                and not self.handoff_reason and not self.session.pending() and not self.session.aborted):
+            self.handoff_reason = "capability_limit"
         tokens = max(1, self.usage["total_tokens"])
         metrics = {
             "handoff_reason": self.handoff_reason,

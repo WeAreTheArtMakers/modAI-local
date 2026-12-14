@@ -288,6 +288,26 @@ The last measured batch is stored with owner-only permissions at `~/.modai/calib
 
 On a 16 GiB M1 Pro at 4,096 tokens, Gemma 4 E2B passed the tool protocol. Qwen2.5-Coder 1.5B passed with structured assistance. Both produced the same verified patch for one synthetic missing-key bug. [Pilot, commands, failed attempts and limitations](docs/experiments/preflight-pilot.md) · [Measurements](docs/experiments/preflight-pilot.json)
 
+### Adaptive routing during Auto Mode
+
+In a clean Git repository whose test commands you trust, run calibration first, then start a repair.
+
+```bash
+modai --auto-model --auto-mode --local-first --no-internet --low-memory \
+  --num-ctx 4096 --cycles 2 --allow-write --trust-project-commands \
+  "Find and fix a bug in calibration. Keep the tests unchanged."
+modai --performance
+modai --inspect-run RUN_ID
+```
+
+Replace `RUN_ID` with the run identifier. Auto Mode tracks useful reads, edits, rejected replies and verification results per writer. After an unusable reply it asks for a smaller, valid action. A cached read cannot clear the error streak. A failing check after an edit can prompt a focused repair. A baseline failure or timeout alone cannot trigger a model change.
+
+With the settings above, two consecutive unusable generations can spend **one** remaining cycle on a different local `writer`. MODAI checks the alternate's calibration, current resources, context limit, Git revision, working tree and protected tests again. It requires an unchanged isolated checkout and time left. It keeps the session and token accounting. This handoff never enables cloud access or overrides `--model`, an explicit fallback or a reviewer. If no eligible alternate exists, inspect the saved run before resuming.
+
+Look for `adaptive_routing` in the run report. The last 24 decisions contain model identifiers and reason codes without prompts or tool arguments. When memory is tight after releasing the first writer, MODAI can wait up to ten two-second intervals before refreshing the candidate list. It keeps the original memory threshold and deadline. In low-memory reviews with at least 40 protected Python files, MODAI tries to release the local model it loaded before replaying the test. Existing user-loaded models stay in place.
+
+On MODAI's own repository, Gemma 4 E2B and Qwen2.5-Coder 1.5B each produced a patch that passed all 932 tests on the benchmark revision. The first Qwen attempt failed and rolled back. In a separate two-test pilot, we deliberately cut two Qwen responses short. MODAI discarded both, rechecked memory and transferred the clean task to Gemma. Both tests passed in a 68.6-second run. [Reproduction, timings and limitations](docs/experiments/adaptive-routing.md) · [Run data](docs/experiments/adaptive-routing.json)
+
 ### Optional API calibration
 
 After `/cloud setup`, opt in to a separate, potentially billable run with one configured API model.
@@ -950,6 +970,26 @@ Kalibrasyonu görevden önce ayrı çalıştır. MODAI önce iki Python onarım�
 - `unqualified` gerekli kontrollerden birini geçemedi. `paused` veya `skipped` görürsen bellek baskısını ve yüklü modelleri kontrol et. Geçici bellek baskısında kalibrasyon toplam 60 saniyeye kadar ek bekleme yapabilir.
 
 Son ölçüm grubu `~/.modai/calibration-v2.json` dosyasına yazılır. Donanım, model ve bağlamla eşleşen sonuçlar 30 gün geçerlidir. v1 kullanıyorsan, motoru veya modelin nicemlemesini değiştirdiysen yeniden ölç. Elle seçtiğin model korunur. [Gemma ve Qwen pilotu, başarısız denemeler ve ölçümler](docs/experiments/preflight-pilot.md)
+
+### Auto Mode sırasında uyarlamalı model seçimi
+
+Kalibrasyondan sonra, test komutlarına güvendiğin temiz bir Git deposunda çalıştır.
+
+```bash
+modai --auto-model --auto-mode --local-first --no-internet --low-memory \
+  --num-ctx 4096 --cycles 2 --allow-write --trust-project-commands \
+  "Kalibrasyondaki bir hatayı bul ve düzelt. Testlere dokunma."
+modai --performance
+modai --inspect-run RUN_ID
+```
+
+`RUN_ID` yerine oturum kimliğini yaz. MODAI her modelin okuma, düzenleme, geçersiz yanıt ve doğrulama sonuçlarını izler. İlk hatalı yanıttan sonra daha küçük bir işlem ister. Önbellekten aynı dosyayı tekrar okumak hata sayacını sıfırlamaz. Düzenlemeden sonra başarısız olan test yeni düzeltmeye yön verir. Başlangıçta başarısız olan bir test veya zaman aşımı tek başına model değişikliğine yol açmaz.
+
+Bu ayarlarla arka arkaya iki kullanılamayan yanıttan sonra MODAI kalan turlardan birini başka bir yerel `writer` için kullanabilir. Bu devir oturum başına en fazla bir kez yapılır. Süre, kaynaklar, kalibrasyon, bağlam, Git sürümü, temiz çalışma kopyası ve korunan testler yeniden kontrol edilir. Oturum ve token hesabı korunur. Bu özellik buluta geçmez, elle seçtiğin modeli, yedek modeli veya inceleme modelini değiştirmez. Uygun bir aday yoksa kayıtlı oturumu inceleyebilirsin.
+
+`adaptive_routing` alanında son 24 kararın gerekçesi bulunur. Bu kayda istemler ve araç argümanları eklenmez. İlk model kapandığında bellek yetersiz görünüyorsa MODAI süre sınırını ve bellek eşiğini koruyarak ikişer saniye arayla en fazla on kez yeniden ölçer. Düşük bellekli incelemelerde korunan en az 40 Python dosyası varsa MODAI testi tekrarlamadan önce kendi yüklediği modeli bellekten çıkarmayı dener. Önceden açık modellerini korur.
+
+Gemma 4 E2B ve Qwen2.5-Coder 1.5B, MODAI deposunun deney sürümünde 932 testin tümünü geçen birer yama üretti. Qwen'in ilk denemesi başarısız oldu ve geri alındı. Ayrı bir pilotta Qwen'in iki yanıtını kontrollü olarak kestik. MODAI iki yanıtı da uygulamadan attı, belleği yeniden ölçtü ve görevi temiz kopyada Gemma'ya devretti. İki test de geçti. Toplam süre 68,6 saniyeydi. [Deney, süreler ve sınırlar](docs/experiments/adaptive-routing.md) · [Ölçümler](docs/experiments/adaptive-routing.json)
 
 **İsteğe bağlı bulut ölçümü** için önce `modai --shell` içinde `/cloud setup` ile API sağlayıcısını kur. Bu ayrı komut ücretli olabilir.
 

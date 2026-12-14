@@ -1848,6 +1848,30 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 checks = state.get("verification", {}).get("checks", [])
                 from modai.orchestration.recovery import eligible, search_stage
                 if self.auto_mode and eligible(state, self.deadline):
+                    # Reassess at a safe attempt boundary. Never promote a
+                    # partially edited checkout or bypass a failed gate.
+                    from modai.orchestration.adaptive import handoff_candidate, transfer
+                    def release_writer():
+                        nonlocal slot
+                        if slot:
+                            slot.close()
+                            self.client.instance = None
+                            slot = None
+                        if isinstance(self.client, LlamaCppClient):
+                            self.client.close()
+                    candidate = handoff_candidate(
+                        state, get_workspace(), self.settings, self.resource_probe, self.deadline,
+                        release=release_writer,
+                        pinned=(self.explicit_model or self.hybrid_auto or self.cloud_coder
+                                or not self._owns_client or not self.settings.auto_model))
+                    if candidate:
+                        transfer(state, candidate)
+                        if state["dynamic_load"]:
+                            slot = ModelSlot(self.settings.lmstudio_host, self.settings.model_timeout_seconds, self.event)
+                        self._save_state(run_dir, state)
+                        self.event("score", f"ADAPT · {reason} → {state['model']}")
+                        resume = True
+                        continue
                     if state.get("auto_rollback") and state["verification"].get("verdict") == "FAIL":
                         answer = self._rollback_failed(run_dir, state, answer)
                         advance(state.get("work_plan"), state["changed_paths"])
@@ -2100,20 +2124,40 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             from modai.core.research import brief
             harness.research_brief = brief(state["research"], context_size)
         harness.recover_tools = not self.cloud_coder and bool(self.low_memory or getattr(self, "recover_tools", False))
+        if self.auto_mode:
+            from modai.orchestration.adaptive import LiveRouting
+            harness.live_routing = LiveRouting(state)
+            harness.events.subscribe(harness.live_routing.observe)
         if resume and state.get("handoff", {}).get("profile") == self.settings.privacy_profile:
             harness.handoff_context = handoff_context(state["handoff"])
         harness.probes = state.get("probes")
         harness.parent_contracts = state.get("parent_contracts", [])
         harness.independent = bool(state.get("independent") and state.get("write_allowed"))
         harness.coding_tools.protected = state.get("test_baseline")
-        harness.resume_scan = bool(resume and (state.get("review_progress") or {}).get("partial")
-                                   and not state.get("changed_paths") and not state.get("review_case"))
+        transferred = state.get("phase") == "adaptive_handoff"
+        harness.resume_scan = bool(resume and not state.get("changed_paths") and (
+            transferred or ((state.get("review_progress") or {}).get("partial") and not state.get("review_case"))))
         harness.review_project = Path(state["workspace"])
         harness.review_enabled = bool(self.auto_mode and self._owns_client and not orchestra
             and self.settings.trust_project_commands and state.get("isolated") and state.get("write_allowed")
             and not (self.probe_inputs or self.cloud_coder or state.get("cloud_allowed") or state.get("parent_job"))
             and (not resume or harness.resume_scan) and not state.get("probes"))
+        if transferred:
+            # Reproduce on the original tree before giving a new writer a site.
+            previous_case = state.pop("review_case", None)
+            harness.recheck_lookup = bool(previous_case and previous_case.get("scoped_lookup"))
         harness.review_case = state.get("review_case")
+        if (harness.review_enabled and state.get("low_memory") and
+                sum(name.endswith(".py") for name in (harness.coding_tools.protected or {})) >= 40):
+            def release_for_tests():
+                try:
+                    if harness.live_routing.release_for_tests(self.client, slot, self.ollama_slot):
+                        self.event("score", "ADAPT · released local model before pytest")
+                except Exception:
+                    # Optional memory optimization. Provider-specific unload
+                    # failures must never cancel or replace protected checks.
+                    self.event("warn", "Model release unavailable. Continuing with all verification gates.")
+            harness.release_for_tests = release_for_tests
         if adaptive:
             harness.adaptive_probe = self.resource_probe
             harness.resource_policy = state["resource_policy"]
@@ -5011,6 +5055,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'activity': state.get('activity'), 'long_memory': state.get('long_memory'),
                 'delivery': state.get('delivery'), 'handoff': state.get('handoff'),
                 'review_retries': state.get('review_retries', []),
+                'adaptive_routing': state.get('adaptive_routing'),
                 'review_progress': state.get('review_progress'),
                 'review_evidence': state.get('review_evidence', []),
                 'project_index': state.get('project_index'),

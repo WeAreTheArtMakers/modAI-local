@@ -589,8 +589,52 @@ def test_unconfigured_api_returns_no_model_calls_or_private_text(monkeypatch, ca
     from modai.models.cloud_coder import CodingTransport
     from providers import MissingAPIKey
 
-    monkeypatch.setattr(CodingTransport, "chat", Mock(side_effect=MissingAPIKey("private text")))
+    monkeypatch.setattr(
+        CodingTransport, "chat", Mock(side_effect=MissingAPIKey("private text"))
+    )
     assert cal.run_cloud(Settings(cloud_enabled=True, cloud_model="example")) == 1
     row = json.loads(capsys.readouterr().out)
     assert (row["reason"], row["calls"], row["tokens"]) == ("missing_api_key", 0, 0)
     assert "private text" not in str(row)
+
+
+def test_anonymous_profile_does_not_discard_healthy_writer():
+    bad = good()
+    del bad["model"]
+    report = dict(
+        version=2, hardware=cal.hardware(HOST), time=time.time(), results=[bad, good()]
+    )
+    rows = {MODEL: (cal.GIB, "digest", False)}
+    selected = cal.candidates(report, rows, HOST, 4096, [MODEL])
+    assert [r["model"] for r in selected] == [MODEL]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        3,
+        {"model": []},
+        {"model": MODEL, "status": "pass"},
+        dict(good(), tasks=None),
+        dict(good(), capabilities={"read": "invalid"}),
+        dict(good(), seconds=True),
+        dict(good(), retries=-1),
+        dict(good(), swap_growth="invalid"),
+    ],
+)
+def test_unusable_record_does_not_poison_other_profiles(home, monkeypatch, bad):
+    rows = {MODEL: (cal.GIB, "digest", False)}
+    monkeypatch.setattr(cal, "inventory", lambda *a: (rows, []))
+    report = dict(
+        version=2,
+        hardware=cal.hardware(HOST),
+        time=time.time(),
+        results=[bad, good(seconds=7)],
+    )
+    cal.profile_path().parent.mkdir(exist_ok=True)
+    cal.profile_path().write_text(json.dumps(report))
+    excluded = set()
+    result = cal.recommended(Settings(), [MODEL], lambda: HOST, excluded=excluded)
+    assert [choice["seconds"] for choice in result] == [7]
+    assert not excluded

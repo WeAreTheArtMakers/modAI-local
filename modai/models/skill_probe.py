@@ -193,7 +193,7 @@ def rehearsal(runtime, *, structured_only=False, stages=None):
 
 
 def writer_ready(stages):
-    return isinstance(stages, dict) and all(
+    return isinstance(stages, dict) and set(stages) == set(STAGES) and all(
         isinstance(stages.get(key), dict)
         and stages[key].get("pass") is True
         and stages[key].get("mode") in ("tool", "structured")

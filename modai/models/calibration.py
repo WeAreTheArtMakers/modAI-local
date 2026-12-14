@@ -170,9 +170,12 @@ def candidates(report, rows, snapshot, cap, available, *, guided=False, excluded
         return []
     choices = []
     for result in report["results"]:
-        name = result["model"]
+        if not isinstance(result, dict):
+            continue
+        name = result.get("model")
         if (
-            name not in available
+            not isinstance(name, str)
+            or name not in available
             or name not in rows
             or result.get("status") not in ("pass", "failed")
         ):
@@ -180,12 +183,27 @@ def candidates(report, rows, snapshot, cap, available, *, guided=False, excluded
         size, stamp, busy = rows[name]
         context = result.get("context")
         layers = result.get("gpu_layers")
+        seconds = result.get("seconds")
+        retries = result.get("retries")
+        growth = result.get("swap_growth")
         if (
             (size, stamp) != (result.get("bytes"), result.get("stamp"))
             or not isinstance(context, int)
             or not 2048 <= context <= min(cap, 8192)
-            or not math.isfinite(result["seconds"])
-            or result["seconds"] <= 0
+            or not isinstance(seconds, (int, float))
+            or isinstance(seconds, bool)
+            or not 0 < seconds < math.inf
+            or not isinstance(retries, int)
+            or isinstance(retries, bool)
+            or retries < 0
+            or (
+                growth is not None
+                and (
+                    not isinstance(growth, int)
+                    or isinstance(growth, bool)
+                    or growth < 0
+                )
+            )
             or not isinstance(layers, str)
             or not re.fullmatch("auto|[0-9]{1,4}", layers)
             or (
@@ -194,12 +212,8 @@ def candidates(report, rows, snapshot, cap, available, *, guided=False, excluded
             )
         ):
             continue
-        if (
-            result["status"] != "pass"
-            or not writer_ready(result.get("capabilities"))
-            or (not guided and role(result) != "writer")
-            or len(result["tasks"]) != len(TASKS)
-            or [r["task"] for r in result["tasks"] if r["pass"] is True] != list(TASKS)
+        if result["status"] != "pass" or role(result) not in (
+            ("writer", "guided") if guided else ("writer",)
         ):
             if excluded is not None:
                 excluded.add(name)
@@ -210,7 +224,7 @@ def candidates(report, rows, snapshot, cap, available, *, guided=False, excluded
             {
                 "role": role(result),
                 **{
-                    k: result[k]
+                    k: result.get(k)
                     for k in (
                         "model",
                         "context",
@@ -244,7 +258,12 @@ def recommended(settings, available, probe, *, guided=False, excluded=None):
         if not path.is_file() or path.stat().st_size > 256000:
             return []
         report = json.loads(path.read_text(encoding="utf-8"))
-        if not any(row["model"] in available for row in report["results"]):
+        if not any(
+            isinstance(row, dict)
+            and isinstance(row.get("model"), str)
+            and row["model"] in available
+            for row in report["results"]
+        ):
             return []
         rows, _ = inventory(settings)
         return candidates(
@@ -270,7 +289,18 @@ def recommended(settings, available, probe, *, guided=False, excluded=None):
 
 def role(row):
     stages = row.get("capabilities")
-    if not writer_ready(stages) or not all(t["pass"] for t in row["tasks"]):
+    tasks = row.get("tasks")
+    if (
+        not writer_ready(stages)
+        or not isinstance(tasks, list)
+        or len(tasks) != len(TASKS)
+        or [
+            t.get("task")
+            for t in tasks
+            if isinstance(t, dict) and t.get("pass") is True
+        ]
+        != list(TASKS)
+    ):
         return "unqualified"
     return (
         "writer" if all(t.get("mode") == "tool" for t in stages.values()) else "guided"

@@ -59,6 +59,8 @@ class VerificationPhase:
                 check = run_cases(self.workspace, self.probes, self.privacy_profile,
                                   self.allow_project_commands)
             if check.verdict == "PASS" and self.review_case:
+                if self.coding_tools.mutated_paths and getattr(self, "release_for_tests", None):
+                    self.release_for_tests()
                 from modai.quality.review import replay
                 from modai.core.solution_selection import observe_replay
                 check = replay(self.workspace, baseline or {}, self.review_case,

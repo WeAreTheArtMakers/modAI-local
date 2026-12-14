@@ -117,8 +117,11 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
     groups = {}
     last_budget = None
     last_delivery = None
+    last_routing = None
     for state in history(workspace, runs):
         try:
+            if last_routing is None and isinstance(state.get("adaptive_routing"), dict):
+                last_routing = state["adaptive_routing"]
             delivery = state.get("delivery") or {}
             if not last_budget and isinstance(delivery, dict):
                 budget = delivery.get("pytest_budget")
@@ -143,6 +146,29 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
                      f"{sum(row[2] for row in rows):,}")
     if not groups:
         lines.append("Bu projede kayıt yok." if tr else "No runs for this project.")
+    if last_routing:
+        writers = last_routing.get("writers")
+        if isinstance(writers, dict):
+            for model, row in writers.items():
+                if not isinstance(row, dict) or not isinstance(row.get("counts"), dict):
+                    continue
+                counts = row["counts"]
+                values = [row.get("requests", 0), *(counts.get(key, 0)
+                          for key in ("inspection", "mutation", "verified", "failed_checks"))]
+                if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in values):
+                    continue
+                labels = (("çağrı", "inceleme", "düzenleme", "doğrulandı", "başarısız kontrol") if tr else
+                          ("requests", "inspections", "edits", "verified", "failed checks"))
+                heading = "Son Auto Mode" if tr else "Last Auto Mode"
+                lines.append(f"{heading} · {model} · " +
+                             " · ".join(f"{label} {n}" for n, label in zip(values, labels)))
+        waits = last_routing.get("memory_rechecks")
+        if isinstance(waits, int) and not isinstance(waits, bool) and 0 < waits <= 10:
+            lines.append(("Bellek yeniden ölçümü" if tr else "Memory rechecks") + f" · {waits}")
+        if last_routing.get("transfer"):
+            lines.append("Kalibre edilmiş yazıcıya devredildi" if tr else "Transferred to a calibrated writer")
+        elif last_routing.get("declined") == "memory_pressure":
+            lines.append("Devir için yeterli bellek yok" if tr else "Insufficient memory for handoff")
     if last_budget:
         title = "Son pytest bütçesi" if tr else "Last pytest budget"
         label = "yakın zaman aşımı" if tr else "recent timeouts"

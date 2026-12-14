@@ -20,6 +20,31 @@ def missing_key_request(task):
     return matches[0] if len(matches) == 1 else None
 
 
+def repeats_missing_lookup(span, value):
+    """Identify direct re-evaluation of the failed access, including in a guard."""
+    if not span or not isinstance(value, dict):
+        return False
+    candidate = value.get("replacement")
+    if not isinstance(candidate, str) or len(candidate) > 450:
+        return False
+    try:
+        before = ast.parse(span[1], mode="eval").body
+        if not (isinstance(before, ast.Subscript) and isinstance(before.value, ast.Name)
+                and isinstance(before.slice, ast.Constant) and isinstance(before.slice.value, str)):
+            return False
+        expr = ast.parse(candidate.strip(), mode="eval").body
+        # Check only the condition. A guarded access in a branch can be valid.
+        if isinstance(expr, ast.IfExp):
+            expr = expr.test
+        if isinstance(expr, ast.Compare):
+            expr = expr.left
+        elif isinstance(expr, ast.BoolOp):
+            expr = expr.values[0]
+        return ast.dump(expr) == ast.dump(before)
+    except (ValueError, SyntaxError, RecursionError):
+        return False
+
+
 def lookup_options(task, case, span, following=""):
     """Bind task, failing test and the exact subscription in the traceback."""
     key = missing_key_request(task)
@@ -246,6 +271,10 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
             return None
         if attempt:
             harness.events.emit("review_retry", turn=turn, reason=reason)
+            if reason == "repeated_missing_key":
+                prompt += ("\nThe proposed condition itself repeats the failing subscript. "
+                           "Use the mapping's get method with the same key to handle absence. "
+                           "Do not use subscription to check whether the key exists.")
             prompt += (
                 "\nThe last proposal failed validation and was discarded. Generate fresh JSON. "
                 "Use only the given fields and preserve every character of the data."
@@ -312,10 +341,16 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
         if lookups and (not isinstance(value, dict) or value.get("replacement") not in lookups):
             reason = "invalid_lookup"
             continue
+        if (case.get("exception") == "KeyError" and getattr(harness, "live_routing", None)
+                and repeats_missing_lookup(span, value)):
+            reason = "repeated_missing_key"
+            continue
         proposal = _validated_edit(value, choices, span, old, text, name)
         if proposal:
             return proposal
         reason = "invalid_edit"
+    if retry and reason:
+        harness.events.emit("review_exhausted", turn=turn, reason=reason)
     return None
 
 
