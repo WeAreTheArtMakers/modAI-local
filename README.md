@@ -119,6 +119,10 @@ modai --auto-model --auto-mode --research --internet \
 
 These diagnostics use calls already made by protected pytest tests. They repeat a directory listing with different limits and compare equivalent regular expressions in ripgrep searches. A missing observation cannot pass. No `--probe-inputs` flag, target file or new test in the reviewed checkout is needed. The harness supplies these checks and narrows the edit choices. This is limited to supported API shapes. [Read the self-review and timing report](docs/experiments/batched-delivery.md).
 
+**Which tests run first?** In a trusted Python repair with protected tests, MODAI reads the changed functions from the Git diff. It follows imports and callers for up to three hops and runs up to four connected pytest cases with `-x`. If one fails, the writer gets the failure before running a more expensive check. If an identifier cannot be collected, the normal suite runs. Missing graph data, explicit pytest filters and a discovery cap disable this extra selection. A passing priority check cannot replace full clean delivery.
+
+**How can passing tests reveal a new bug?** MODAI can replay an existing read with slightly smaller, exact and slightly larger character budgets. For a small temporary search fixture, it can compare an exact match count with a one-row reduction. These checks detected a missing final line, a clipped line reported as complete and a search limit that hid omitted results. The model chooses among predefined edit strategies or abstains. Later deliveries can replay up to six relevant checks from verified runs when the implementation changes again and the protected test still matches. This needs no `--probe-inputs`. [Read the method, measurements and limits](docs/experiments/learned-delivery.md).
+
 **How MODAI decides what to repair.** For a new, untargeted local solo review, MODAI connects Python functions to existing tests through imports and calls. It checks up to four hypotheses, with up to three related tests each. The first pass looks for locale-dependent reads of structured text, variable divisors and input conversions. It has a shared 45-second budget. Static matches only set priorities.
 
 A test must fail consistently in separate clean checkouts before the model gets an edit request. If a normal control passes, MODAI can run the same tests with Python's `EncodingWarning` treated as an error only at the selected parser input lines. This checks a portability risk that a normal run may miss. MODAI replays the group after each edit, follows the same failure across up to three lines and runs the full suite for clean delivery. It skips the priority pass on resume, with a pytest selector or with `MODAI_REVIEW_MAX_TESTS` set.
@@ -218,6 +222,19 @@ MODAI_PYTEST_TIMEOUT=900 modai --verify-delivery RUN_ID --trust-project-commands
 
 A pass covers the discovered checks. Inspect `delivery.commands` and `delivery.checks` for coverage. A project without a test suite needs explicit acceptance examples or manual review.
 
+### How MODAI learns a delivery timeout
+
+**Latest self-review on a 16 GiB M1 Pro.** With LM Studio and Qwen2.5 Coder 1.5B, Auto Mode repaired three read and search bugs on the previous revision. The full 690-test suite passed in a clean copy. System load led to one worker and a 900-second budget. The pytest stage took 843.10 seconds. [See what the model and harness each did](docs/experiments/learned-delivery.md).
+
+Leave `MODAI_PYTEST_TIMEOUT` unset to use the learned budget for a full clean pytest run. MODAI keeps up to 12 recent durations and timeout observations per workspace, privacy profile and Python environment. It favors runs with the same worker count. A timeout gives a lower bound on the time needed. The automatic budget ranges from 600 to 900 seconds, subject to any earlier task deadline. A large suite forced to run serially by resource pressure gets 900 seconds. An explicit `MODAI_PYTEST_TIMEOUT` of 1–900 seconds overrides the estimate.
+
+```bash
+modai --performance
+modai --inspect-run RUN_ID
+```
+
+The performance panel shows the last saved budget, the 90th percentile of successful sample times and recent timeouts. Inspect `delivery.pytest_budget`, `delivery.timings`, `delivery.recalled_diagnostics` and the candidate's `pytest_impact` check for details. Stored durations contain no code or test output.
+
 ### Faster clean delivery for independent pytest modules
 
 **Earlier 604-test measurement on a 16 GiB M1 Pro.** Rechecking the same patch on the same commit with all 604 tests took 428.20 seconds with one worker and 294.87 seconds with two. That is 31.1% less wall time in one comparison. [Method, limitations and self-review results](docs/experiments/parallel-delivery.md).
@@ -288,7 +305,7 @@ modai --auto-mode --allow-write --trust-project-commands --probe-inputs \
 
 Use `modai --inspect-run RUN_ID` to review the isolated changes. Check the [self-audit measurements](docs/experiments/self-audit.md) for the difference between model discovery and automated input testing.
 
-- The default pytest timeout is 600 seconds. Set `MODAI_PYTEST_TIMEOUT=900` for a slower suite. Values are bounded to 1–900 seconds. Explicit tool timeouts take precedence. Trace and candidate trials also respect the remaining time.
+- The default pytest timeout is 600 seconds. Clean delivery can raise it to 900 seconds using local history and resource limits. Values are bounded to 1–900 seconds. Explicit tool timeouts take precedence. Trace and candidate trials also respect the remaining time.
 - Auto Mode skips automatic line tracing above 12 protected Python files unless a pytest selector is present. Explicit `--locate` still runs. To investigate a subset, prefix a command with `PYTEST_ADDOPTS="-k test_name"`. Trace and candidate search share `-k` and `-m` filters. **A filtered pass covers only that subset.** Clear the variable and rerun the full suite before release.
 - With thinking disabled, MODAI requests `reasoning_effort=none` only when the LM Studio catalog advertises optional reasoning. A cut-off repair response can be retried once with a shorter prompt. Partial tool calls are discarded. A stale edit can return nearby source lines, but writing still requires one exact match.
 
@@ -468,6 +485,10 @@ modai --auto-model --auto-mode --research --internet \
 
 Bu denetimler korunan pytest testlerindeki çağrıları gözlemler. Listelemeyi farklı sınırlarla tekrarlar ve ripgrep aramalarında eşdeğer düzenli ifadeleri karşılaştırır. Çağrı gözlenemezse denetim başarılı sayılmaz. `--probe-inputs`, dosya ipucu veya incelenen depoya yeni test eklemek gerekmez. MODAI bu kontrolleri ve modelin seçebileceği düzenlemeleri belirli araç yapıları için sağlar. [Öz inceleme ve süre raporunu oku](docs/experiments/batched-delivery.md).
 
+**Hangi testler önce çalışır?** Proje komutlarına izin verdiğinde MODAI, korunan testleri olan Python projelerinde hangi işlevlerin değiştiğini Git üzerinden belirler. İçe aktarmaları ve çağıran işlevleri üç bağlantıya kadar izler. En fazla dört ilişkili test seçip bunları `pytest -x` ile çalıştırır. İlk başarısızlıkta kodu düzenleyen ajan sonucu hemen görür. Pytest seçilen testi bulamazsa normal paket çalışır. Grafik verisi yoksa, açık pytest filtresi veya keşif sınırı varsa bu ek seçim yapılmaz. Temiz teslimde tüm paket yine çalışır.
+
+**Geçen bir test yeni hatayı nasıl ortaya çıkarır?** MODAI, bir okuma çağrısının çıktısı örneğin 100 karakterse aynı çağrıyı 99, 100 ve 101 karakter sınırlarıyla tekrarlayabilir. Küçük geçici arama dizinlerinde sonuç sınırını değiştirerek eksik eşleşmelerin bildirildiğini denetler. Bu kontroller tam sığan son satırın kaybolduğunu, kesilen satırın tam gösterildiğini ve eksik arama sonuçlarının bildirilmediğini ortaya çıkardı. Model önceden tanımlanmış düzeltmeler arasından seçim yapabilir veya değişiklikten vazgeçebilir. Aynı uygulama dosyası tekrar değişirse ve korunan test hâlâ eşleşirse MODAI önceki doğrulanmış oturumlardan en çok altı ilgili kontrolü yeniden çalıştırabilir. `--probe-inputs` gerekmez. [Yöntem, ölçümler ve kapsam](docs/experiments/learned-delivery.md).
+
 **MODAI hangi hatayı onaracağına nasıl karar veriyor?** Hedef belirtilmeyen yeni bir yerel solo incelemede MODAI, Python işlevleriyle mevcut testleri içe aktarmalar ve işlev çağrıları üzerinden eşleştirir. Yapılandırılmış metinlerin sistem diline bağlı okunmasını, değişken bölenleri ve girdi dönüşümlerini inceler. Öncelikli incelemede toplam 45 saniyelik süre içinde en fazla dört olası sorun ve her biri için en fazla üç ilişkili test seçilir. Kodda bir örüntü bulunması yalnızca kontrol sırasını belirler.
 
 Modelden düzenleme istemeden önce MODAI hatayı ayrı temiz kopyalarda doğrular. Normal kontrol geçtiğinde aynı testlerde Python'un `EncodingWarning` uyarısını yalnızca seçilen dosya okuma satırlarında hataya dönüştürebilir. Böylece farklı sistemlerde ortaya çıkabilecek bir kodlama sorununu sınar. Düzenleme sonrasında test grubunu yineler, aynı hatayı üç ayrı satıra kadar izler ve temiz teslimde tüm test paketini çalıştırır. Devam eden bir oturumda, pytest filtresi varken veya `MODAI_REVIEW_MAX_TESTS` ayarlandığında bu ön incelemeyi atlar.
@@ -561,6 +582,19 @@ MODAI_PYTEST_TIMEOUT=900 modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
 Teslimden önce MODAI yamayı temiz bir Git kopyasına uygular. Algılanan testleri, üst görevlerden gelen kabul örneklerini ve korunan dosyaları yeniden denetler. `--verify-delivery` aynı kontrolü model çağırmadan tekrarlar. Proje komutlarına yalnızca güvendiğin depolarda izin ver. Yama otomatik olarak asıl projeye uygulanmaz.
+
+### Teslim süresini geçmişten öğrenme
+
+**16 GiB M1 Pro ile son deneme.** Auto Mode, LM Studio üzerinden Qwen2.5 Coder 1.5B ile önceki sürümde üç okuma ve arama hatasını düzeltti. Temiz kopyada 690 testin tamamı geçti. Sistem yükü nedeniyle tek işçi ve 900 saniye seçildi. Pytest aşaması 843,10 saniye sürdü. [Modelin ve MODAI’nin rolü, ölçümler ve sınırlar](docs/experiments/learned-delivery.md).
+
+Temiz teslimin pytest süresini MODAI'nin belirlemesi için `MODAI_PYTEST_TIMEOUT` değişkenini tanımlama. Sistem proje dizini, gizlilik profili ve Python ortamına göre en fazla 12 süre ve zaman aşımı kaydı saklar. Aynı işçi sayısındaki ölçümlere öncelik verir. Zaman aşımını gereken sürenin alt sınırı olarak kullanır. Otomatik bütçe 600–900 saniyedir. Büyük paketlerde kaynak baskısı nedeniyle tek işçiye düşüldüğünde 900 saniye ayrılır. Açıkça verilen 1–900 saniyelik `MODAI_PYTEST_TIMEOUT` değeri tahmini geçersiz kılar. Görev için daha erken bir bitiş sınırı varsa o sınır korunur.
+
+```bash
+modai --performance
+modai --inspect-run RUN_ID
+```
+
+Performans paneli son kaydedilen bütçeyi, başarılı örnek sürelerinin 90. yüzdelik değerini ve son zaman aşımlarının sayısını gösterir. Ayrıntılar için `delivery.pytest_budget`, `delivery.timings`, `delivery.recalled_diagnostics` ve adayın `pytest_impact` kontrolünü incele. Süre kayıtlarına kod veya test çıktısı yazılmaz.
 
 ### Tam test paketini koruyarak teslimi hızlandırma
 
@@ -709,7 +743,7 @@ modai --auto-mode --allow-write --trust-project-commands --probe-inputs \
 
 `--probe-inputs` yerel ve ön planda çalışan genel incelemelerde, Python testlerindeki metin örneklerinin sayısal alanlarını değiştirir. Hata tekrarlanırsa işlevin geçersiz girdi için `None` döndürmesi gerektiği varsayımını sınar. Bu davranışın projeye uygunluğunu ve yamayı `modai --inspect-run RUN_ID` ile gözden geçirin. Bilinen bir hedef için `--acceptance` kullanın.
 
-Pytest için varsayılan süre 600 saniye. Yavaş sistemlerde komutun başına `MODAI_PYTEST_TIMEOUT=900` eklenebilir. Korunan Python dosyası sayısı 12'yi aşınca otomatik satır izleme için test seçimi gerekir. `PYTEST_ADDOPTS="-k test_adi"` izleme ve aday aramayı aynı testlere sınırlar. Yayından önce seçimi kaldırıp tüm testleri çalıştırın. [Gerçek depo deneyinin ölçümlerini inceleyin.](docs/experiments/self-audit.md)
+Pytest için varsayılan süre 600 saniyedir. Temiz teslimde geçmiş süreler ve sistem yüküne göre bu sınır kendiliğinden 900 saniyeye çıkabilir. Süreyi elle belirlemek için komutun başına örneğin `MODAI_PYTEST_TIMEOUT=750` ekleyebilirsin. Korunan Python dosyası sayısı 12'yi aşınca otomatik satır izleme için test seçimi gerekir. `PYTEST_ADDOPTS="-k test_adi"` izleme ve aday aramayı aynı testlere sınırlar. Yayından önce seçimi kaldırıp tüm testleri çalıştırın. [Gerçek depo deneyinin ölçümlerini inceleyin.](docs/experiments/self-audit.md)
 
 ## MODAI Local · Yerel ajan orkestrasyonu
 
