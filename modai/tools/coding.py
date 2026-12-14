@@ -7,6 +7,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -121,9 +122,9 @@ class CodingTools:
                             "dist", "build", "coverage"} for part in item.parts):
                 continue
             entries.append(self._relative(item) + ("/" if item.is_dir() else ""))
-            if len(entries) >= limit:
+            if len(entries) > limit:
                 break
-        return {"path": self._relative(target), "entries": entries, "truncated": len(entries) >= limit}
+        return {"path": self._relative(target), "entries": entries[:limit], "truncated": len(entries) > limit}
 
     def find(self, pattern: str = "*", path: str = ".", limit: int = 200) -> dict[str, Any]:
         target = self._path(path, must_exist=True)
@@ -132,8 +133,8 @@ class CodingTools:
                    ".modai", ".benchmark_run", ".run", "dist", "build", "coverage"}
         matches = [self._relative(item) for item in sorted(target.rglob(pattern))
                    if not ignored.intersection(item.parts)
-                   and not sensitive_path(item, self.workspace, self.privacy_profile)][:limit]
-        return {"pattern": pattern, "matches": matches, "truncated": len(matches) >= limit}
+                   and not sensitive_path(item, self.workspace, self.privacy_profile)][:limit + 1]
+        return {"pattern": pattern, "matches": matches[:limit], "truncated": len(matches) > limit}
 
     def grep(self, pattern: str, path: str = ".", glob: str | None = None,
              limit: int = 200) -> dict[str, Any]:
@@ -147,7 +148,7 @@ class CodingTools:
                               "!credentials.json", "!service-account.json", "!.ssh/**",
                               "!.aws/**", "!.gnupg/**", "!.codex/**", "!.modai/**", "!.run/**"):
                 argv.extend(["--glob", exclusion])
-        argv.extend([pattern, str(target)])
+        argv.extend(["--", pattern, str(target)])
         process = subprocess.run(argv, cwd=self.workspace, encoding="utf-8", capture_output=True, timeout=30)
         output = process.stdout
         if process.returncode not in {0, 1}:
@@ -285,8 +286,15 @@ class CodingTools:
         if is_pytest:
             # Python's timestamp cache can accept same-size edits within one second.
             # Isolate imports without deleting user caches or writing new bytecode.
-            env = dict(os.environ, PYTHONPYCACHEPREFIX=str(log_path.with_suffix(".cache").resolve()),
-                       PYTHONDONTWRITEBYTECODE="1")
+            prefix = log_path.with_suffix(".cache").resolve()
+            if clean_env and "-n" in argv and timeout >= 15:
+                from modai.quality.pytest_policy import warm_pytest_runtime
+
+                started = time.monotonic()
+                if not warm_pytest_runtime(prefix):
+                    prefix = log_path.with_suffix(".cold").resolve()
+                timeout -= time.monotonic() - started
+            env = dict(os.environ, PYTHONPYCACHEPREFIX=str(prefix), PYTHONDONTWRITEBYTECODE="1")
         if clean_env:
             env = dict(env or os.environ, PYTEST_ADDOPTS="", PYTHONPATH="")
             for key in list(env):

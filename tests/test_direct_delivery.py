@@ -523,3 +523,33 @@ def test_timeout_stops_delivery_process_group(tmp_path, monkeypatch):
         runner.bash(["pytest", "-q", "-n", "2"], timeout=1, clean_env=True)
     assert popen.call_args.kwargs["start_new_session"]
     killpg.assert_called_once_with(123, signal.SIGKILL)
+
+
+def test_timeout_recheck_requires_exact_preserved_candidate_and_runs_all_tests(cart, monkeypatch):
+    root, run, state, checkout = cart
+    patch = build_patch(checkout, state, "guarded")
+    failed = dict(name="pytest", verdict="FAIL", errors=["pytest timed out after 60 seconds"])
+    state.update(status="needs_attention", phase="delivery_failed",
+                 verification=dict(verdict="FAIL", checks=[
+                     dict(name="pytest", verdict="PASS"), dict(name="delivery", verdict="FAIL")]),
+                 delivery=dict(verdict="FAIL", base_commit=state["base_commit"],
+                               sha256=hashlib.sha256(patch).hexdigest(), checks=[failed]))
+    record = run / "state.json"
+    record.write_text(json.dumps(state), encoding="utf-8")
+    before = record.read_bytes()
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k test_easy")
+    with pytest.raises(ValueError, match="trust-project-commands"):
+        recheck(root, run, "guarded", trusted=False)
+    result = recheck(root, run, "guarded", trusted=True)
+    assert result["verdict"] == "PASS" and result["recovered_from_timeout"]
+    assert result["pytest_counts"] == {"passed": 2}
+    assert result["sha256"] == state["delivery"]["sha256"]
+    assert record.read_bytes() == before and not (run / "changes.patch").exists()
+    (checkout / "prices.py").write_text("def total(items): return len(items)\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="fingerprint"):
+        recheck(root, run, "guarded", trusted=True)
+    failed["errors"] = ["test_discount assertion failed"]
+    record.write_text(json.dumps(state), encoding="utf-8")
+    with pytest.raises(ValueError, match="timeout"):
+        recheck(root, run, "guarded", trusted=True)
+    assert not git(root, "status", "--porcelain")

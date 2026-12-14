@@ -1,4 +1,4 @@
-"""Find reproducible exceptions using only existing, protected pytest cases."""
+"""Reproduce exceptions and read-only contract failures in protected pytest cases."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from modai.core.decisions import test_file
 from modai.core.project_history import _notes_path
+from modai.quality.review_relations import ERRORS, valid
 from modai.quality.review_progress import digest, read_cursor
 from modai.orchestration.durable import isolated_copy
 from modai.quality.independent import integrity
@@ -48,7 +49,7 @@ def location(failure):
     return result
 
 
-def _run(root, baseline, deadline, node="", *, scan=None, warning_site=None):
+def _run(root, baseline, deadline, node="", *, scan=None, warning_site=None, relation=None):
     limit = min(30 if node else 180, pytest_seconds(deadline))
     nodes = list(node) if isinstance(node, (list, tuple)) else [node] if node else []
     # Keep the control channel UTF-8 even under the alternate locale.
@@ -77,7 +78,8 @@ def _run(root, baseline, deadline, node="", *, scan=None, warning_site=None):
         cmd.extend(nodes)
         # A hard timeout must not leave project subprocesses writing to
         # a checkout that is about to be removed.
-        data = json.dumps(dict(protected=list(baseline), scan=scan, warning_site=warning_site)).encode()
+        data = json.dumps(dict(protected=list(baseline), scan=scan, warning_site=warning_site,
+                               relation=relation)).encode()
         with subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.PIPE,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               start_new_session=os.name == "posix") as proc:
@@ -153,6 +155,20 @@ def _warning_site(case):
     return module, lines
 
 
+def _relation(case, root, baseline):
+    relation = case.get("relation")
+    if relation is None and case.get("exception") not in ERRORS.values():
+        return None
+    name = case["path"]
+    path = root / name
+    if (not valid(relation) or case.get("exception", ERRORS[relation[0]]) != ERRORS[relation[0]]
+            or not location(case) or name in baseline or test_file(name) or Path(name).is_absolute()
+            or path.suffix != ".py" or not path.is_relative_to(root) or path.resolve() != path
+            or not path.is_file() or "warning_lines" in case or _selected(case, baseline) != [case["node"]]):
+        raise ValueError("Invalid relationship diagnostic")
+    return {key: case[key] for key in ("node", "path", "line", "relation")}
+
+
 def _selected(case, baseline):
     nodes = case.get("nodes", [case["node"]])
     if (not isinstance(nodes, list) or not 1 <= len(nodes) <= 3 or case["node"] not in nodes
@@ -166,12 +182,12 @@ def _check_candidate(root, baseline, profile, candidate, deadline, record, cance
     name = candidate["path"]
     nodes = _selected(candidate, baseline)
 
-    def trial(site):
+    def trial(site, relation=None):
         if cancelled() or time.monotonic() >= deadline:
             raise ValueError("Review interrupted")
         with tempfile.TemporaryDirectory(prefix="modai-evidence-") as tmp:
             clone = isolated_copy(root, Path(tmp).resolve(), {})
-            outcome = _run(clone, baseline, deadline, nodes, warning_site=site)
+            outcome = _run(clone, baseline, deadline, nodes, warning_site=site, relation=relation)
             if integrity(clone, baseline).verdict != "PASS":
                 raise ValueError("Test baseline changed")
             return outcome
@@ -179,12 +195,20 @@ def _check_candidate(root, baseline, profile, candidate, deadline, record, cance
     record("control", "running", "reproduce", **candidate)
     failure, passed = trial(None)
     site = None
+    relation = None
+    stage = "control"
+    if passed and "relation" in candidate:
+        relation = _relation(candidate, root, baseline)
+        stage = candidate["hypothesis"]
+        record("control", "passed", stage, **candidate)
+        failure, passed = trial(None, relation)
     if passed and "warning_lines" in candidate:
+        stage = "strict_encoding"
         site = _warning_site(candidate)
         record("control", "passed", "strict_encoding", **candidate)
         failure, passed = trial(site)
     if not failure:
-        record("strict_encoding" if site else "control", "not_reproduced" if passed else "inconclusive",
+        record(stage, "not_reproduced" if passed else "inconclusive",
                "next_candidate", **candidate)
         return None
     error = failure.get("exception")
@@ -195,16 +219,20 @@ def _check_candidate(root, baseline, profile, candidate, deadline, record, cance
             or not path.is_file() or sensitive_path(path, root, profile) or not location(failure)
             or not isinstance(error, str) or not error.isidentifier() or len(error) > 64
             or not 1 <= failure["line"] <= len(path.read_bytes().splitlines())
+            or (relation and (failure["line"] != relation["line"] or error != ERRORS[relation["relation"][0]]))
+            or (not relation and error in ERRORS.values())
             or (site and (error != "EncodingWarning" or failure["line"] not in site[1]
                           or failure.get("callee") != "read_text" or "encoding" not in failure.get("parameters", [])))):
         record("attribution", "unrelated", "next_candidate", **candidate)
         return None
     case = dict(node=node, nodes=nodes, path=name, exception=error, **location(failure))
+    if relation:
+        case["relation"] = relation["relation"]
     if site:
         case["warning_lines"] = site[1]
     observed = dict(candidate, node=node, line=case["line"], exception=error)
-    record("strict_encoding" if site else "control", "failed", "clean_replay", **observed)
-    again, _ = trial(site)
+    record(stage, "failed", "clean_replay", **observed)
+    again, _ = trial(site, relation)
     if again != failure:
         record("clean_replay", "inconsistent", "next_candidate", **observed)
         return None
@@ -212,7 +240,7 @@ def _check_candidate(root, baseline, profile, candidate, deadline, record, cance
     return case
 
 
-def investigate(root, baseline, profile, *, trusted, deadline, record, cancelled):
+def investigate(root, baseline, profile, *, trusted, deadline, record, cancelled, batch=False):
     """A small independent budget. Never expand a user's test selector or slice."""
     if not trusted:
         raise PermissionError("Investigation requires trusted project commands")
@@ -225,7 +253,10 @@ def investigate(root, baseline, profile, *, trusted, deadline, record, cancelled
         end = min(end, deadline)
     if end <= time.monotonic():
         return None
+    confirmed = []
     for candidate in hypotheses(root, baseline, profile):
+        if confirmed and (not candidate.get("relation") or candidate["path"] != confirmed[0]["path"]):
+            continue
         if time.monotonic() >= end or cancelled():
             break
         try:
@@ -234,8 +265,41 @@ def investigate(root, baseline, profile, *, trusted, deadline, record, cancelled
             record("trial", "inconclusive", "next_candidate", **candidate)
             continue
         if case:
-            return case
-    return None
+            if not batch or not case.get("relation"):
+                if not confirmed:
+                    return case
+                continue
+            confirmed.append(case)
+            if len(confirmed) == 3:
+                break
+    if not confirmed:
+        return None
+    if len(confirmed) == 1:
+        return confirmed[0]
+    record("batch", "confirmed", "propose_edit", path=confirmed[0]["path"],
+           line=confirmed[0]["line"], count=len(confirmed))
+    return dict(confirmed[0], related=confirmed[1:])
+
+
+def review_group(case):
+    """One atomic edit per file. Never silently drop an invalid sibling."""
+    if not isinstance(case, dict):
+        raise ValueError("Missing review case")
+    if "related" not in case:
+        return [case]
+    primary = dict(case)
+    related = primary.pop("related")
+    if not isinstance(related, list) or not 1 <= len(related) <= 2:
+        raise ValueError("Invalid review group")
+    group = [primary, *related]
+    seen = set()
+    for item in group:
+        if (not isinstance(item, dict) or "related" in item or not valid(item.get("relation"))
+                or item.get("path") != primary.get("path") or not location(item)
+                or item["line"] in seen or ERRORS[item["relation"][0]] != item.get("exception")):
+            raise ValueError("Invalid review sibling")
+        seen.add(item["line"])
+    return group
 
 
 def discover(root, baseline, profile, *, trusted, deadline=None, project=None, progress=None):
@@ -299,15 +363,28 @@ def discover(root, baseline, profile, *, trusted, deadline=None, project=None, p
 
 
 def replay(root, baseline, case, *, trusted, deadline=None):
-    node = case.get("node") if isinstance(case, dict) else None
+    try:
+        group = review_group(case)
+    except ValueError:
+        return CheckResult("pytest_replay", "FAIL", ["Invalid review group"])
+    if len(group) > 1:
+        results = []
+        for member in group:
+            check = replay(root, baseline, member, trusted=trusted, deadline=deadline)
+            if check.verdict != "PASS":
+                return CheckResult("pytest_replay", "FAIL", ["A grouped diagnostic failed or did not run"])
+            results.append(check.details)
+        return CheckResult("pytest_replay", "PASS", [], {"diagnostics": results})
+    node = case.get("node")
     if trusted and _test_id(node, baseline) and integrity(root, baseline).verdict == "PASS":
         try:
             site = _warning_site(case)
             nodes = _selected(case, baseline)
-            failure, passed = _run(root, baseline, deadline, nodes, warning_site=site)
+            relation = _relation(case, root, baseline)
+            failure, passed = _run(root, baseline, deadline, nodes, warning_site=site, relation=relation)
             if passed:
                 return CheckResult("pytest_replay", "PASS", [], {"node": node, "nodes": nodes, "locale": "C",
-                                   "strict_encoding": bool(site)})
+                                   "strict_encoding": bool(site), "relation": case.get("relation")})
             if (
                 isinstance(failure, dict)
                 and failure.get("node") in nodes

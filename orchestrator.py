@@ -4298,7 +4298,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--performance", action="store_true", help="Proje performansını göster")
     parser.add_argument("--memory", action="store_true", help="Proje bağlamını göster")
     parser.add_argument("--remember", help="Bu proje için yerel karar kaydet")
-    parser.add_argument("--verify-delivery", metavar="RUN_ID", help="Replay an exported patch and acceptance tests in a fresh checkout")
+    parser.add_argument("--verify-delivery", metavar="RUN_ID", help="Replay an exported patch or a preserved pytest timeout candidate in a fresh checkout")
     parser.add_argument("--handoff", action="store_true", help="Show the latest verified work, failed attempts and next action")
     models = parser.add_mutually_exclusive_group()
     models.add_argument("--model", help="Ollama, lmstudio:ID or llamacpp:/path/model.gguf")

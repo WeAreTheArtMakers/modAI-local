@@ -37,7 +37,7 @@ def memory_pressure(snapshot, minimum_free_percent=12):
     return None
 
 
-def mac_resource_snapshot() -> ResourceSnapshot:
+def mac_resource_snapshot(*, sample_swap=False) -> ResourceSnapshot:
     """Best-effort macOS telemetry; no model load or global Ollama changes."""
     if sys.platform != "darwin":
         return ResourceSnapshot()
@@ -68,9 +68,9 @@ def mac_resource_snapshot() -> ResourceSnapshot:
             swap_used = int(float(match.group(1)) * (1024**2 if match.group(2) == "M" else 1024**3))
     except (OSError, ValueError, subprocess.TimeoutExpired):
         pass
-    # A one-second sample is only useful near pressure; cumulative swap
-    # allocation can remain high long after the active paging has stopped.
-    if free is not None and 5 <= free < 25:
+    # Delivery can request a fresh sample even with reclaimable memory.
+    # Cumulative allocation alone cannot tell whether paging is active.
+    if free is not None and (sample_swap or 5 <= free < 25):
         try:
             result = subprocess.run(["vm_stat", "-c", "2", "1"], capture_output=True,
                                     text=True, timeout=3, check=False)

@@ -695,6 +695,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         self.review_case = investigate(
                             self.workspace, self.coding_tools.protected, self.privacy_profile,
                             trusted=True, deadline=self.deadline, record=note_review,
+                            batch=bool(re.search(r"\b(?:multiple (?:bugs|issues|defects|errors)|birden fazla hata\w*)\b",
+                                                 self.task, re.I)),
                             cancelled=lambda: self.session.pending() or self.session.aborted,
                         )
                         if self.session.pending() or self.session.aborted:

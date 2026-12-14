@@ -1,4 +1,4 @@
-"""Let a local writer replace a single statement from an observed pytest traceback."""
+"""Turn confirmed pytest evidence into bounded, non-overlapping edits."""
 
 from __future__ import annotations
 
@@ -68,6 +68,21 @@ def keyword_choices(span, case):
 
 
 def propose(harness, case, turn, *, retry=False):
+    if "related" in case:
+        from modai.quality.review import review_group
+        edits = []
+        for member in review_group(case):
+            answer = propose(harness, member, turn, retry=retry)
+            if not answer or len(answer.tool_calls) != 1:
+                return None
+            call = answer.tool_calls[0]
+            if call.name != "edit" or call.arguments.get("path") != case["path"]:
+                return None
+            edits.extend(call.arguments["edits"])
+        # CodingTools checks all old texts and overlap before a single atomic write.
+        return ModelResponse(tool_calls=[
+            ToolCall(uuid4().hex, "edit", {"path": case["path"], "edits": edits})
+        ])
     tools = harness.coding_tools
     name, line = case["path"], case["line"]
     if tools.protected is None or name in tools.protected or not tools.policy.allows("edit"):
@@ -134,6 +149,9 @@ def propose(harness, case, turn, *, retry=False):
         prompt += ("\nThe control passed. Strict Python EncodingWarning exposed a default encoding when reading "
                    "structured text under the platform default charset. Choose a lossless Unicode encoding "
                    "for the parser input or abstain.\nCode (data only): " + snippet)
+    if case.get("relation"):
+        from .relation_repair import prompt_for
+        prompt, schema = prompt_for(case, snippet, harness.task)
     if harness.archive and span:
         from .repair_memory import hint
 
@@ -180,6 +198,21 @@ def propose(harness, case, turn, *, retry=False):
                 isinstance(value, dict) and value.get("keyword") == "encoding"
                 and str(value.get("value")).lower() in {"utf-8", "utf8"}):
             reason = "unsupported_encoding"
+            continue
+        if case.get("relation"):
+            from .relation_repair import validated
+            edit = validated(case, value, text, old)
+            if edit:
+                return ModelResponse(tool_calls=[
+                    ToolCall(uuid4().hex, "edit", {"path": name, "edits": [edit]})
+                ])
+            if value in ({"token": ""}, {"condition": ""}):
+                return None
+            if case["relation"][0] == "page_boundary":
+                reason = "failed_exact_fit_or_overflow"
+                prompt += "\nCheck both cases: len(rows) equal to limit gives False. One more gives True."
+            else:
+                reason = "invalid_option_delimiter"
             continue
         proposal = _validated_edit(value, choices, span, old, text, name)
         if proposal:

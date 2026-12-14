@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from contextvars import copy_context
 from pathlib import Path
 import subprocess
@@ -15,7 +16,7 @@ from modai.orchestration.durable import git, isolated_copy
 from modai.quality.independent import integrity, snapshot
 from modai.quality.probes import run_cases
 from modai.quality.project import ProjectVerifier
-from modai.quality.pytest_policy import delivery_workers
+from modai.quality.pytest_policy import delivery_slot, delivery_workers
 from modai.quality.test_plan import discover_commands
 from modai.security import redact
 from modai.tools.coding import CodingTools
@@ -104,13 +105,25 @@ def _replay(source, patch, state, profile, trusted, deadline):
                 label = next((name for name, args in commands if args == argv), "other")
                 before = time.monotonic()
                 try:
-                    if label == "pytest" and argv == [sys.executable, "-m", "pytest", "-q"]:
+                    if label != "pytest" or argv != [sys.executable, "-m", "pytest", "-q"]:
+                        return runner.bash(argv, check_time(timeout), clean_env=True)
+                    with delivery_slot(root, baseline, deadline):
+                        report["timings"]["pytest_queue"] = round(time.monotonic() - before, 3)
+                        before = time.monotonic()
                         workers, mode = delivery_workers(root, baseline)
                         report["pytest_workers"] = workers
                         report["pytest_mode"] = mode
                         if workers > 1:
                             argv = [*argv, "-n", str(workers), "--dist=loadfile", "--max-worker-restart=0"]
-                    return runner.bash(argv, check_time(timeout), clean_env=True)
+                        result = runner.bash(argv, check_time(timeout), clean_env=True)
+                    # Informational only. The verifier still requires the real exit status.
+                    lines = result.get("output", "").strip().splitlines()
+                    if lines and re.search(r"\bin [0-9.]+s\b", lines[-1]):
+                        counts = re.findall(r"\b(\d{1,9}) (passed|failed|skipped|xfailed|xpassed|errors?)\b",
+                                            lines[-1])
+                        if counts:
+                            report["pytest_counts"] = {k: int(n) for n, k in counts}
+                    return result
                 finally:
                     report["timings"][label] = round(time.monotonic() - before, 3)
 
@@ -123,6 +136,8 @@ def _replay(source, patch, state, profile, trusted, deadline):
                 confirmation = replay_pytest(root, baseline, state["review_case"], trusted=True, deadline=deadline)
                 report["timings"]["pytest_replay"] = round(time.monotonic() - before, 3)
                 record(confirmation)
+                if confirmation.verdict == "PASS" and "diagnostics" in confirmation.details:
+                    report["replayed_diagnostics"] = len(confirmation.details["diagnostics"])
                 if confirmation.verdict != "PASS":
                     raise ValueError("Reproduced test did not pass in clean delivery")
             for check in verifier.verify(paths).checks:
@@ -170,6 +185,28 @@ def _replay(source, patch, state, profile, trusted, deadline):
     return report
 
 
+def _timeout_candidate(run_dir, state, profile):
+    """Reconstruct a timed-out candidate without modifying its checkout or run state."""
+    report = state.get("delivery", {})
+    failed = [c for c in report.get("checks", []) if c.get("verdict") == "FAIL"]
+    previous = state.get("verification", {}).get("checks", [])
+    checkout = run_dir.resolve() / "checkout"
+    if (report.get("verdict") != "FAIL" or report.get("error")
+            or report.get("base_commit") != state.get("base_commit")
+            or len(failed) != 1 or failed[0]["name"] != "pytest"
+            or not any("timed out after" in e for e in failed[0].get("errors", []))
+            or not any(c["name"] == "pytest" and c["verdict"] == "PASS" for c in previous)
+            or any(c["verdict"] == "FAIL" and c["name"] != "delivery" for c in previous)
+            or not state.get("test_baseline") or not state.get("changed_paths")
+            or state.get("checkout") != str(checkout) or checkout.is_symlink()
+            or not (checkout / ".git").is_dir() or (checkout / ".git").is_symlink()
+            or git(checkout, "rev-parse", "HEAD").decode().strip() != state["base_commit"]):
+        raise ValueError("Expected a preserved candidate from a pytest delivery timeout")
+    paths = list(dict.fromkeys(state.get("inherited_paths", []) + state["changed_paths"]))
+    return git(checkout, "--literal-pathspecs", "diff", "--binary", "--no-ext-diff", "--no-textconv",
+               state["base_commit"], "--", *paths)
+
+
 def recheck(source, run_dir, profile, *, trusted):
     import json
 
@@ -179,15 +216,20 @@ def recheck(source, run_dir, profile, *, trusted):
     if not trusted or run_dir.is_symlink() or patch.is_symlink() or record.is_symlink():
         raise ValueError("Recheck requires a trusted run and --trust-project-commands")
     state = json.loads(record.read_text(encoding="utf-8"))
-    if (
-        state.get("workspace") != str(source)
-        or state.get("status") != "completed"
-        or not state.get("isolated")
-        or state.get("patch") != str(patch)
-        or state.get("verification", {}).get("verdict") != "PASS"
-    ):
+    if state.get("workspace") != str(source) or not state.get("isolated"):
+        raise ValueError("Expected an isolated run from this project")
+    retry = (state.get("status") == "needs_attention" and state.get("phase") == "delivery_failed"
+             and not state.get("patch") and not patch.exists())
+    if retry:
+        data = _timeout_candidate(run_dir, state, profile)
+    elif (state.get("status") == "completed" and state.get("patch") == str(patch)
+          and state.get("verification", {}).get("verdict") == "PASS"):
+        data = patch.read_bytes()
+    else:
         raise ValueError("Expected an exported patch from this project")
-    data = patch.read_bytes()
-    if hashlib.sha256(data).hexdigest() != state.get("delivery", {}).get("sha256"):
+    if not data or hashlib.sha256(data).hexdigest() != state.get("delivery", {}).get("sha256"):
         raise ValueError("Missing or mismatched patch fingerprint")
-    return replay(source, data, state, profile, trusted=True)
+    result = replay(source, data, state, profile, trusted=True)
+    if retry:
+        result["recovered_from_timeout"] = True
+    return result

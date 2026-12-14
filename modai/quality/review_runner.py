@@ -14,12 +14,16 @@ import pytest
 
 if __package__:
     from .review_progress import Scan
+    from .review_relations import ERRORS, observe
 else:
     from review_progress import Scan
+    from review_relations import ERRORS, observe
 
 
 class Failures:
-    def __init__(self, root, protected, deadline, scan=None):
+    def __init__(self, root, protected, deadline, scan=None, relation=None):
+        self.relation = relation
+        self.observed = []
         self.scan = scan
         self.root = root
         self.protected = protected
@@ -27,6 +31,14 @@ class Failures:
         self.found = None
         self.blocked = False
         self.passed = []
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_call(self, item):
+        if self.relation and item.nodeid == self.relation["node"]:
+            with observe(self.root, self.relation, self.observed):
+                yield
+        else:
+            yield
 
     @pytest.hookimpl(hookwrapper=True, tryfirst=True)
     def pytest_collection_modifyitems(self, config, items):
@@ -99,7 +111,7 @@ if __name__ == "__main__":
     output, budget, *nodes = sys.argv[1:]
     payload = json.load(sys.stdin)
     scan = Scan(**payload["scan"]) if payload.get("scan") and not nodes else None
-    plugin = Failures(root, set(payload["protected"]), time.monotonic() + float(budget), scan)
+    plugin = Failures(root, set(payload["protected"]), time.monotonic() + float(budget), scan, payload.get("relation"))
     options = []
     if nodes and payload.get("warning_site"):
         module, lines = payload["warning_site"]
@@ -109,5 +121,13 @@ if __name__ == "__main__":
     # node IDs relative to the reviewed repository in every checkout.
     rc = pytest.main(["-q", "--rootdir=.", "--confcutdir=.", "-p", "no:cacheprovider",
                       "--tb=no", "--color=no", *options, *nodes], plugins=[plugin])
+    if plugin.relation:
+        spec = plugin.relation
+        if rc != 0 or plugin.passed != [spec["node"]] or not plugin.observed:
+            plugin.found, plugin.passed = None, []
+        elif plugin.observed == [False]:
+            plugin.found = dict(path=spec["path"], node=spec["node"], line=spec["line"],
+                                exception=ERRORS[spec["relation"][0]])
+            rc = 1
     Path(output).write_text(json.dumps(dict(failure=plugin.found, passed=plugin.passed)), encoding="utf-8")
     sys.exit(rc)
