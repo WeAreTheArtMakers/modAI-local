@@ -109,6 +109,16 @@ modai --auto-model --auto-mode --research --internet \
   "Find and reproduce one user-facing bug. Make the smallest fix. Keep existing tests unchanged."
 ```
 
+**Several repairs in one delivery.** Ask to “find and fix multiple bugs” in a trusted, untargeted local solo review. MODAI can group up to three confirmed read-only tool issues in the same Python file. Each must reproduce twice. The writer proposes a bounded edit for each finding. An abstention cancels the group, and conflicting edits are rejected before writing. MODAI rechecks every finding against the combined change, then repeats those checks and runs the full suite in a clean Git copy. This avoids a full delivery per intermediate edit.
+
+```bash
+modai --auto-model --auto-mode --research --internet \
+  --allow-write --trust-project-commands --mode solo --num-ctx 4096 --cycles 4 \
+  "Inspect the project. Find and fix multiple bugs. Reproduce each one and keep existing tests unchanged."
+```
+
+These diagnostics use calls already made by protected pytest tests. They repeat a directory listing with different limits and compare equivalent regular expressions in ripgrep searches. A missing observation cannot pass. No `--probe-inputs` flag, target file or new test in the reviewed checkout is needed. The harness supplies these checks and narrows the edit choices. This is limited to supported API shapes. [Read the self-review and timing report](docs/experiments/batched-delivery.md).
+
 **How MODAI decides what to repair.** For a new, untargeted local solo review, MODAI connects Python functions to existing tests through imports and calls. It checks up to four hypotheses, with up to three related tests each. The first pass looks for locale-dependent reads of structured text, variable divisors and input conversions. It has a shared 45-second budget. Static matches only set priorities.
 
 A test must fail consistently in separate clean checkouts before the model gets an edit request. If a normal control passes, MODAI can run the same tests with Python's `EncodingWarning` treated as an error only at the selected parser input lines. This checks a portability risk that a normal run may miss. MODAI replays the group after each edit, follows the same failure across up to three lines and runs the full suite for clean delivery. It skips the priority pass on resume, with a pytest selector or with `MODAI_REVIEW_MAX_TESTS` set.
@@ -200,20 +210,31 @@ Repeat the check before applying the patch, from the same clean source revision.
 modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
+**Retry a delivery timeout without a second model call.** Keep the original clean revision and the isolated checkout. If the candidate checks passed and only the delivery pytest command timed out, MODAI can reconstruct the exact diff, check its saved SHA-256 fingerprint and run the entire verification again. A changed patch, a failed assertion or a missing checkout blocks recovery. The recheck prints a separate report. It leaves the old run, project and exports untouched. On a 16 GiB M1 Pro, the preserved three-fix candidate passed all 671 original tests and all three diagnostics in 618.11 seconds including checkout and integrity checks.
+
+```bash
+MODAI_PYTEST_TIMEOUT=900 modai --verify-delivery RUN_ID --trust-project-commands
+```
+
 A pass covers the discovered checks. Inspect `delivery.commands` and `delivery.checks` for coverage. A project without a test suite needs explicit acceptance examples or manual review.
 
 ### Faster clean delivery for independent pytest modules
 
-**Measured on a 16 GiB M1 Pro.** Rechecking the same patch on the same commit with all 604 tests took 428.20 seconds with one worker and 294.87 seconds with two. That is 31.1% less wall time in one comparison. [Method, limitations and self-review results](docs/experiments/parallel-delivery.md).
+**Earlier 604-test measurement on a 16 GiB M1 Pro.** Rechecking the same patch on the same commit with all 604 tests took 428.20 seconds with one worker and 294.87 seconds with two. That is 31.1% less wall time in one comparison. [Method, limitations and self-review results](docs/experiments/parallel-delivery.md).
 
-MODAI's own `pytest.ini` opts into two local workers. Other projects keep their usual pytest command by default. To try parallel delivery for a saved patch, use a trusted checkout with independent test files and `pytest-xdist` installed in MODAI's Python environment.
+In a later run, two workers took 265.69 s and four took 286.09 s for the same patch under changing load. More workers can slow delivery. For supported groups, three findings now share one complete suite run. [Measurements and limitations](docs/experiments/batched-delivery.md).
+
+MODAI's own `pytest.ini` opts into `delivery_workers = adaptive`. Other projects keep their usual pytest command by default. To try parallel delivery for a saved patch, use a trusted checkout with independent test files and `pytest-xdist` installed in MODAI's Python environment.
 
 ```bash
+MODAI_DELIVERY_WORKERS=adaptive modai --verify-delivery RUN_ID --trust-project-commands
 MODAI_DELIVERY_WORKERS=2 modai --verify-delivery RUN_ID --trust-project-commands
 MODAI_DELIVERY_WORKERS=1 modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
 To opt in for a repository, commit a `[modai]` section with `delivery_workers = 2` in the root `pytest.ini`. The environment setting takes precedence. Choose 2–4 workers for independent modules. Keep 1 for suites that share ports, databases, session fixtures or ordering across files. On macOS, detected memory pressure can reduce the count to one. MODAI also avoids nested workers and falls back to the original command when xdist is unavailable.
+
+Concurrent top-level `adaptive` deliveries on the same POSIX account queue their pytest phases. `delivery.timings.pytest_queue` records the wait. On macOS, `adaptive` uses memory headroom, recent swap activity, CPU count and system load. It caps a 16 GiB machine at three workers and larger machines at four. Missing telemetry or severe pressure selects serial execution. For parallel runs, workers share a fresh, checked-hash Python runtime and pytest bytecode cache. Project imports remain isolated. If preparation fails, tests run cold. No cache survives the clean checkout. Look for `pytest_counts` when pytest reports a summary and `replayed_diagnostics` for a group.
 
 Parallel delivery assigns whole files to workers. The targeted reproduction, full suite, protected-file checks and acceptance cases still run. A worker or test failure blocks delivery. No previous test result substitutes for a fresh run. Use `modai --inspect-run RUN_ID` to see `delivery.timings`, `pytest_workers` and `pytest_mode`. The recheck command prints its own measurements without changing the original report.
 
@@ -437,6 +458,16 @@ modai --auto-model --auto-mode --research --internet \
   "Kullanıcıyı etkileyen bir hatayı bul, yeniden üret ve en küçük düzeltmeyi yap. Mevcut testleri değiştirme."
 ```
 
+**Bir teslimde birden fazla onarım.** Hedef dosya vermeden yerel solo incelemede “birden fazla hatayı bul ve düzelt” isteyebilirsin. MODAI aynı Python dosyasındaki salt okunur araçlarla ilgili en çok üç bulguyu birleştirebilir. Her hata iki kez yeniden üretilir. Model bir düzeltmeden emin değilse grup uygulanmaz. Çakışan düzenlemeler yazma öncesinde reddedilir. MODAI birleşik yamada her bulguyu ayrı ayrı sınar. Temiz Git kopyasında aynı kontrolleri tekrarlar ve tam test paketini bir kez çalıştırır.
+
+```bash
+modai --auto-model --auto-mode --research --internet \
+  --allow-write --trust-project-commands --mode solo --num-ctx 4096 --cycles 4 \
+  "MODAI kendi deposunu incele. Kullanıcıyı etkileyen birden fazla hatayı bul, yeniden üret, en küçük doğru düzeltmeleri yap ve testlerle doğrula. Mevcut testleri değiştirme."
+```
+
+Bu denetimler korunan pytest testlerindeki çağrıları gözlemler. Listelemeyi farklı sınırlarla tekrarlar ve ripgrep aramalarında eşdeğer düzenli ifadeleri karşılaştırır. Çağrı gözlenemezse denetim başarılı sayılmaz. `--probe-inputs`, dosya ipucu veya incelenen depoya yeni test eklemek gerekmez. MODAI bu kontrolleri ve modelin seçebileceği düzenlemeleri belirli araç yapıları için sağlar. [Öz inceleme ve süre raporunu oku](docs/experiments/batched-delivery.md).
+
 **MODAI hangi hatayı onaracağına nasıl karar veriyor?** Hedef belirtilmeyen yeni bir yerel solo incelemede MODAI, Python işlevleriyle mevcut testleri içe aktarmalar ve işlev çağrıları üzerinden eşleştirir. Yapılandırılmış metinlerin sistem diline bağlı okunmasını, değişken bölenleri ve girdi dönüşümlerini inceler. Öncelikli incelemede toplam 45 saniyelik süre içinde en fazla dört olası sorun ve her biri için en fazla üç ilişkili test seçilir. Kodda bir örüntü bulunması yalnızca kontrol sırasını belirler.
 
 Modelden düzenleme istemeden önce MODAI hatayı ayrı temiz kopyalarda doğrular. Normal kontrol geçtiğinde aynı testlerde Python'un `EncodingWarning` uyarısını yalnızca seçilen dosya okuma satırlarında hataya dönüştürebilir. Böylece farklı sistemlerde ortaya çıkabilecek bir kodlama sorununu sınar. Düzenleme sonrasında test grubunu yineler, aynı hatayı üç ayrı satıra kadar izler ve temiz teslimde tüm test paketini çalıştırır. Devam eden bir oturumda, pytest filtresi varken veya `MODAI_REVIEW_MAX_TESTS` ayarlandığında bu ön incelemeyi atlar.
@@ -523,20 +554,31 @@ modai --verify-delivery RUN_ID --trust-project-commands
 
 **Ölçüm** · 16 GB M1 Pro üzerinde Gemma 4 E4B Q4_K_M ile düzeltmesi açıkça verilen tek iş, izole solo modda 31,34 saniyede tamamlandı. Auto Mode aynı bilgisayarda yoğun takas belleği kullanımı nedeniyle durakladı. [Tekrar çalıştırılabilir örnek ve sınırlar](docs/experiments/gguf-delivery.md)
 
+**Teslim zaman aşımından sonra modeli tekrar çağırmadan doğrula.** Kaynak depoyu aynı temiz sürümde ve yalıtılmış çalışma kopyasını yerinde bırak. Aday kontrolleri geçtikten sonra yalnızca teslimdeki pytest komutu süreyi aşmışsa MODAI değişiklikleri yeniden çıkarır ve kayıtlı SHA-256 özetiyle karşılaştırır. Eşleşirse tüm kontrolleri baştan çalıştırır. Değişmiş yama, gerçek bir test hatası veya eksik çalışma kopyası bu kurtarmayı engeller. Komut ayrı bir rapor verir. Eski kaydı değiştirmez ve kendiliğinden yama yayımlamaz. 16 GiB M1 Pro üzerinde bu yolla kurtarılan üç düzeltmeli aday, 671 testin ve üç davranış kontrolünün tamamından geçti. Temiz kopya ve bütünlük denetimleri dahil toplam süre 618,11 saniyeydi.
+
+```bash
+MODAI_PYTEST_TIMEOUT=900 modai --verify-delivery RUN_ID --trust-project-commands
+```
+
 Teslimden önce MODAI yamayı temiz bir Git kopyasına uygular. Algılanan testleri, üst görevlerden gelen kabul örneklerini ve korunan dosyaları yeniden denetler. `--verify-delivery` aynı kontrolü model çağırmadan tekrarlar. Proje komutlarına yalnızca güvendiğin depolarda izin ver. Yama otomatik olarak asıl projeye uygulanmaz.
 
 ### Tam test paketini koruyarak teslimi hızlandırma
 
-**16 GiB M1 Pro ölçümü.** Aynı Git sürümünde aynı yamayı 604 testle tekrar doğrulamak tek işçiyle 428,20 saniye, iki işçiyle 294,87 saniye sürdü. Bu karşılaştırmada süre %31,1 kısaldı. [Ölçüm yöntemi, sınırlamalar ve otonom onarım sonuçları](docs/experiments/parallel-delivery.md).
+**16 GiB M1 Pro ile önceki 604 testlik ölçüm.** Aynı Git sürümünde aynı yamayı 604 testle tekrar doğrulamak tek işçiyle 428,20 saniye, iki işçiyle 294,87 saniye sürdü. Bu karşılaştırmada süre %31,1 kısaldı. [Ölçüm yöntemi, sınırlamalar ve otonom onarım sonuçları](docs/experiments/parallel-delivery.md).
 
-MODAI kendi deposunda test dosyalarını iki işçiye dağıtır. Başka projelerde varsayılan pytest komutu korunur. Bağımsız test dosyaları olan güvenilir bir depoda, aynı yamayı iki ve tek işçiyle karşılaştırabilirsin. MODAI'nin Python ortamında `pytest-xdist` kurulu olmalıdır.
+Sonraki denemede değişken yük altında aynı yama iki işçiyle 265,69 saniye, dört işçiyle 286,09 saniye sürdü. Daha fazla işçi teslimi yavaşlatabilir. Desteklenen gruplarda üç bulgu artık tek bir tam test çalıştırmasını paylaşır. [Ölçümler ve sınırlar](docs/experiments/batched-delivery.md).
+
+MODAI kendi deposunda `delivery_workers = adaptive` kullanır. Diğer projelerin varsayılan pytest komutu korunur. Bağımsız test dosyaları olan güvenilir bir depoda aynı yamayı farklı işçi sayılarıyla karşılaştırabilirsin. Paralel çalıştırma için MODAI'nin Python ortamında `pytest-xdist` gerekir.
 
 ```bash
+MODAI_DELIVERY_WORKERS=adaptive modai --verify-delivery RUN_ID --trust-project-commands
 MODAI_DELIVERY_WORKERS=2 modai --verify-delivery RUN_ID --trust-project-commands
 MODAI_DELIVERY_WORKERS=1 modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
 Kalıcı seçim için depodaki `pytest.ini` dosyasına `[modai]` bölümü altında `delivery_workers = 2` ekleyip kaydet ve commit et. Ortam değişkeni önceliklidir. Bağımsız testler için 2–4 işçi seçebilirsin. Dosyalar arasında ortak veritabanı, port, oturum kaynağı veya sıra bağımlılığı varsa 1 kullan. macOS bellek baskısı algıladığında, iç içe işçi çalıştırıldığında veya xdist kullanılamadığında MODAI ek paralellik açmaz.
+
+Aynı POSIX hesabında eşzamanlı başlatılan `adaptive` teslimlerin pytest aşamaları sıraya girer. `delivery.timings.pytest_queue` bekleme süresini gösterir. macOS üzerinde `adaptive` kullanılabilir belleği, anlık takas etkinliğini, çekirdek sayısını ve sistem yükünü dikkate alır. Üst sınır 16 GiB bellekte üç, daha büyük sistemlerde dört işçidir. Ölçüm yoksa veya baskı yüksekse testler sırayla çalışır. Paralel çalışmada Python ve pytest için o teslime özel, kaynak özeti denetlenen bir bayt kodu önbelleği hazırlanır. Proje kodu bu hazırlığa girmez. Hazırlık başarısızsa testler önbelleksiz çalışır. Temiz kopya kaldırıldığında önbellek de silinir. Raporda pytest özeti varsa `pytest_counts`, toplu onarımda `replayed_diagnostics` alanını görebilirsin.
 
 Aynı dosyanın testleri birlikte çalışır. Hatanın ilk görüldüğü koşullarda tekrar testi, tam paket, korunan dosya kontrolleri ve kabul örnekleri korunur. İşçi veya test hatası teslimi durdurur. `modai --inspect-run RUN_ID` ile ilk koşunun `delivery.timings`, `pytest_workers` ve `pytest_mode` alanlarına bakabilirsin. Yeniden doğrulama kendi ölçümünü ekrana yazdırır ve ilk raporu korur.
 

@@ -1,5 +1,7 @@
 # MODAI Local · 12–14 Aralık 2026 deney raporu
 
+[Toplu teslim, uyarlamalı test çalıştırma ve arama araçlarında üç düzeltme](batched-delivery.md)
+
 [Kanıta dayalı görev yönetimi ve MODAI’nin kendi deposunda yaptığı onarımlar](evidence-review.md)
 
 [Kaldığı yerden test keşfi, artımlı proje dizini ve modeller arası onarım belleği](review-continuity.md)
