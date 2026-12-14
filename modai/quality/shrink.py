@@ -20,6 +20,18 @@ def candidates(values, pair):
                 yield values[:i] + [simpler] + values[i+1:]
 
 
+def _probe(root, contract, profile, deadline, *, trace=False):
+    """Retry a cold child process once, within the existing reduction budget."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return None
+    result = run_cases(root, contract, profile, True, trace=trace, timeout=min(1, left))
+    left = deadline - time.monotonic()
+    if result.details.get("timed_out") and left >= 0.5:
+        return run_cases(root, contract, profile, True, trace=trace, timeout=min(2, left))
+    return result
+
+
 def reduce_failure(root, contract, initial, profile, trusted):
     oracle = contract.get("oracle")
     failures = initial.details.get("failures", [])
@@ -44,14 +56,18 @@ def reduce_failure(root, contract, initial, profile, trusted):
                 break
         if not batch:
             break
-        probe = run_cases(root, dict(contract, cases=batch), profile, True, timeout=1)
+        probe = _probe(root, dict(contract, cases=batch), profile, deadline)
+        if probe is None:
+            break
         failed = probe.details.get("failures", [])
         if not failed:
             break
         best = min(failed, key=lambda row: cost(values(row)))
     case = example(oracle, values(best), "reduced")
     # Recheck alone: a stateful batch may produce non-reproducible failures.
-    replay = run_cases(root, dict(contract, cases=[case]), profile, True, trace=True, timeout=1)
+    replay = _probe(root, dict(contract, cases=[case]), profile, deadline + 1, trace=True)
+    if replay is None:
+        return None
     if not replay.details.get("failures") or replay.details["failures"][0]["actual"] != best["actual"]:
         return None
     site = replay.details.get("line")

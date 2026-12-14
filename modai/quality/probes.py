@@ -181,5 +181,9 @@ def run_cases(root, contract, profile, trusted, *, trace=False, timeout=12):
         errors = [f"{symbol}({', '.join(map(repr, c['args']))}) expected {c['expected']!r}, got {c['actual']}"[:360]
                   for c in ranked[:5]]
     except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as exc:
-        errors = ["Acceptance timeout" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)[:200]]
+        if isinstance(exc, subprocess.TimeoutExpired):
+            details["timed_out"] = True
+            errors = ["Acceptance timeout"]
+        else:
+            errors = [str(exc)[:200]]
     return CheckResult("acceptance", "FAIL" if errors else "PASS", errors, details)

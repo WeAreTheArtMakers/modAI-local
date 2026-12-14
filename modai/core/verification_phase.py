@@ -60,8 +60,10 @@ class VerificationPhase:
                                   self.allow_project_commands)
             if check.verdict == "PASS" and self.review_case:
                 from modai.quality.review import replay
+                from modai.core.solution_selection import observe_replay
                 check = replay(self.workspace, baseline or {}, self.review_case,
                                trusted=self.allow_project_commands, deadline=self.deadline)
+                observe_replay(self, check)
             if check.verdict == "FAIL":
                 report = VerificationReport("FAIL", [check], 0, sorted(self.coding_tools.mutated_paths))
                 self.session.append({"type": "verification", "report": report.as_dict()})

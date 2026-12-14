@@ -24,6 +24,17 @@ from modai.tools.coding import CodingTools
 from modai.tools.policy import Capabilities, ToolPolicy
 
 
+def _diagnostic(name, error):
+    """Preserve the pytest failure identity when progress fills the report."""
+    text = redact(error)
+    if name != "pytest":
+        return text[:350]
+    failures = re.findall(r"^(FAILED|ERROR) ([\w./-]+\.py::\w+(?:::\w+)?)(?=\[|\s|$)", text, re.M)
+    if failures:
+        return "\n".join(f"{kind} {node}" for kind, node in failures[:3])[:350]
+    return text[-350:]
+
+
 def replay(source, patch, state, profile, *, trusted, deadline=None, retry=False):
     """No model, writer files, installed workspace packages or inherited pytest filter."""
     # Project checks can change the workspace context. Discard their copy on
@@ -55,7 +66,7 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
             dict(
                 name=name or check.name,
                 verdict=check.verdict,
-                errors=[redact(e)[:350] for e in check.errors[:2]],
+                errors=[_diagnostic(check.name, e) for e in check.errors[:2]],
             )
         )
 

@@ -1305,6 +1305,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["review_progress"] = dict(data)
             material_change = True
             self.event("score", f"REVIEW · {data['start']} → {data['done']} / {data['total']}")
+        if event.kind == "strategy_withdrawn":
+            state.setdefault("repair_memory", {})["withdrawn"] = True
+            material_change = True
+            self.event("warn", "MEMORY · same failure reproduced, suggestion withdrawn")
+        if event.kind == "strategy_context":
+            # Keep only the most recent decision for each bounded review site.
+            records = state.setdefault("repair_memory", {}).setdefault("conditions", {})
+            records[str(data["line"])] = dict(data)
+            material_change = True
         if event.kind == "strategy_decision":
             state.setdefault("repair_memory", {})["adopted"] = data["adopted"]
             material_change = True

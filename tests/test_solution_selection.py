@@ -356,3 +356,73 @@ def test_path_construction_does_not_crowd_out_numeric_division():
     assert sorted(n for _, kind, n in signals if kind == "variable_divisor") == [5, 8, 8]
     assert min(signals) == (1, "variable_divisor", 5)
     assert sorted(n for rank, kind, n in signals if kind == "path_join" and rank > 1) == [2, 4, 6, 6, 7, 7]
+
+
+def test_changed_method_loses_rank_and_cannot_inherit_a_sibling_hint(repo):
+    state, patch, old, _ = delivery(repo)
+    assert remember_export(repo, state, patch, "guarded")
+    # The same signature and failing test can mask a change to the method body.
+    changed = old.replace("        return []", "        return list(path)", 1)
+    (repo / "api.py").write_text(changed)
+    h = writer(repo, state, "max(0, limit)")
+    assert propose(h, state["review_case"], 1)
+    reasons = [
+        call.kwargs["reason"] for call in h.events.emit.call_args_list if call.args[0] == "strategy_context"
+    ]
+    assert reasons == ["routine_changed", "insufficient_contexts"]
+    assert all("clean delivery" not in r["messages"][0]["content"] for r in h.runtime.requests)
+
+
+def test_mixed_review_preferences_require_separate_model_decisions(repo):
+    state, patch, old, new = delivery(repo)
+    new = new.replace("max(limit, 0)", "max(0, limit)", 1)
+    assert learn(LongMemory(repo, "guarded"), state, fingerprint("test"), old, new)
+    h = writer(repo, state, "max(0, limit)")
+    h.runtime.responses.append(ModelResponse(json.dumps({"strategy": "max(limit, 0)"})))
+    response = propose(h, state["review_case"], 1)
+    assert len(h.runtime.requests) == 2
+    edits = response.tool_calls[0].arguments["edits"]
+    assert "max(0, limit)" in edits[0]["new"] and "max(limit, 0)" in edits[1]["new"]
+
+
+def test_protected_file_change_suppresses_auto_mode_hint(repo):
+    state, patch, _, _ = delivery(repo)
+    assert remember_export(repo, state, patch, "guarded")
+    h = writer(repo, state, "max(0, limit)")
+    h.coding_tools.protected = {**h.coding_tools.protected, "test_other.py": fingerprint("unseen")}
+    assert propose(h, state["review_case"], 1)
+    assert "clean delivery" not in h.runtime.requests[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("reason", ["timeout", "moved", "tampered", "same"])
+def test_only_an_attributed_replay_failure_withdraws_a_suggestion(repo, reason):
+    from modai.core.solution_selection import observe_replay
+    from modai.quality.project import CheckResult
+
+    state, patch, _, _ = delivery(repo)
+    assert remember_export(repo, state, patch, "guarded")
+    case = dict(state["review_case"])
+    del case["related"]
+    h = writer(repo, state, "max(limit, 0)")
+    h.review_case = case
+    response = propose(h, case, 1)
+    h.coding_tools.edit(**response.tool_calls[0].arguments)
+    if reason == "tampered":
+        with (repo / "api.py").open("a") as fp:
+            fp.write("# different patch\n")
+    details = (
+        {} if reason == "timeout" else dict(node=case["node"], line=case["line"] + int(reason == "moved"))
+    )
+    observe_replay(h, CheckResult("pytest_replay", "FAIL", [], details))
+    assert h._pending_suggestion is None
+    assert any(c.args[0] == "strategy_withdrawn" for c in h.events.emit.call_args_list) == (
+        reason == "same"
+    )
+    # A fresh writer at the original code must see the outcome.
+    (repo / "api.py").write_bytes(git(repo, "show", "HEAD:api.py"))
+    second = writer(repo, state, "")
+    assert not propose(second, case, 1)
+    evaluations = [
+        call.kwargs for call in second.events.emit.call_args_list if call.args[0] == "strategy_context"
+    ]
+    assert evaluations[0]["reason"] == ("contradicted" if reason == "same" else "exact")

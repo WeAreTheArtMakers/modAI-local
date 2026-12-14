@@ -105,19 +105,6 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
         or len(harness.task) > 600
     ):
         return None
-    # A model expression is local to one group and class. Never copy a whole
-    # line across sites. Reparse each site and require both live replays.
-    reuse_key = None
-    if _siblings is not None and case.get("relation", [None])[0] in {"relocation", "negative_limit", "directory_input"}:
-        from .relation_repair import validated
-        reuse_key = (name, case["relation"][1], case["relation"][0])
-        if reuse_key in _siblings:
-            edit = validated(case, _siblings[reuse_key], text, old)
-            if edit:
-                harness.events.emit("review_expression_reused", turn=turn, line=line)
-                return ModelResponse(tool_calls=[
-                    ToolCall(uuid4().hex, "edit", {"path": name, "edits": [edit]})
-                ])
     span = expression_span(old, case)
     unit = "expression" if span else "statement"
     prompt = (
@@ -169,10 +156,25 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
         from .solution_selection import prefer
         prompt, schema = prompt_for(case, snippet, harness.task, old=old)
         selected = prefer(harness, case, text, old, schema)
-        if selected:
-            prompt, schema = prompt_for(case, snippet, harness.task, old=old, ranked=selected)
-            selected.pop("eligible")
-            harness.events.emit("strategy_recalled", turn=turn, relation=case["relation"][0], **selected)
+    # A model expression is local to one group and class. Never copy a whole
+    # line across sites. Reparse each site and require both live replays.
+    reuse_key = None
+    if _siblings is not None and case.get("relation", [None])[0] in {"relocation", "negative_limit", "directory_input"}:
+        from .relation_repair import validated
+        reuse_key = (name, case["relation"][1], case["relation"][0])
+        if reuse_key in _siblings:
+            prior, prior_preference = _siblings[reuse_key]
+            same = prior_preference == (selected["choice"] if selected else None)
+            edit = validated(case, prior, text, old)
+            if edit and same:
+                harness.events.emit("review_expression_reused", turn=turn, line=line)
+                return ModelResponse(tool_calls=[
+                    ToolCall(uuid4().hex, "edit", {"path": name, "edits": [edit]})
+                ])
+    if selected:
+        prompt, schema = prompt_for(case, snippet, harness.task, old=old, ranked=selected)
+        selected.pop("eligible")
+        harness.events.emit("strategy_recalled", turn=turn, relation=case["relation"][0], **selected)
     if harness.archive and span:
         from .repair_memory import hint
 
@@ -227,8 +229,11 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
                 if selected:
                     adopted = value == {selected["field"]: selected["choice"]}
                     harness.events.emit("strategy_decision", turn=turn, adopted=adopted)
+                    if adopted and _siblings is None:
+                        from .solution_selection import track_suggestion
+                        track_suggestion(harness, case, text, old, selected["choice"], edit)
                 if reuse_key:
-                    _siblings[reuse_key] = value
+                    _siblings[reuse_key] = (value, selected["choice"] if selected else None)
                 return ModelResponse(tool_calls=[
                     ToolCall(uuid4().hex, "edit", {"path": name, "edits": [edit]})
                 ])
