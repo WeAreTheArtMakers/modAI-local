@@ -84,6 +84,48 @@ modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
 
 Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
 
+## Recoverable runs and MODAI Studio
+
+On an M1 Pro with 16 GiB, we interrupted Gemma 4 E2B at the delivery checkpoint. Restarting took 499.29 seconds and passed all 810 tests in the target 5.4.0 checkout. Token usage stayed at 353 and the exported patch matched the original candidate byte for byte.
+
+Start in the clean root of a Git repository you trust. Review its test commands before granting permission. Auto Mode edits an isolated checkout and exports a patch for inspection. Your working tree stays untouched.
+
+```bash
+modai --overnight --resume-automatically --max-hours 12 \
+  --local-first --model lmstudio:google/gemma-4-e2b --num-ctx 4096 \
+  --allow-write --trust-project-commands --no-internet \
+  "Find a reproducible bug, fix it and run the tests"
+```
+
+For automatic local selection, omit `--model`. Use `--intelligent` for a fresh Auto Mode job with measured model selection. Use `--overnight` with `--resume-automatically` for bounded recovery. Twelve hours is a ceiling. The job can finish much earlier.
+
+| Situation | Action |
+| --- | --- |
+| Watch progress | Run `modai studio` in another terminal in the same folder. Open the private loopback link. The page shows live controls, recent sessions, peak context, memory samples, token accounting, cloud estimates, changed paths, checks and clean delivery. |
+| Terminal closed during editing | Run `modai --overnight --resume-automatically --local-first --no-internet --allow-write --trust-project-commands --resume RUN_ID` from the original project. Use `modai --list-runs` to locate the ID. Reuse the original cloud consent and review options if applicable. |
+| Interrupted verification or pytest timeout | Run `modai --recover-delivery RUN_ID --trust-project-commands`. This starts fresh verification of the saved candidate without calling a model. It checks the base, profile and patch digest. Changed inputs, ordinary test failures and missing permission cannot qualify as a pass. |
+| Long background work on macOS | Use the [background commands](#overnight-coding-with-a-small-model) with `--overnight --resume-automatically` for a local job. A stopped process needs an explicit restart. Pause takes effect at the next turn boundary and the clock keeps running. |
+
+Transient failures can wait 10, 30, 120 and 300 seconds, subject to the remaining cycles and original deadline. A longer provider retry interval is respected or the job stops. Paid writer requests only qualify for this automatic service retry on a rate limit. Missing credentials, exhausted budgets and ordinary assertion failures require separate handling. Auto Mode samples resource pressure before one optional retry of a timed-out pytest delivery.
+
+**Small contexts.** The local archive, project decisions, relevant failures and digest-checked examples share a bounded extract. At 4,096 context tokens the extract has a 2,048-byte ceiling. This keeps the active prompt small even with a million-token history. Changed functions, previously reproduced cases and matching failed tests inform a short early check. A clean delivery still runs the full detected test suite. [Read the Mac measurements and limitations](docs/experiments/continuity-550.md).
+
+### Optional second opinion with one local writer
+
+Add `--local-first` to a trusted local task to keep one writer. Run live research separately from this mode. To enable a read-only cloud opinion, configure a provider and model with `/cloud setup`, supply the [provider credential](#optional-cloud-assistance) and set the current positive input and output rates in `MODAI_CLOUD_INPUT_USD_PER_MILLION` and `MODAI_CLOUD_OUTPUT_USD_PER_MILLION`. Select the guarded privacy profile. The model used for writing stays local.
+
+```bash
+modai --intelligent --local-first --allow-write --trust-project-commands \
+  --internet --allow-cloud --cloud-budget-usd 2 --cloud-review \
+  "Fix the failing invoice test and verify the result"
+```
+
+A repeated eligible failure can request one suggestion for the next local attempt. With `--cloud-review`, a separate approval of the exact patch is mandatory before clean delivery. Without the flag, a successful local run needs no cloud call. The opinion includes up to 420 task characters, selected check names and a text diff of at most 3,200 bytes across six paths. An oversized task cannot be approved from a partial description. Sensitive paths and obvious secrets are screened. Only enable this for code you may send to that provider.
+
+The USD limit uses the configured rates and a reservation before each request. Provider billing can differ. Unknown usage prevents another opinion. A rejection, missing response, oversized review or insufficient budget blocks a required approval. Inspect the saved attempt before starting a revised task. For a cloud writer or parallel local advisers, use the [other execution modes](#choose-who-writes-the-code) separately.
+
+[View the Studio dashboard](docs/experiments/studio-550.png)
+
 ## Choose who writes the code
 
 Run `modai` in the project directory to pick a model or `modai --shell` for a text prompt. Use `/cloud setup` in the shell only if you want a provider. Start with one failing example and tell the writer which behavior must stay unchanged.
@@ -530,6 +572,34 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+### 5.5.0 ile kaldığın yerden devam et
+
+M1 Pro ve 16 GiB bellekte, Gemma 4 E2B ile teslim aşamasını kontrollü kestik. Oturum sürdürülünce 810 test 5.4.0 hedef deposunda geçti. Yama değişmedi, sayaç 353 tokenda kaldı. Kurtarma 499,29 saniye sürdü.
+
+Güvendiğin temiz bir Git deposunda başla. `--trust-project-commands` proje komutlarını çalıştırma izni verir. Önce bu komutları gözden geçir. MODAI izole bir kopyada çalışır ve başarılı teslimden sonra incelenebilir bir yama üretir.
+
+```bash
+modai --overnight --resume-automatically --max-hours 12 \
+  --local-first --model lmstudio:google/gemma-4-e2b --num-ctx 4096 \
+  --allow-write --trust-project-commands --no-internet \
+  "Projeyi incele, bir hatayı yeniden üret, düzelt ve testleri çalıştır"
+```
+
+- **Görevi izle.** Aynı klasördeki ikinci terminalde `modai studio` yaz, yalnızca kendi bilgisayarında açılan özel bağlantıyı kullan. Görev adımlarını, testleri, model kullanımını, son bellek örneğini ve değişen yolları gör. Duraklatma sonraki tur sınırında devreye girer. Süre sayacı işlemeye devam eder.
+- **Oturumu sürdür.** `modai --list-runs` ile oturum kimliğini bul. Model çalışırken kapanmış bir göreve aynı izinlerle `modai --overnight --resume-automatically --local-first --no-internet --allow-write --trust-project-commands --resume RUN_ID` yazarak dön. Otomatik bekleme geçici servis sorunlarıyla sınırlıdır. Kapanan bir süreç yeniden başlatılmalıdır. 12 saat bir üst sınırdır.
+- **Teslimi kurtar.** Doğrulama kesildiyse veya pytest zaman aşımına uğradıysa `modai --recover-delivery RUN_ID --trust-project-commands` kullan. Kayıtlı yama, temel commit ve gizlilik kapsamı kontrol edilir. Temiz kopyada tam testler baştan çalışır. Model yeniden çağrılmaz. Başarısız testler başarılı sayılmaz.
+- **Küçük bağlamı koru.** 4.096 token bağlamda bellek özeti en çok 2.048 bayt kullanır. İlgili kararlar, geçmiş hatalar ve doğrulanmış örnekler seçilir. Kaynak ve test kaydı eşleşen eski hatalar erken kontrol edilir. [Deney raporunda](docs/experiments/continuity-550.md) bir milyon tokenlık arşiv ölçümü ve iki yerel modelin sonuçları var.
+
+**Yerel yazıcıya bulut desteği** için `/cloud setup` ile sağlayıcı ve modeli ayarla. API anahtarını sağlayıcının ortam değişkeninde tut. Güncel birim fiyatları `MODAI_CLOUD_INPUT_USD_PER_MILLION` ve `MODAI_CLOUD_OUTPUT_USD_PER_MILLION` olarak tanımla. `guarded` profilinde, paylaşma yetkin olan projelerde kullan.
+
+```bash
+modai --intelligent --local-first --allow-write --trust-project-commands \
+  --internet --allow-cloud --cloud-budget-usd 2 --cloud-review \
+  "Fatura hesabındaki hatayı düzelt ve testleri doğrula"
+```
+
+Tekrarlanan uygun bir hatada yerel yazıcı en fazla bir kez görüş isteyebilir. `--cloud-review` seçilirse teslim öncesi aynı yama için bağımsız onay gerekir. Buluta yalnızca görevden en çok 420 karakter, seçili kontrol adları ve en çok altı dosyadan toplam 3.200 baytlık fark gönderilir. Büyük yamalar ya da eksik görev açıklamaları onaylanmaz. Ücret tahmini sağlayıcının faturasıyla farklılık gösterebilir. Kullanım belirsizse yeni danışma yapılmaz. Bulutun doğrudan kod yazması için ayrı `--cloud-coder` seçeneği kullanılabilir.
 
 Terminalde proje dizinine geçip `modai` yaz. [Yerel kalibrasyon](#yerel-modeli-ölç-ve-otomatik-seç) veya [belge araştırması](#kodlamadan-önce-güncel-belge-araştırması) ile başlayabilirsin.
 
