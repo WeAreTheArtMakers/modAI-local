@@ -222,9 +222,19 @@ MODAI_PYTEST_TIMEOUT=900 modai --verify-delivery RUN_ID --trust-project-commands
 
 A pass covers the discovered checks. Inspect `delivery.commands` and `delivery.checks` for coverage. A project without a test suite needs explicit acceptance examples or manual review.
 
+### Persistent verification memory
+
+**A project inside a folder called `build` could look empty.** Auto Mode reproduced the problem in both `ls` and `find` with an existing test, without `--probe-inputs`. Both tools now apply exclusions relative to the project root. The harness supplies the relocation check and guides the model to generate a path expression.
+
+After a successful isolated Python review, MODAI indexes up to 64 verified runs per workspace and privacy profile. The local index stores a run identifier and hashes of the source path and final record. Keep the original run and exported patch. The index points to that evidence and becomes unusable if either is missing or changed. This lets a project keep its own history even after 250 newer sessions elsewhere.
+
+On the next edit, up to two previously relevant tests get priority within the four-test candidate check. MODAI checks the file, protected test fingerprint, profile and verified patch. Ordinary pytest reproductions can influence this order. Supported boundary checks also run again during clean delivery. A previous pass cannot certify a new patch.
+
+Use `modai --inspect-run RUN_ID` to see `pytest_impact` → `details.remembered` when tests were recalled and `delivery.recalled_diagnostics` when earlier checks were replayed. [Reproduction and timing report](docs/experiments/verification-memory.md).
+
 ### How MODAI learns a delivery timeout
 
-**Latest self-review on a 16 GiB M1 Pro.** With LM Studio and Qwen2.5 Coder 1.5B, Auto Mode repaired three read and search bugs on the previous revision. The full 690-test suite passed in a clean copy. System load led to one worker and a 900-second budget. The pytest stage took 843.10 seconds. [See what the model and harness each did](docs/experiments/learned-delivery.md).
+**Earlier self-review on a 16 GiB M1 Pro.** With LM Studio and Qwen2.5 Coder 1.5B, Auto Mode repaired three read and search bugs on the previous revision. The full 690-test suite passed in a clean copy. System load led to one worker and a 900-second budget. The pytest stage took 843.10 seconds. [See what the model and harness each did](docs/experiments/learned-delivery.md).
 
 Leave `MODAI_PYTEST_TIMEOUT` unset to use the learned budget for a full clean pytest run. MODAI keeps up to 12 recent durations and timeout observations per workspace, privacy profile and Python environment. It favors runs with the same worker count. A timeout gives a lower bound on the time needed. The automatic budget ranges from 600 to 900 seconds, subject to any earlier task deadline. A large suite forced to run serially by resource pressure gets 900 seconds. An explicit `MODAI_PYTEST_TIMEOUT` of 1–900 seconds overrides the estimate.
 
@@ -233,9 +243,11 @@ modai --performance
 modai --inspect-run RUN_ID
 ```
 
-The performance panel shows the last saved budget, the 90th percentile of successful sample times and recent timeouts. Inspect `delivery.pytest_budget`, `delivery.timings`, `delivery.recalled_diagnostics` and the candidate's `pytest_impact` check for details. Stored durations contain no code or test output.
+The performance panel shows the latest clean delivery with runtime data, including its duration, result and number of earlier checks replayed. It also shows the last saved budget, the 90th percentile of successful sample times and recent timeouts. Inspect `delivery.pytest_budget`, `delivery.timings`, `delivery.recalled_diagnostics` and the candidate's `pytest_impact` check for details. Stored durations contain no code or test output.
 
 ### Faster clean delivery for independent pytest modules
+
+In one repeat on a 16 GiB M1 Pro, the same patch, one worker, 690 tests and three extra checks took **832.00 s** for clean delivery, down from **850.48 s**. The observed difference was 2.17%. System load varied. [Measurement details](docs/experiments/verification-memory.md).
 
 **Earlier 604-test measurement on a 16 GiB M1 Pro.** Rechecking the same patch on the same commit with all 604 tests took 428.20 seconds with one worker and 294.87 seconds with two. That is 31.1% less wall time in one comparison. [Method, limitations and self-review results](docs/experiments/parallel-delivery.md).
 
@@ -249,9 +261,11 @@ MODAI_DELIVERY_WORKERS=2 modai --verify-delivery RUN_ID --trust-project-commands
 MODAI_DELIVERY_WORKERS=1 modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
+**If a clean pytest delivery times out**, keep the original isolated checkout and its run directory. In the same clean repository, inspect `modai --inspect-run RUN_ID`. For independent test modules, try the two-worker command above when there is enough free memory. MODAI compares the original commit and patch fingerprint before rechecking the full suite. It does not need another model call. Save the new output separately because the first report keeps its timeout status. In a self-review, the serial run hit its 900-second pytest budget. The same patch then passed all 709 tests and both additional checks with two workers in 719.64 seconds. [Recheck output](docs/experiments/delivery-709-recheck.json). A test assertion failure needs a repair and cannot use this timeout recovery path.
+
 To opt in for a repository, commit a `[modai]` section with `delivery_workers = 2` in the root `pytest.ini`. The environment setting takes precedence. Choose 2–4 workers for independent modules. Keep 1 for suites that share ports, databases, session fixtures or ordering across files. On macOS, detected memory pressure can reduce the count to one. MODAI also avoids nested workers and falls back to the original command when xdist is unavailable.
 
-Concurrent top-level `adaptive` deliveries on the same POSIX account queue their pytest phases. `delivery.timings.pytest_queue` records the wait. On macOS, `adaptive` uses memory headroom, recent swap activity, CPU count and system load. It caps a 16 GiB machine at three workers and larger machines at four. Missing telemetry or severe pressure selects serial execution. For parallel runs, workers share a fresh, checked-hash Python runtime and pytest bytecode cache. Project imports remain isolated. If preparation fails, tests run cold. No cache survives the clean checkout. Look for `pytest_counts` when pytest reports a summary and `replayed_diagnostics` for a group.
+Concurrent top-level `adaptive` deliveries on the same POSIX account queue their pytest phases. `delivery.timings.pytest_queue` records the wait. On macOS, `adaptive` uses memory headroom, recent swap activity, CPU count and system load. It caps a 16 GiB machine at three workers and larger machines at four. Missing telemetry or severe pressure selects serial execution. Parallel runs and serial runs with at least 40 protected Python files can prepare a fresh checked-hash bytecode cache for Python and pytest imports. Child processes can reuse these imports within the command. Look for `delivery.pytest_runtime` (`checked_hash` or `cold`). Project imports remain isolated. If preparation fails, tests run cold. No cache survives the clean checkout. Look for `pytest_counts` when pytest reports a summary and `replayed_diagnostics` for a group.
 
 Parallel delivery assigns whole files to workers. The targeted reproduction, full suite, protected-file checks and acceptance cases still run. A worker or test failure blocks delivery. No previous test result substitutes for a fresh run. Use `modai --inspect-run RUN_ID` to see `delivery.timings`, `pytest_workers` and `pytest_mode`. The recheck command prints its own measurements without changing the original report.
 
@@ -583,9 +597,19 @@ MODAI_PYTEST_TIMEOUT=900 modai --verify-delivery RUN_ID --trust-project-commands
 
 Teslimden önce MODAI yamayı temiz bir Git kopyasına uygular. Algılanan testleri, üst görevlerden gelen kabul örneklerini ve korunan dosyaları yeniden denetler. `--verify-delivery` aynı kontrolü model çağırmadan tekrarlar. Proje komutlarına yalnızca güvendiğin depolarda izin ver. Yama otomatik olarak asıl projeye uygulanmaz.
 
+### Kalıcı doğrulama belleği
+
+**Üst klasörün adı `build` olduğunda proje boş görünebiliyordu.** Auto Mode, `--probe-inputs` olmadan mevcut bir testle hem `ls` hem de `find` için hatayı tekrarladı. İki araç artık dışlama kurallarını proje köküne göre uyguluyor. MODAI konum kontrolünü sağlıyor ve modeli göreli yol ifadesi üretmeye yönlendiriyor.
+
+MODAI, temiz kopyada doğrulanmış Python incelemelerinden her proje dizini ve gizlilik profili için en fazla 64 oturumu ayrı bir dizinde tutar. Bu dizinde oturum kimliği ile kaynak yolunun ve son oturum kaydının özetleri bulunur. Başka projelerde 250 yeni oturum açılsa bile bu kayıtlar erişilebilir kalır. Asıl oturumu ve dışa aktarılan yamayı sakla. Bunlar kaybolur veya değişirse ilgili kayıt kullanılamaz.
+
+Aynı dosyada yeni bir düzenleme yapılırsa dört öncelikli testin en fazla ikisi geçmişte hata gösteren testlerden seçilir. Profil, dosya, korunan test ve yama özetleri denetlenir. Normal pytest hatalarını ortaya çıkaran testler de bu sıralamaya katılır. Desteklenen sınır kontrolleri ayrıca temiz teslimde yeniden çalışır. Yeni yamanın kabulü için tam paket yine geçmelidir.
+
+`modai --inspect-run RUN_ID` ile hangi testlerin hatırlandığını `pytest_impact` → `details.remembered` alanında görebilirsin. Yeniden çalıştırılan geçmiş kontroller `delivery.recalled_diagnostics` alanında gösterilir. [Deneyin yöntemi ve süreler](docs/experiments/verification-memory.md).
+
 ### Teslim süresini geçmişten öğrenme
 
-**16 GiB M1 Pro ile son deneme.** Auto Mode, LM Studio üzerinden Qwen2.5 Coder 1.5B ile önceki sürümde üç okuma ve arama hatasını düzeltti. Temiz kopyada 690 testin tamamı geçti. Sistem yükü nedeniyle tek işçi ve 900 saniye seçildi. Pytest aşaması 843,10 saniye sürdü. [Modelin ve MODAI’nin rolü, ölçümler ve sınırlar](docs/experiments/learned-delivery.md).
+**16 GiB M1 Pro ile önceki deneme.** Auto Mode, LM Studio üzerinden Qwen2.5 Coder 1.5B ile önceki sürümde üç okuma ve arama hatasını düzeltti. Temiz kopyada 690 testin tamamı geçti. Sistem yükü nedeniyle tek işçi ve 900 saniye seçildi. Pytest aşaması 843,10 saniye sürdü. [Modelin ve MODAI’nin rolü, ölçümler ve sınırlar](docs/experiments/learned-delivery.md).
 
 Temiz teslimin pytest süresini MODAI'nin belirlemesi için `MODAI_PYTEST_TIMEOUT` değişkenini tanımlama. Sistem proje dizini, gizlilik profili ve Python ortamına göre en fazla 12 süre ve zaman aşımı kaydı saklar. Aynı işçi sayısındaki ölçümlere öncelik verir. Zaman aşımını gereken sürenin alt sınırı olarak kullanır. Otomatik bütçe 600–900 saniyedir. Büyük paketlerde kaynak baskısı nedeniyle tek işçiye düşüldüğünde 900 saniye ayrılır. Açıkça verilen 1–900 saniyelik `MODAI_PYTEST_TIMEOUT` değeri tahmini geçersiz kılar. Görev için daha erken bir bitiş sınırı varsa o sınır korunur.
 
@@ -594,9 +618,11 @@ modai --performance
 modai --inspect-run RUN_ID
 ```
 
-Performans paneli son kaydedilen bütçeyi, başarılı örnek sürelerinin 90. yüzdelik değerini ve son zaman aşımlarının sayısını gösterir. Ayrıntılar için `delivery.pytest_budget`, `delivery.timings`, `delivery.recalled_diagnostics` ve adayın `pytest_impact` kontrolünü incele. Süre kayıtlarına kod veya test çıktısı yazılmaz.
+Performans paneli son temiz teslimin süresini, sonucunu ve tekrarlanan geçmiş kontrol sayısını gösterir. Ayrıca son kaydedilen bütçeyi, başarılı örnek sürelerinin 90. yüzdelik değerini ve son zaman aşımlarının sayısını gösterir. Ayrıntılar için `delivery.pytest_budget`, `delivery.timings`, `delivery.recalled_diagnostics` ve adayın `pytest_impact` kontrolünü incele. Süre kayıtlarına kod veya test çıktısı yazılmaz.
 
 ### Tam test paketini koruyarak teslimi hızlandırma
+
+16 GiB M1 Pro üzerinde aynı yama, tek işçi, 690 test ve üç ek kontrolle temiz teslim süresi bir karşılaştırmada **850,48 saniyeden 832,00 saniyeye** indi. Ölçülen fark %2,17. Sistem yükü iki koşuda değişti. [Ölçüm ayrıntıları](docs/experiments/verification-memory.md).
 
 **16 GiB M1 Pro ile önceki 604 testlik ölçüm.** Aynı Git sürümünde aynı yamayı 604 testle tekrar doğrulamak tek işçiyle 428,20 saniye, iki işçiyle 294,87 saniye sürdü. Bu karşılaştırmada süre %31,1 kısaldı. [Ölçüm yöntemi, sınırlamalar ve otonom onarım sonuçları](docs/experiments/parallel-delivery.md).
 
@@ -610,9 +636,11 @@ MODAI_DELIVERY_WORKERS=2 modai --verify-delivery RUN_ID --trust-project-commands
 MODAI_DELIVERY_WORKERS=1 modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
+**Temiz teslimde pytest zaman aşımına uğrarsa** yalıtılmış kopyayı ve oturum dizinini sakla. Aynı temiz proje dizininde `modai --inspect-run RUN_ID` ile sonucu incele. Test dosyaları birbirinden bağımsızsa ve yeterli boş bellek varsa yukarıdaki iki işçili komutu dene. MODAI, ilk Git sürümü ve yama özeti eşleştikten sonra modeli çağırmadan tüm testleri yeniden çalıştırır. İlk oturum zaman aşımı kaydını korur. Yeni komutun çıktısını ayrıca sakla. MODAI kendi deposunda tek işçiyle 900 saniyelik pytest sınırına ulaştı. Aynı yama iki işçiyle 719,64 saniyede 709 testin ve iki ek kontrolün tamamını geçti. [Tekrar doğrulama çıktısı](docs/experiments/delivery-709-recheck.json). Testin doğrulama koşulu başarısız olmuşsa bu kurtarma yolu kullanılamaz.
+
 Kalıcı seçim için depodaki `pytest.ini` dosyasına `[modai]` bölümü altında `delivery_workers = 2` ekleyip kaydet ve commit et. Ortam değişkeni önceliklidir. Bağımsız testler için 2–4 işçi seçebilirsin. Dosyalar arasında ortak veritabanı, port, oturum kaynağı veya sıra bağımlılığı varsa 1 kullan. macOS bellek baskısı algıladığında, iç içe işçi çalıştırıldığında veya xdist kullanılamadığında MODAI ek paralellik açmaz.
 
-Aynı POSIX hesabında eşzamanlı başlatılan `adaptive` teslimlerin pytest aşamaları sıraya girer. `delivery.timings.pytest_queue` bekleme süresini gösterir. macOS üzerinde `adaptive` kullanılabilir belleği, anlık takas etkinliğini, çekirdek sayısını ve sistem yükünü dikkate alır. Üst sınır 16 GiB bellekte üç, daha büyük sistemlerde dört işçidir. Ölçüm yoksa veya baskı yüksekse testler sırayla çalışır. Paralel çalışmada Python ve pytest için o teslime özel, kaynak özeti denetlenen bir bayt kodu önbelleği hazırlanır. Proje kodu bu hazırlığa girmez. Hazırlık başarısızsa testler önbelleksiz çalışır. Temiz kopya kaldırıldığında önbellek de silinir. Raporda pytest özeti varsa `pytest_counts`, toplu onarımda `replayed_diagnostics` alanını görebilirsin.
+Aynı POSIX hesabında eşzamanlı başlatılan `adaptive` teslimlerin pytest aşamaları sıraya girer. `delivery.timings.pytest_queue` bekleme süresini gösterir. macOS üzerinde `adaptive` kullanılabilir belleği, anlık takas etkinliğini, çekirdek sayısını ve sistem yükünü dikkate alır. Üst sınır 16 GiB bellekte üç, daha büyük sistemlerde dört işçidir. Ölçüm yoksa veya baskı yüksekse testler sırayla çalışır. Paralel çalışmalarda ve en az 40 korunan Python dosyası olan tek işçili çalışmalarda Python ve pytest için o teslime özel, kaynak özeti denetlenen bir bayt kodu önbelleği hazırlanabilir. Aynı komutun alt süreçleri bu önbelleği kullanabilir. `delivery.pytest_runtime` alanında `checked_hash` veya `cold` görünür. Proje kodu bu hazırlığa girmez. Hazırlık başarısızsa testler önbelleksiz çalışır. Temiz kopya kaldırıldığında önbellek de silinir. Raporda pytest özeti varsa `pytest_counts`, toplu onarımda `replayed_diagnostics` alanını görebilirsin.
 
 Aynı dosyanın testleri birlikte çalışır. Hatanın ilk görüldüğü koşullarda tekrar testi, tam paket, korunan dosya kontrolleri ve kabul örnekleri korunur. İşçi veya test hatası teslimi durdurur. `modai --inspect-run RUN_ID` ile ilk koşunun `delivery.timings`, `pytest_workers` ve `pytest_mode` alanlarına bakabilirsin. Yeniden doğrulama kendi ölçümünü ekrana yazdırır ve ilk raporu korur.
 

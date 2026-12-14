@@ -1,0 +1,54 @@
+{
+  "verdict": "PASS",
+  "sha256": "2225bc7f5c70c84be24a942ab87c6b24fc1daad9e0a4cd1cf63b42a3d9abf482",
+  "base_commit": "77a6115301c75e8b3fa7772a6658edde1c49aa8f",
+  "checks": [
+    {
+      "name": "pytest_replay",
+      "verdict": "PASS",
+      "errors": []
+    },
+    {
+      "name": "python_quality",
+      "verdict": "PASS",
+      "errors": []
+    },
+    {
+      "name": "pytest",
+      "verdict": "PASS",
+      "errors": []
+    },
+    {
+      "name": "test_integrity",
+      "verdict": "PASS",
+      "errors": []
+    }
+  ],
+  "commands": [
+    "pytest"
+  ],
+  "timings": {
+    "prepare": 1.943,
+    "pytest_replay": 6.378,
+    "pytest_queue": 0.0,
+    "pytest": 822.449
+  },
+  "replayed_diagnostics": 3,
+  "pytest_workers": 1,
+  "pytest_mode": "serial",
+  "pytest_budget": {
+    "seconds": 900,
+    "reason": "history",
+    "passed_samples": 1,
+    "p90_seconds": 841.441,
+    "recent_timeouts": 0,
+    "same_workers": true,
+    "effective_seconds": 900
+  },
+  "pytest_runtime": "checked_hash",
+  "timing_saved": true,
+  "pytest_counts": {
+    "passed": 690
+  },
+  "seconds": 832.002
+}

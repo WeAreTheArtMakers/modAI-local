@@ -1,5 +1,7 @@
 # MODAI Local · 12–14 Aralık 2026 deney raporu
 
+[Kalıcı doğrulama belleği, temiz teslim süresi ve çalışma dizini hataları](verification-memory.md)
+
 [Öğrenilen teslim süresi, bağımlılık sırası ve yeni karşı örnekler](learned-delivery.md)
 
 [Toplu teslim, uyarlamalı test çalıştırma ve arama araçlarında üç düzeltme](batched-delivery.md)
