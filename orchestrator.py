@@ -2318,8 +2318,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 review = ask(get_workspace(), state, self.settings, "review",
                              lambda: self._save_state(run_dir, state), self.deadline, patch=candidate)
                 if not review or review["decision"] != "approve":
+                    decision = state.get("opinions", {}).get("review", {}).get("decision", "unavailable")
                     state.update(status="needs_attention", phase="cloud_review",
-                                 final="Cloud review withheld approval. No patch exported.")
+                                 final=f"Cloud review: {decision}. No patch exported. Inspect run {run_dir.name}.")
                     self._last_harness_status = "needs_attention"
                     self._save_state(run_dir, state)
                     return state["final"]

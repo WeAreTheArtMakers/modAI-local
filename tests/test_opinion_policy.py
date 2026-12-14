@@ -53,7 +53,16 @@ def invoke(case, calls, output="approve", patch=b"diff --git a/a.py b/a.py\n+fix
             return dict(
                 prompt_eval_count=90,
                 eval_count=10,
-                message=dict(content=json.dumps(dict(decision=output, note="Review result"))),
+                message=dict(
+                    content=json.dumps(
+                        dict(
+                            decision=output.removeprefix("long_"),
+                            note="Review result"
+                            if output not in {"long_approve", "long_block"}
+                            else "x" * 887,
+                        )
+                    )
+                ),
             )
 
     return consult.ask(
@@ -141,3 +150,19 @@ def test_help_only_after_repeated_real_failure(case):
     assert consult.needs_help(state)
     state["verification"]["checks"].append(dict(name="test_integrity", verdict="FAIL"))
     assert not consult.needs_help(state)
+
+
+def test_verbose_objection_is_retained_but_never_weaken_the_approval_gate(case):
+    row = invoke(case, [], "long_block")
+    assert row["decision"] == "block" and len(row["note"]) == 600
+
+
+def test_oversize_approval_remains_invalid(case):
+    assert invoke(case, [], "long_approve") is None
+    assert case[1]["opinions"]["review"]["decision"] == "invalid"
+
+
+def test_partial_task_does_not_receive_review_approval(case):
+    calls = []
+    case[1]["task"] = "a" * 421
+    assert invoke(case, calls) is None and not calls
