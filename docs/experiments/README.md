@@ -1,5 +1,7 @@
 # MODAI Local · 12–14 Aralık 2026 deney raporu
 
+[MODAI 5.10.0, dosyalar arası onarım belleği ve yerel model karşılaştırması](dependency-memory-5100.md)
+
 [MODAI 5.9.0, onarım koşulları, geri çekilen öneriler ve aynı satırda iki farklı çözüm](repair-context-590.md)
 
 [MODAI 5.8.0, başarılı onarımlardan öğrenen çözüm seçimi ve üç modelle doğrulama](solution-selection-580.md)

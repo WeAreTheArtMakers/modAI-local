@@ -84,6 +84,23 @@ modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
 
 Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
 
+## Cross-file repair memory in 5.10.0
+
+Suppose `calc.py` imports `KEY` from `fields.py`, which gets the value from `settings.py`. Changing just `settings.py` can make yesterday's edit wrong. Local Auto Mode and `--repair-search` now group verified Python edits by the local modules they import, including indirect imports. In a four-commit example the two versions needed opposite edits. On each return visit the first candidate passed clean replay.
+
+```bash
+# Use a clean, trusted Python repository with a reproducible failure.
+modai --repair-search --trust-project-commands --allow-write --search-budget 8
+# Inspect a saved Auto Mode run.
+modai --inspect-run RUN_ID
+```
+
+Look for `dependency_changed` in `solution_memory.reason` or `repair_memory.conditions`. It means the current function matches but no verified import snapshot matches. Old evidence without an import snapshot cannot rank an edit on its own. `exact` still requires verification. Set `MODAI_REPAIR_LEARNING=0` to opt out.
+
+MODAI parses static Python imports in the project root and `src/` without loading project modules. It stores a digest. If the scan encounters a linked, unreadable or oversized dependency or exceeds its limits, normal search continues without that recommendation. Runtime imports, environment variables and installed package versions can still change behavior. [Measurements, limits and reproduction steps](docs/experiments/dependency-memory-5100.md).
+
+[Support MODAI on GitHub Sponsors](https://github.com/sponsors/WeAreTheArtMakers)
+
 ## When MODAI can reuse a repair in 5.9.0
 
 The same line can need different fixes when an earlier statement changes. In a small Python project, the same failing test needed `n + 2` in one version and `n + 4` in another. With a one-candidate budget, 5.9.0 selected the correct edit on both return visits. [Read the experiment and its limits](docs/experiments/repair-context-590.md).
@@ -663,6 +680,14 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+### 5.10.0 ile dosyalar arası proje belleği
+
+`calc.py`, `fields.py` üzerinden `settings.py` içindeki bir değeri kullanıyorsa yalnızca ayar dosyasındaki değişiklik bile doğru çözümü değiştirebilir. Yerel Auto Mode ve `--repair-search` artık doğrudan ve dolaylı Python bağımlılıklarını karşılaştırıyor. Öncelik kararı için ek bir model çağrısı gerekmiyor.
+
+Güvendiğin temiz bir Git deposunda `modai --repair-search --trust-project-commands --allow-write --search-budget 8` komutunu kullanabilirsin. `solution_memory.reason` veya `modai --inspect-run RUN_ID` içindeki `repair_memory.conditions` alanında `dependency_changed` görürsen MODAI uygun bir bağımlılık kaydı bulamamıştır. Normal arama devam eder. `MODAI_REPAIR_LEARNING=0` bu sıralamayı kapatır.
+
+Kök dizindeki ve `src/` altındaki statik Python içe aktarmaları izlenir. Çalışma anında seçilen modüller, haricî paket sürümleri ve ortam değişkenleri kapsam dışındadır. [Deney sonuçları ve sınırlar](docs/experiments/dependency-memory-5100.md) · [MODAI'yi destekle](https://github.com/sponsors/WeAreTheArtMakers)
 
 ### 5.9.0 ile çözümün geçerli olduğu koşulları hatırlama
 
