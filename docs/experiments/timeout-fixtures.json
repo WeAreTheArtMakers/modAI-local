@@ -1,0 +1,154 @@
+[
+  {
+    "sha256": "2189bd83dbcdc7d5b79aa035a4f3686efab2be839ee8e9e20b969d66fced58f0",
+    "total_seconds": 60.706,
+    "recovered_from_timeout": false,
+    "attempts": [
+      {
+        "verdict": "FAIL",
+        "seconds": 30.044,
+        "timings": {
+          "prepare": 6.816,
+          "pytest_queue": 0.005,
+          "pytest": 19.412
+        },
+        "pytest_workers": 1,
+        "pytest_mode": "system pressure",
+        "pytest_budget": {
+          "seconds": 19,
+          "reason": "environment",
+          "passed_samples": 0,
+          "p90_seconds": null,
+          "recent_timeouts": 0,
+          "same_workers": false,
+          "effective_seconds": 19
+        },
+        "pytest_timed_out": true
+      },
+      {
+        "verdict": "FAIL",
+        "seconds": 29.639,
+        "timings": {
+          "prepare": 7.623,
+          "pytest_queue": 0.012,
+          "pytest": 18.334
+        },
+        "pytest_workers": 2,
+        "pytest_mode": "loadfile",
+        "pytest_budget": {
+          "seconds": 19,
+          "reason": "environment",
+          "passed_samples": 0,
+          "p90_seconds": null,
+          "recent_timeouts": 1,
+          "same_workers": false,
+          "effective_seconds": 19
+        },
+        "pytest_timed_out": true
+      }
+    ]
+  },
+  {
+    "sha256": "2189bd83dbcdc7d5b79aa035a4f3686efab2be839ee8e9e20b969d66fced58f0",
+    "total_seconds": 128.491,
+    "recovered_from_timeout": true,
+    "attempts": [
+      {
+        "verdict": "FAIL",
+        "seconds": 84.723,
+        "timings": {
+          "prepare": 5.037,
+          "pytest_queue": 0.004,
+          "pytest": 75.582
+        },
+        "pytest_workers": 1,
+        "pytest_mode": "system pressure",
+        "pytest_budget": {
+          "seconds": 75,
+          "reason": "environment",
+          "passed_samples": 0,
+          "p90_seconds": null,
+          "recent_timeouts": 0,
+          "same_workers": false,
+          "effective_seconds": 75
+        },
+        "pytest_timed_out": true
+      },
+      {
+        "verdict": "PASS",
+        "seconds": 42.752,
+        "timings": {
+          "prepare": 5.83,
+          "pytest_queue": 0.002,
+          "pytest": 32.728
+        },
+        "pytest_workers": 2,
+        "pytest_mode": "loadfile",
+        "pytest_budget": {
+          "seconds": 75,
+          "reason": "environment",
+          "passed_samples": 0,
+          "p90_seconds": null,
+          "recent_timeouts": 1,
+          "same_workers": false,
+          "effective_seconds": 75
+        },
+        "pytest_counts": {
+          "passed": 2
+        }
+      }
+    ]
+  },
+  {
+    "sha256": "2189bd83dbcdc7d5b79aa035a4f3686efab2be839ee8e9e20b969d66fced58f0",
+    "total_seconds": 86.772,
+    "recovered_from_timeout": true,
+    "attempts": [
+      {
+        "verdict": "FAIL",
+        "seconds": 77.585,
+        "timings": {
+          "prepare": 0.736,
+          "pytest_queue": 0.001,
+          "pytest": 75.206
+        },
+        "pytest_workers": 1,
+        "pytest_mode": "system pressure",
+        "pytest_budget": {
+          "seconds": 75,
+          "reason": "environment",
+          "passed_samples": 0,
+          "p90_seconds": null,
+          "recent_timeouts": 0,
+          "same_workers": false,
+          "effective_seconds": 75
+        },
+        "pytest_timed_out": true
+      },
+      {
+        "verdict": "PASS",
+        "seconds": 8.161,
+        "timings": {
+          "prepare": 1.514,
+          "pytest_queue": 0.002,
+          "pytest": 5.942
+        },
+        "pytest_workers": 2,
+        "pytest_mode": "loadfile",
+        "pytest_budget": {
+          "seconds": 75,
+          "reason": "environment",
+          "passed_samples": 0,
+          "p90_seconds": null,
+          "recent_timeouts": 1,
+          "same_workers": false,
+          "effective_seconds": 75
+        },
+        "pytest_counts": {
+          "passed": 2
+        },
+        "pytest_timed_out": false
+      }
+    ]
+  }
+]

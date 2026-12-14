@@ -1,5 +1,7 @@
 # MODAI Local · 12–14 Aralık 2026 deney raporu
 
+[Kaynak durumuna göre tekrar, iki satır hatası ve bulut modellerinde kod kalitesi](timeout-retry.md)
+
 [Kalıcı doğrulama belleği, temiz teslim süresi ve çalışma dizini hataları](verification-memory.md)
 
 [Öğrenilen teslim süresi, bağımlılık sırası ve yeni karşı örnekler](learned-delivery.md)

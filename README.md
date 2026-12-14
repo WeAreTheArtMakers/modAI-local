@@ -232,6 +232,14 @@ On the next edit, up to two previously relevant tests get priority within the fo
 
 Use `modai --inspect-run RUN_ID` to see `pytest_impact` → `details.remembered` when tests were recalled and `delivery.recalled_diagnostics` when earlier checks were replayed. [Reproduction and timing report](docs/experiments/verification-memory.md).
 
+### One automatic retry after a pytest timeout
+
+In a trusted, isolated Auto Mode run, MODAI saves the first timeout before checking macOS memory, swap activity, CPU load and the remaining task time. If pytest is the only project command and its process timeout is the only failure, MODAI can run the same patch **once more** in a fresh Git copy. It checks the original commit, patch hash and protected tests, then runs the entire suite without another model call. An assertion failure, a worker crash or a timeout message printed by a test cannot trigger this retry.
+
+The task deadline stays fixed. Adaptive retries use at most two workers. Missing telemetry, sustained pressure or too little time leaves the candidate for inspection. Set `MODAI_DELIVERY_RETRY=0` to turn this off. Use `modai --inspect-run RUN_ID` to check `delivery.first_attempt`, `recovered_from_timeout`, `total_seconds` or `retry_skipped`. Only a complete pass allows export.
+
+**Self-review without `--probe-inputs`.** A new check reproduced two errors in `read` and `grep`. Embedded form feeds and Unicode separators could change line numbers or clip a match. The harness generated the examples and applied the local model's choice of line handling. Under pressure, Auto Mode skipped the retry. A separate two-worker recheck of the same patch passed 724 tests and both examples in 528.61 seconds. [Self-review, controlled recovery and cloud comparison](docs/experiments/timeout-retry.md).
+
 ### How MODAI learns a delivery timeout
 
 **Earlier self-review on a 16 GiB M1 Pro.** With LM Studio and Qwen2.5 Coder 1.5B, Auto Mode repaired three read and search bugs on the previous revision. The full 690-test suite passed in a clean copy. System load led to one worker and a 900-second budget. The pytest stage took 843.10 seconds. [See what the model and harness each did](docs/experiments/learned-delivery.md).
@@ -261,7 +269,7 @@ MODAI_DELIVERY_WORKERS=2 modai --verify-delivery RUN_ID --trust-project-commands
 MODAI_DELIVERY_WORKERS=1 modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
-**If a clean pytest delivery times out**, keep the original isolated checkout and its run directory. In the same clean repository, inspect `modai --inspect-run RUN_ID`. For independent test modules, try the two-worker command above when there is enough free memory. MODAI compares the original commit and patch fingerprint before rechecking the full suite. It does not need another model call. Save the new output separately because the first report keeps its timeout status. In a self-review, the serial run hit its 900-second pytest budget. The same patch then passed all 709 tests and both additional checks with two workers in 719.64 seconds. [Recheck output](docs/experiments/delivery-709-recheck.json). A test assertion failure needs a repair and cannot use this timeout recovery path.
+**If the timeout remains unresolved**, keep the original isolated checkout and run directory. Inspect `modai --inspect-run RUN_ID`. Once memory pressure eases, run one of the commands above from the same clean repository. Use two workers only for independent test modules. The manual recheck preserves the original report, so save the new output separately. [Earlier two-worker recovery of 709 tests](docs/experiments/delivery-709-recheck.json).
 
 To opt in for a repository, commit a `[modai]` section with `delivery_workers = 2` in the root `pytest.ini`. The environment setting takes precedence. Choose 2–4 workers for independent modules. Keep 1 for suites that share ports, databases, session fixtures or ordering across files. On macOS, detected memory pressure can reduce the count to one. MODAI also avoids nested workers and falls back to the original command when xdist is unavailable.
 
@@ -452,6 +460,17 @@ modai --cloud-coder --internet --allow-cloud --allow-write \
 
 **Data and cost** · `--cloud-coder` sends the task, coding instructions, project context, file excerpts and tool results to the configured provider. Review the project for confidential data first. Redaction is best effort. Each advisor can add a paid call. Usage is checked after responses and concurrent calls can exceed a limit. Check provider billing independently. This mode uses an isolated checkout and protected tests. It requires separate project-command trust for tests. It cannot be combined with low-memory mode, offline queues, background jobs or local orchestra mode. To resume, repeat the authorization flags and the same provider, model, project and auto-mode choice with `--resume RUN_ID` in place of the prompt. Keep the token budget above recorded usage. The local and hybrid paths remain available without `--cloud-coder`.
 
+### Compare cloud coding quality
+
+Run either command from the MODAI source directory. The first uses configured API keys. The second uses signed-in Codex and Claude CLIs. Both can consume quota. Use `--provider openai` or `--provider anthropic` for one model. Set `MODAI_CODEX_CLI` to a compatible Codex executable if needed.
+
+```bash
+python -m scripts.benchmark_cloud --transport api --allow-cloud
+python -m scripts.benchmark_cloud --transport cli --allow-cloud
+```
+
+The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
+
 ## Gece modu ve yerel kodlama
 
 Terminalde proje dizinine geçip `modai` yaz. [Yerel kalibrasyon](#yerel-modeli-ölç-ve-otomatik-seç) veya [belge araştırması](#kodlamadan-önce-güncel-belge-araştırması) ile başlayabilirsin.
@@ -607,6 +626,14 @@ Aynı dosyada yeni bir düzenleme yapılırsa dört öncelikli testin en fazla i
 
 `modai --inspect-run RUN_ID` ile hangi testlerin hatırlandığını `pytest_impact` → `details.remembered` alanında görebilirsin. Yeniden çalıştırılan geçmiş kontroller `delivery.recalled_diagnostics` alanında gösterilir. [Deneyin yöntemi ve süreler](docs/experiments/verification-memory.md).
 
+### Pytest zaman aşımından sonra otomatik doğrulama
+
+İzin verdiğin yalıtılmış Auto Mode görevinde MODAI ilk sonucu kaydeder. Projenin tek test komutu pytest ise ve yalnızca bu süreç zaman aşımına uğradıysa macOS bellek durumunu, takas hareketini, işlemci yükünü ve kalan süreyi denetler. Koşullar uygunsa **bir kez** yeni bir Git kopyası açar. İlk sürümü, yama özetini ve korunan testleri denetler. Modeli çağırmadan tüm testleri çalıştırır. Başarısız bir doğrulama koşulu, işçi çökmesi veya testin yazdırdığı zaman aşımı mesajı tekrarı başlatmaz.
+
+Görev süresi uzamaz. Uyarlamalı tekrarda en fazla iki işçi kullanılır. Ölçüm alınamazsa, yük yüksekse veya süre yetmezse aday saklanır. `MODAI_DELIVERY_RETRY=0` otomatik tekrarı kapatır. `modai --inspect-run RUN_ID` çıktısında `delivery.first_attempt`, `recovered_from_timeout`, `total_seconds` ve varsa `retry_skipped` alanlarını incele. Yama ancak tüm kontroller geçince dışa aktarılır.
+
+**MODAI kendi kodunu `--probe-inputs` olmadan inceledi.** Yeni denetim, `read` ve `grep` araçlarında bazı özel karakterlerin satır numaralarını kaydırdığını veya eşleşmeyi kestiğini gösterdi. Örnekleri MODAI üretti, yerel modelin seçtiği satır okuma kuralını uyguladı. Kaynak baskısı yüzünden Auto Mode tekrarı atladı. Ayrı başlatılan iki işçili doğrulamada aynı yama 724 testi ve iki örneği 528,61 saniyede geçti. [Onarım, kontrollü kurtarma ve bulut ölçümleri](docs/experiments/timeout-retry.md).
+
 ### Teslim süresini geçmişten öğrenme
 
 **16 GiB M1 Pro ile önceki deneme.** Auto Mode, LM Studio üzerinden Qwen2.5 Coder 1.5B ile önceki sürümde üç okuma ve arama hatasını düzeltti. Temiz kopyada 690 testin tamamı geçti. Sistem yükü nedeniyle tek işçi ve 900 saniye seçildi. Pytest aşaması 843,10 saniye sürdü. [Modelin ve MODAI’nin rolü, ölçümler ve sınırlar](docs/experiments/learned-delivery.md).
@@ -636,7 +663,7 @@ MODAI_DELIVERY_WORKERS=2 modai --verify-delivery RUN_ID --trust-project-commands
 MODAI_DELIVERY_WORKERS=1 modai --verify-delivery RUN_ID --trust-project-commands
 ```
 
-**Temiz teslimde pytest zaman aşımına uğrarsa** yalıtılmış kopyayı ve oturum dizinini sakla. Aynı temiz proje dizininde `modai --inspect-run RUN_ID` ile sonucu incele. Test dosyaları birbirinden bağımsızsa ve yeterli boş bellek varsa yukarıdaki iki işçili komutu dene. MODAI, ilk Git sürümü ve yama özeti eşleştikten sonra modeli çağırmadan tüm testleri yeniden çalıştırır. İlk oturum zaman aşımı kaydını korur. Yeni komutun çıktısını ayrıca sakla. MODAI kendi deposunda tek işçiyle 900 saniyelik pytest sınırına ulaştı. Aynı yama iki işçiyle 719,64 saniyede 709 testin ve iki ek kontrolün tamamını geçti. [Tekrar doğrulama çıktısı](docs/experiments/delivery-709-recheck.json). Testin doğrulama koşulu başarısız olmuşsa bu kurtarma yolu kullanılamaz.
+**Zaman aşımı giderilemediyse** yalıtılmış kopyayı ve oturum dizinini sakla. `modai --inspect-run RUN_ID` ile sonucu incele. Bellek baskısı azaldığında aynı temiz proje dizininde yukarıdaki komutlardan birini çalıştır. İki işçiyi yalnızca birbirinden bağımsız test dosyalarında kullan. Elle doğrulama ilk kaydı koruduğu için yeni çıktıyı ayrıca sakla. [709 testin iki işçiyle geçtiği önceki deney](docs/experiments/delivery-709-recheck.json).
 
 Kalıcı seçim için depodaki `pytest.ini` dosyasına `[modai]` bölümü altında `delivery_workers = 2` ekleyip kaydet ve commit et. Ortam değişkeni önceliklidir. Bağımsız testler için 2–4 işçi seçebilirsin. Dosyalar arasında ortak veritabanı, port, oturum kaynağı veya sıra bağımlılığı varsa 1 kullan. macOS bellek baskısı algıladığında, iç içe işçi çalıştırıldığında veya xdist kullanılamadığında MODAI ek paralellik açmaz.
 
@@ -745,6 +772,17 @@ modai --cloud-coder --internet --allow-cloud --allow-write --advisors 3 \
 ```
 
 İkinci komut için önce `/cloud setup` ile sağlayıcıyı yapılandır. `--cloud-coder` görevle birlikte proje bağlamını, dosya bölümlerini ve araç çıktılarını seçtiğin API'ye iletir. Hassas projelerde yerel modu kullan. Bütçe denetimi yanıtlar geldikçe yapılır. Eşzamanlı istekler sınırı aşabilir. [API ayarları ve devam ettirme](#use-an-api-model-as-the-writer).
+
+### Bulut modellerinin kod kalitesini karşılaştır
+
+MODAI kaynak dizininde aşağıdaki komutlardan birini kullan. İlki yapılandırılmış API anahtarlarıyla, ikincisi oturum açılmış Codex ve Claude komut satırı araçlarıyla çalışır. İkisi de kota harcayabilir. Tek sağlayıcı için `--provider openai` veya `--provider anthropic` ekle. Gerekiyorsa uyumlu Codex çalıştırılabilir dosyasını `MODAI_CODEX_CLI` ile seç.
+
+```bash
+python -m scripts.benchmark_cloud --transport api --allow-cloud
+python -m scripts.benchmark_cloud --transport cli --allow-cloud
+```
+
+Karşılaştırma, proje dosyalarını eklemeden `gpt-6.3-astra` ve `claude-opus-5-5` için aynı iki işlevi ister. Üretilen kodu sınırlandırılmış bir alt süreçte çalıştırır. Geçici bir ortam kullan. İstek süresini, bildirilen token sayılarını, 38 işlevsel kontrolü, aynı kontrollerin yalnızca izin verilen yerleşik işlevlerle sonucunu ve üç ek geçersiz girdiyi karşılaştır. Sonucu modele atfetmeden önce `model_confirmed` alanını denetle. [Ölçülen sonuçlar ve sınırlar](docs/experiments/timeout-retry.md).
 
 ### İsteğe bağlı bulut desteği
 
