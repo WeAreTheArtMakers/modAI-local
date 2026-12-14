@@ -7,6 +7,7 @@ from statistics import median
 
 from modai.core.project_history import tested_runs, verified
 from modai.core.work_plan import language
+from modai.models.experience import ProjectExperience
 
 def capabilities(workspace, runs):
     groups = defaultdict(list)
@@ -26,7 +27,8 @@ def capabilities(workspace, runs):
 
 
 
-def observations(workspace, runs, category, lang, targets, oracle=None, *, cloud=False):
+def observations(workspace, runs, category, lang, targets, oracle=None, *, cloud=False,
+                 experience=None):
     """One bounded read. Time and quality must refer to the same scope and writer."""
     paths = {Path(p) for p in targets}
     folders = {p.parent for p in paths if p.parent != Path(".")}
@@ -37,6 +39,8 @@ def observations(workspace, runs, category, lang, targets, oracle=None, *, cloud
         if (plan.get("category") != category or model.startswith("cloud:") != cloud
                 or (cloud and (not state.get("isolated") or state.get("advisors")))):
             continue
+        if experience is not None:
+            experience.observe(state, changes)
         scopes = ["project"]
         same_language = lang != "unknown" and language(changes) == lang
         if same_language:
@@ -91,10 +95,14 @@ def cloud_plan(workspace, runs, task, candidates):
         raise ValueError("Specify 1–8 --cloud-candidate provider:model values")
     pool = ["cloud:" + name for name in names]
     category, lang = task_category(task), task_language(task)
-    recent, scope, times = observations(workspace, runs, category, lang, FILE.findall(task), cloud=True)
+    experience = ProjectExperience(task, pool, cloud=True)
+    recent, scope, times = observations(workspace, runs, category, lang, FILE.findall(task),
+                                        cloud=True, experience=experience)
+    decision = experience.decision()
     ranked = measured_ranking(pool, category, recent, durations=times, cloud=True)
-    return dict(primary=ranked[0]["model"] if ranked else pool[0], category=category, language=lang,
+    return dict(primary=decision["selected"] or (ranked[0]["model"] if ranked else pool[0]),
+                category=category, language=lang, experience=decision,
                 review="", fallback="", switched=False, ranking=ranked,
-                selection="measured" if ranked else "first_allowed",
+                selection="verified_experience" if decision["selected"] else "measured" if ranked else "first_allowed",
                 project_scope={m: scope[m] for m in pool if m in scope},
                 project_results={m: [sum(recent[m]), len(recent[m])] for m in pool if m in recent})

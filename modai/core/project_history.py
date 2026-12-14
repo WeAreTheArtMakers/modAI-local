@@ -12,6 +12,10 @@ from modai.security import redact, secure_atomic_text, sensitive_path
 
 TESTS = {"acceptance", "pytest", "pytest_impact", "go test", "cargo test", "browser_quality", "npm test", "pnpm test", "yarn test", "bun test"}
 
+# Only skip known foreign workspaces in this process. Never cache a verdict,
+# patch, prompt or the contents of a state file.
+_WORKSPACES: dict[tuple, int] = {}
+
 
 def _notes_path(workspace: Path) -> Path:
     key = hashlib.sha256(str(workspace.resolve()).encode()).hexdigest()
@@ -34,19 +38,33 @@ def decisions(workspace: Path, note: str | None = None) -> list[str]:
 
 
 def history(workspace: Path, runs: Path):
+    for _, state in _entries(workspace, runs):
+        yield state
+
+
+def _entries(workspace: Path, runs: Path):
     key = str(workspace.resolve())
     for directory in sorted(runs.glob("*"), reverse=True)[:250]:
         path = directory / "state.json"
         try:
-            if directory.is_symlink() or path.is_symlink() or path.stat().st_size > 2_000_000:
+            if directory.is_symlink() or path.is_symlink():
+                continue
+            stat = path.stat()
+            stamp = (stat.st_dev, stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size)
+            if stat.st_size > 2_000_000 or _WORKSPACES.get(stamp, hash(key)) != hash(key):
                 continue
             state = json.loads(path.read_text(encoding="utf-8"))
-            if (isinstance(state, dict) and state.get("workspace") == key
+            if not isinstance(state, dict) or not isinstance(state.get("workspace"), str):
+                continue
+            if len(_WORKSPACES) >= 2048:
+                _WORKSPACES.clear()
+            _WORKSPACES[stamp] = hash(state["workspace"])
+            if (state["workspace"] == key
                     and state.get("engine") == "coding-harness"
                     and state.get("status") in ("completed", "needs_attention")
                     and isinstance(state.get("verification"), dict)):
-                yield state
-        except (OSError, ValueError):
+                yield directory, state
+        except (OSError, ValueError, RecursionError):
             continue
 
 
@@ -118,8 +136,14 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
     last_budget = None
     last_delivery = None
     last_routing = None
+    last_choice = None
     for state in history(workspace, runs):
         try:
+            plan = state.get("model_plan", {})
+            if (last_choice is None and isinstance(plan, dict)
+                    and plan.get("selection") == "verified_experience"
+                    and isinstance(plan.get("experience"), dict)):
+                last_choice = plan["experience"]
             if last_routing is None and isinstance(state.get("adaptive_routing"), dict):
                 last_routing = state["adaptive_routing"]
             delivery = state.get("delivery") or {}
@@ -130,7 +154,6 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
                     last_delivery = delivery
             seconds = float(state.get("elapsed_seconds", state.get("metrics", {}).get("wall_seconds", 0)))
             tokens = int(state["usage"]["local_tokens"])
-            plan = state.get("model_plan", {})
             label = str(state["model"])
             if plan.get("switched"):
                 label = f"{plan['primary']} → {label}"
@@ -146,6 +169,13 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
                      f"{sum(row[2] for row in rows):,}")
     if not groups:
         lines.append("Bu projede kayıt yok." if tr else "No runs for this project.")
+    if last_choice:
+        scope = last_choice.get("scope")
+        model = last_choice.get("selected")
+        labels = {"file": "dosya", "directory": "klasör", "language": "dil", "scenario": "senaryo"}
+        if isinstance(scope, str) and scope in labels and isinstance(model, str):
+            title = "Son proje deneyimi seçimi" if tr else "Last verified selection"
+            lines.append(f"{title} · {model} · {labels[scope] if tr else scope}")
     if last_routing:
         writers = last_routing.get("writers")
         if isinstance(writers, dict):
@@ -198,13 +228,53 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
     return lines
 
 
+def _delivered(state, directory):
+    """Bind the recorded outcome to this specific run, base and patch bytes."""
+    report = state["delivery"]
+    path = directory / "changes.patch"
+    try:
+        if (not state.get("base_commit") or report.get("base_commit") != state["base_commit"]
+                or state.get("patch") != str(path) or path.is_symlink()
+                or not path.is_file() or not 0 < path.stat().st_size <= 1_000_000):
+            return False
+        return hashlib.sha256(path.read_bytes()).hexdigest() == report.get("sha256")
+    except OSError:
+        return False
+
+
+def _test_verdict(evidence, passed):
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("checks"), list):
+        return False
+    expected = "PASS" if passed else "FAIL"
+    if evidence.get("verdict") != expected:
+        return False
+    found = False
+    for check in evidence["checks"]:
+        if not isinstance(check, dict) or not isinstance(check.get("name"), str):
+            return False
+        details = check.get("details") or {}
+        verdict = check.get("verdict", expected)
+        if (not isinstance(details, dict) or details.get("timed_out") or check.get("timed_out")
+                or (verdict == "FAIL" and (passed or check["name"] in {"project_commands", "test_integrity"}
+                    or re.search(r"timed?\s*out", str(check.get("errors", [])), re.I)))):
+            return False
+        if (check["name"] in TESTS or check["name"] == "pytest_replay") and verdict == expected:
+            found = True
+    return found
+
+
 def tested_runs(workspace: Path, runs: Path, *, cloud=False):
     """Share a single evidence rule between automatic routing and the capability table."""
-    for state in history(workspace, runs):
+    seen = set()
+    for directory, state in _entries(workspace, runs):
         plan = state.get("model_plan")
         if (not isinstance(plan, dict) or not state.get("write_allowed")
                 or bool(state.get("cloud_allowed")) != cloud or bool(state.get("cloud_coder")) != cloud
-                or plan.get("review") or plan.get("switched") or not isinstance(state.get("model"), str)):
+                or (cloud and state.get("auto_mode") and state.get("cloud_model_confirmed") is not True)
+                or plan.get("review") or plan.get("switched") or plan.get("pressure_switch")
+                or state.get("advisors") or state.get("opinions") or state.get("inherited_paths")
+                or state.get("mode") == "orchestra" or not isinstance(state.get("model"), str)
+                or plan.get("primary", state["model"]) != state["model"]):
             continue
         delivery = state.get("delivery") or {}
         if (not isinstance(delivery, dict) or delivery.get("pytest_timed_out")
@@ -215,14 +285,19 @@ def tested_runs(workspace: Path, runs: Path, *, cloud=False):
         evidence = state["verification"]
         if isinstance(previous, dict) and evidence.get("verdict") == "MISSING":
             evidence = previous.get("failed_checks", evidence)
-        if not isinstance(evidence, dict) or not isinstance(evidence.get("checks"), list):
+        passed = verified(state)
+        if not _test_verdict(evidence, passed):
             continue
-        if not verified(state) and evidence.get("verdict") != "FAIL":
-            continue
-        if not any(isinstance(c, dict) and c.get("name") in TESTS
-                   and c.get("verdict", evidence.get("verdict")) in ("PASS", "FAIL")
-                   for c in evidence["checks"]):
-            continue
+        if passed and state.get("isolated") and (state.get("auto_mode") or state.get("patch")
+                                                 or delivery.get("sha256")):
+            if not _delivered(state, directory):
+                continue
+            if state.get("auto_mode") and not _test_verdict(delivery, True):
+                continue
+            key = state["model"], state["base_commit"], delivery["sha256"]
+            if not isinstance(state["base_commit"], str) or key in seen:
+                continue
+            seen.add(key)
         paths = evidence.get("changed_paths") or state.get("changed_paths") or []
         yield state, paths if isinstance(paths, list) else []
 

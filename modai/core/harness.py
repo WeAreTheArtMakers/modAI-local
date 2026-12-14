@@ -427,12 +427,24 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self, exc: Exception, report: Any, turns: int, completion_candidate: bool = False
     ) -> HarnessResult:
         """Only mark 'completed' on timeout when the model already declared done."""
-        detail = f"{type(exc).__name__}: {exc}"
+        from providers import MissingAPIKey
+        if isinstance(exc, MissingAPIKey):
+            self.service_error = "missing_api_key"
+            return self._result(
+                "needs_attention",
+                "Missing cloud API key. Configure the provider with /cloud setup in "
+                "modai --shell. The session is preserved. Resume with the same "
+                "provider, model and cloud authorization flags.",
+                report,
+                turns,
+            )
+        cloud = getattr(self.runtime, "provider", None) == "cloud"
+        detail = type(exc).__name__ if cloud else f"{type(exc).__name__}: {exc}"
         if completion_candidate and report is not None and report.verdict == "PASS":
             return self._result(
                 "completed",
                 "Changes were saved and deterministic quality gates passed; "
-                "the local model timed out only while producing its final summary.",
+                "the model request failed only while producing its final summary.",
                 report,
                 turns,
             )
@@ -444,9 +456,11 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             self.retry_after = getattr(exc, "retry_after", None) or 0
         return self._result(
             "needs_attention",
-            "The local model request failed. "
-            "All file changes and the session checkpoint were preserved; "
-            "resume with `modai --resume` when the local model server is ready. " + detail,
+            ("The cloud model request failed. The checkpoint was preserved. "
+             "Resume with the same cloud authorization flags. " if cloud else
+             "The local model request failed. "
+             "All file changes and the session checkpoint were preserved; "
+             "resume with `modai --resume` when the local model server is ready. ") + detail,
             report,
             turns,
         )
@@ -699,7 +713,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             response = None
             recovered_constants = False
             scoped_lookup = False
-            if (turns == 1 and (not resume or self.recheck_lookup) and not steering_items and not unguided_review
+            if (turns == 1 and (not resume or self.recheck_lookup) and not steering_items
+                    and (not unguided_review or self.guided_only or self.recheck_lookup)
                     and self.review_enabled and self.open_review and self.confirm_repair
                     and not self.coding_tools.mutated_paths and not self.session.pending()
                     and self.allow_project_commands and self.coding_tools.protected

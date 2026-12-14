@@ -403,3 +403,33 @@ def test_local_gguf_early_release_requires_active_server():
     assert tracker.release_for_tests(client, None, None)
     assert not tracker.release_for_tests(client, None, None)
     client.close.assert_called_once_with()
+
+
+def test_protected_keyerror_in_membership_rejects_condition_rewrite(tmp_path):
+    root = tmp_path.resolve()
+    path = root / "handoff.py"
+    path.write_text('def diagnose(row):\n    if "wait" in row["reason"]:\n        return True\n')
+    accepted = "row.get('reason', '')"
+    runtime = ScriptedRuntime([
+        ModelResponse(content=json.dumps({"replacement": "row.get('other', '')"})),
+        ModelResponse(content=json.dumps({"replacement": accepted})),
+    ])
+    harness = CodingHarness(
+        runtime=runtime, workspace=root, run_dir=root / "run", task="Fix missing reason"
+    )
+    harness.coding_tools.protected = {"test_diagnose.py": "hash"}
+    case = dict(
+        node="test_diagnose.py::test_missing_reason",
+        line=2,
+        columns=[17, 30],
+        path="handoff.py",
+        exception="KeyError",
+    )
+    proposal = propose(harness, case, 1, retry=True)
+    assert proposal is not None
+    assert proposal.tool_calls[0].arguments["edits"][0]["new"] == (
+        '    if "wait" in ' + accepted + ":"
+    )
+    choices = runtime.requests[0]["response_format"]["properties"]["replacement"]["enum"]
+    assert accepted in choices and "row.get('reason', None)" not in choices
+    assert "get(" not in path.read_text()

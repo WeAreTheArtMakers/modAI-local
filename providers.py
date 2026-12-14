@@ -172,6 +172,8 @@ class CloudClient:
         if getattr(self, "coding", False) and reason != "stop":
             raise CloudRequestError("groq", "incomplete_response")
         return {"message": {"content": str(message.get("content") or ""), "tool_calls": calls},
+                **({"model_verified": data["model"] == self.model}
+                   if getattr(self, "coding", False) and data.get("model") else {}),
                 "prompt_eval_count": input_tokens,
                 "eval_count": output_tokens, "done_reason": reason}
 
@@ -241,7 +243,10 @@ class CloudClient:
         parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
         content = "\n".join(str(item.get("text", "")) for item in parts)
         usage = data.get("usageMetadata", {})
-        return self._normalized(content, usage.get("promptTokenCount", 0), usage.get("candidatesTokenCount", 0))
+        result = self._normalized(content, usage.get("promptTokenCount", 0), usage.get("candidatesTokenCount", 0))
+        if getattr(self, "coding", False) and data.get("modelVersion"):
+            result["model_verified"] = data["modelVersion"] == self.model
+        return result
 
     @staticmethod
     def _normalized(content: str, input_tokens: Any, output_tokens: Any) -> dict[str, Any]:

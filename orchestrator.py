@@ -68,6 +68,7 @@ from modai.models.semantic import semantic_search
 from modai.core.insights import estimate, model_size, patterns
 from modai.core.conflicts import reconcile
 from modai.models.capabilities import capabilities, observations, cloud_plan
+from modai.models.experience import ProjectExperience
 from modai.orchestration.durable import continuation, export_patch, isolated_copy
 from modai.ui.live import observe
 from modai.models.residency import ModelSlot, OllamaSlot
@@ -1346,13 +1347,19 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 f"Code Virtuoso is working · turn {data.get('turn')}",
             ))
         elif event.kind == "model_retry":
-            self.event("warn", self.t(
-                f"Yerel model yanıt vermedi; kontrol noktası korundu · yeniden deneme {data.get('attempt')}/{data.get('maximum')}",
-                f"Local model did not respond; checkpoint preserved · retry {data.get('attempt')}/{data.get('maximum')}",
-            ))
+            if state.get("cloud_coder"):
+                self.event("warn", self.t("Bulut isteği yeniden deneniyor", "Retrying the cloud request"))
+            else:
+                self.event("warn", self.t(
+                    f"Yerel model yanıt vermedi; kontrol noktası korundu · yeniden deneme {data.get('attempt')}/{data.get('maximum')}",
+                    f"Local model did not respond; checkpoint preserved · retry {data.get('attempt')}/{data.get('maximum')}",
+                ))
         elif event.kind == "model_failed":
             note_failure(state, "model request", data.get("error", ""))
-            self.event("warn", self.t("Yerel model isteği tamamlanamadı", "Local model request did not complete"))
+            if state.get("cloud_coder"):
+                self.event("warn", self.t("Bulut modeli isteği tamamlanamadı", "Cloud model request did not complete"))
+            else:
+                self.event("warn", self.t("Yerel model isteği tamamlanamadı", "Local model request did not complete"))
         elif event.kind == "tool_started":
             args = data.get('arguments', {})
             target = args.get('path') or ' '.join(str(x) for x in args.get('argv', [])[:8])
@@ -1492,6 +1499,18 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             raise ValueError("Sensitive tasks must stay local")
         if self.cloud_coder and (not allow_cloud or not self.settings.cloud_enabled or not self.settings.internet_enabled or contains_obvious_secret(task)):
             raise ValueError("Cloud writing requires authorization and a task without secrets")
+        if self.cloud_coder:
+            # Avoid creating an isolated checkout and scanning project files if
+            # the selected writer cannot even be contacted. Never try other keys.
+            from providers import MissingAPIKey, api_key_for
+            provider = self.settings.cloud_provider
+            try:
+                api_key_for(provider)
+            except MissingAPIKey:
+                raise ValueError(self.t(
+                    f"{provider} · missing_api_key · modai --shell içinde /cloud setup ile API anahtarını yapılandırın.",
+                    f"{provider} · missing_api_key · Configure the API key with /cloud setup in modai --shell.",
+                )) from None
         plan = self._model_plan(task, allowed)
         route = TaskRouter().route(task, "orchestra" if plan["review"] else self.settings.harness_mode)
         if get_workspace().resolve() == Path.home().resolve():
@@ -1572,6 +1591,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         fallback = self.settings.fallback_model.strip()
         primary = self.settings.model
         evidence, model_scope = {}, {}
+        decision = {}
         ranking = []
         profiles = []
         unqualified = set()
@@ -1601,15 +1621,23 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     continue
                 if candidate and candidate not in available:
                     raise ValueError(f"Unknown local model {candidate}. See modai --list-models")
-            if self.settings.auto_model:
-                evidence, model_scope, durations = observations(
-                    get_workspace(), RUNS, category, language, FILE.findall(task), self.oracle)
+            if self.settings.auto_model and not self.explicit_model:
                 candidates = [m for m in available if m not in (review, fallback)
                               and m not in unqualified and not m.startswith("cloud:")]
                 if profiles:
                     candidates = [m for m in candidates if any(m == p["model"] for p in profiles)]
+                contexts = {p["model"]: p["context"] for p in profiles}
+                experience = ProjectExperience(
+                    task, candidates, low_memory=self.low_memory, oracle=self.oracle,
+                    contexts=contexts or {m: self.settings.context_size for m in candidates})
+                evidence, model_scope, durations = observations(
+                    get_workspace(), RUNS, category, language, FILE.findall(task), self.oracle,
+                    experience=experience)
+                decision = experience.decision()
                 ranking = measured_ranking(candidates, category, evidence, durations=durations)
                 ranked = [row["model"] for row in ranking]
+                if decision["selected"]:
+                    ranked = [decision["selected"], *(m for m in ranked if m != decision["selected"])]
                 if profiles:
                     # Preserve task-specific wins among measured, currently viable models.
                     by_model = [p["model"] for p in profiles]
@@ -1624,7 +1652,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     raise ValueError("No suitable calibrated writer. Run --calibrate or select --model explicitly.")
                 if not quiet:
                     self.event("score", f"AUTO · {category} · {primary}" +
-                           (" · calibrated" if profiles else "" if ranked else self.t(" · uygun ölçüm yok", " · no matching score")))
+                           (" · verified " + decision["scope"] if decision["selected"] else
+                            " · calibrated" if profiles else "" if ranked else self.t(" · uygun ölçüm yok", " · no matching score")))
         if self.settings.dynamic_load and not profiles and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
             raise ValueError("No matching LM Studio benchmark. Select an installed model with --model lmstudio:MODEL")
         if review and review in (primary, fallback):
@@ -1634,7 +1663,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         return {"primary": primary, "fallback": fallback, "review": review,
                 **({"calibration": profiles[0], "alternatives": profiles[1:]} if profiles else {}),
                 "category": category, "language": language, "switched": False,
-                "ranking": ranking, "selection": "measured" if ranking else "calibration" if profiles else "configured",
+                "ranking": ranking, "experience": decision,
+                "selection": "verified_experience" if decision.get("selected") else
+                             "measured" if ranking else "calibration" if profiles else "configured",
                 "project_scope": model_scope,
                 "project_results": {m: [sum(rows), len(rows)] for m, rows in evidence.items()}}
 
@@ -1757,11 +1788,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         and any(n.endswith(".py") for n in state.get("test_baseline", {}))):
                     from modai.orchestration.patch_search import diagnose
                     try:
-                        from modai.quality.pytest_policy import trace_automatically
+                        from modai.quality.pytest_policy import trace_automatically, optional_trace_deadline
                         if not trace_automatically(state["test_baseline"]):
                             raise ValueError("Large suite. Set PYTEST_ADDOPTS=-k... to trace a focused subset.")
+                        trace_limit = optional_trace_deadline(
+                            self.deadline, state["test_baseline"], low_memory=state.get("low_memory"))
                         trace = diagnose(source, RUNS, self.settings.privacy_profile,
-                                         data_flow=True, deadline=self.deadline)
+                                         data_flow=True, deadline=trace_limit)
                         state["data_flow"] = trace.get("data_flow", [])[:6]
                         state["fault_sites"] = trace["sites"][:5]
                         state["test_examples"] = trace.get("examples", [])
@@ -2359,6 +2392,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 local_http(review_client).close()
             self._active_harness = None
         paused_for_cloud = bool(state.pop("cloud_budget_pause", False))
+        if self.cloud_coder:
+            confirmed = getattr(local_runtime.client, "identity_confirmed", None)
+            if confirmed is not None:
+                state["cloud_model_confirmed"] = bool(confirmed and state.get("cloud_model_confirmed", True))
         if paused_for_cloud:
             result.status = "paused"
             result.final = self.t(

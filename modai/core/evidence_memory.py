@@ -2,30 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 import re
 
 from modai.core.project_history import tested_runs, verified
 from modai.security import redact, sensitive_path
-
-
-def _proof(state, runs):
-    report = state.get("delivery", {})
-    path = Path(state.get("patch", ""))
-    if (
-        not verified(state)
-        or report.get("verdict") != "PASS"
-        or path.name != "changes.patch"
-        or path.parent.parent != runs
-        or path.parent.is_symlink()
-        or path.is_symlink()
-        or path.stat().st_size > 1_000_000
-        or report.get("base_commit") != state.get("base_commit")
-        or not state.get("base_commit")
-    ):
-        return False
-    return hashlib.sha256(path.read_bytes()).hexdigest() == report.get("sha256")
 
 
 def lessons(project, runs, state, profile):
@@ -59,7 +40,9 @@ def lessons(project, runs, state, profile):
             if not name:
                 continue
             if verified(old):
-                if not _proof(old, runs):
+                # tested_runs already bound this isolated patch to its own
+                # directory and rechecked the base revision and SHA-256.
+                if not old.get("patch"):
                     continue
                 outcome = "verified"
                 proof = old["delivery"]["sha256"][:12]

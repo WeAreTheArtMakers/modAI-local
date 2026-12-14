@@ -219,7 +219,7 @@ def test_recovery_records_new_failure_without_losing_checkpoint(sample, monkeypa
     root, patch, state, profile = sample
     path = preserved(sample)
     before = (path / "state.json").read_bytes()
-    monkeypatch.setattr(resume_delivery, "replay", lambda *a, **kw: {"verdict": "FAIL"})
+    monkeypatch.setattr(delivery, "replay", lambda *a, **kw: {"verdict": "FAIL"})
     assert resume_delivery.recover(root, path, profile, trusted=True)["verdict"] == "FAIL"
     assert (path / "recovery-report.json").is_file()
     assert not (path / "changes.patch").exists() and (path / "state.json").read_bytes() == before

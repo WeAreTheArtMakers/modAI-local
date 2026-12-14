@@ -553,3 +553,17 @@ def test_timeout_recheck_requires_exact_preserved_candidate_and_runs_all_tests(c
     with pytest.raises(ValueError, match="timeout"):
         recheck(root, run, "guarded", trusted=True)
     assert not git(root, "status", "--porcelain")
+
+
+def test_handoff_missing_reason_preserves_failed_node(tmp_path):
+    from modai.core.handoff import summarize
+
+    state = dict(
+        workspace=str(tmp_path),
+        status="needs_attention",
+        verification={"verdict": "FAIL"},
+        attempt_failures=[{"check": "pytest", "tests": ["test_cart.py::test_sum"]}],
+    )
+    result = summarize(state, "trial", "guarded")
+    assert result["next"] == "Reproduce and resolve test_cart.py::test_sum"
+    assert result["last_verified"] is None

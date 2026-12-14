@@ -66,9 +66,26 @@ modai --explain-model "Write tests for billing.py"
 modai --auto-model --allow-write --trust-project-commands "Refactor billing.py and preserve behavior"
 ```
 
-MODAI separates bug repair, compatibility, multi-file work, test writing, refactoring, performance and new features. The selection uses up to 12 tested runs per writer. Matching acceptance rules, files, folders and languages take precedence over general project evidence when at least two observations exist. A project result counts twice. Older benchmark batches contribute at most six observations. The smoothed score is `(weighted passes + 1) / (weighted attempts + 2)`. Ties favor more evidence and then lower median successful time. Missing tests, mixed writers and delivery timeouts do not count as model failures. Hardware calibration still restricts eligible local profiles. With no suitable evidence MODAI uses calibration or the configured model.
+MODAI separates bug repair, compatibility, multi-file work, test writing, refactoring, performance and new features. It reads up to 250 recent run directories and keeps up to 12 matching outcomes per writer and scope. The data stays in local session records. No training or weight updates are involved.
 
-Cloud writers require a separate explicit pool. To preview the decision offline, list only providers you intend to use. Replace these example IDs with models available to your accounts.
+For a trusted Git project, preview the same low-memory settings you will use for the task. The first command only explains the choice. The second permits edits in an isolated checkout and runs project commands.
+
+```bash
+task="Fix the KeyError in billing.py. Preserve the tests."
+modai --explain-model --auto-mode --allow-write --trust-project-commands \
+  --low-memory --num-ctx 4096 "$task"
+modai --auto-model --auto-mode --allow-write --trust-project-commands \
+  --low-memory --num-ctx 4096 --local-first --no-internet "$task"
+modai --inspect-run RUN_ID
+```
+
+**Verified project experience** matches the task category, detected language, requested error class or acceptance rule when available, and local memory mode and context. The most specific matching file, folder, language or scenario with at least two observations across eligible writers and a successful repair can decide the choice. Look for `selection: verified_experience` and `experience.models` in the preview or under `model_plan` in a saved run. The score is `(passes + 1) / (attempts + 2)`. Ties favor more evidence, then shorter median time outside clean delivery. That time includes setup and focused checks.
+
+MODAI rechecks the saved patch digest and base revision against the clean delivery record. Repeating one successful patch on the same base with the same model contributes one vote. A failed test replay can count after rollback. Missing tests, mixed writers and timeouts do not count as model failures. A missing or modified patch loses its vote. Calibration still limits eligible local writers and an explicit model choice is preserved.
+
+With too few matches, the broader ranking gives project results double weight and caps older benchmark batches at six observations. Without usable evidence it falls back to calibration or the configured model. [Repository experiment and limitations](docs/experiments/project-experience.md) · [Measurements](docs/experiments/project-experience.json)
+
+Cloud writers require a separate explicit pool. To preview the decision offline, list only providers you intend to use. Replace these example IDs with models available to your accounts. A new cloud coding task checks the selected key before creating a checkout. Auto Mode only credits a cloud writer when the provider confirms its identity. A missing key does not authorize trying another provider.
 
 ```bash
 modai --explain-model --cloud-candidate openai:gpt-6.3-astra \
@@ -1308,7 +1325,24 @@ modai --model lmstudio:google/gemma-4-e2b --low-memory --num-ctx 6144 doctor
 
 ### Akıllı model seçimi
 
-Hata onarımı, uyumluluk, çok dosyalı işler, test yazma, yeniden düzenleme, performans ve yeni özellikler ayrı değerlendirilir. Her yazıcının aynı kapsamda test edilmiş son 12 sonucu kullanılır. İki veya daha fazla örnek varsa aynı kabul kuralı, dosya, klasör ve dil sırasıyla öncelik alır. Proje sonuçları iki kat ağırlıklıdır. Başarı puanı eşitse önce kanıt sayısı, ardından başarılı işlemlerin ortanca süresi değerlendirilir. Teslim zaman aşımı modele hata yazmaz. Yerel ve bulut kayıtları ayrıdır.
+MODAI son 250 oturum klasöründe aynı projeye ait kayıtları tarar. Her model ve kapsam için en fazla 12 sonuç kullanır. Model ağırlıklarını değiştirmeden proje deneyiminden öğrenir. Yerel ve bulut kayıtları ayrı değerlendirilir.
+
+**Doğrulanmış proje deneyimi** görev türünü, dili, belirtilen hata sınıfını veya kabul kuralını, yerel bellek modunu ve bağlam boyutunu dikkate alır. Dosya, klasör, dil ve senaryo sırasıyla incelenir. Uygun modeller arasında aynı kapsamda en az iki gözlem ve bir başarı varsa `verified_experience` seçimi yapılabilir. Puan `(başarı + 1) / (deneme + 2)` formülüyle hesaplanır. Eşitlikte önce kanıt sayısına, sonra başarılı görevlerin temiz teslim dışında geçen ortanca süresine bakılır. Yeterli eşleşme yoksa genel proje sonuçları, ölçümler ve kalibrasyon kullanılır.
+
+Aynı modelin aynı sürümde ürettiği aynı yama bir kez sayılır. MODAI yamanın SHA-256 değerini ve başlangıç sürümünü teslim kaydıyla karşılaştırır. Silinen veya değiştirilen yama puan kazandırmaz. Geri alınan bir düzenlemenin başarısız testi hatırlanabilir. Zaman aşımı ve birden fazla modelin birlikte ürettiği sonuç tek bir modele yazılmaz. Bulut anahtarı eksikse başka bir sağlayıcıya geçilmez. Auto Mode yalnızca sağlayıcının kimliğini doğruladığı bulut modeline başarı kaydeder.
+
+Komutlarına güvendiğin bir Git deposunda önce seçimi incele. İkinci komut izole kopyada düzenleme ve test izni verir. Son komutta `RUN_ID` yerine oturum kimliğini yazarak `model_plan.experience` alanına bakabilirsin.
+
+```bash
+task="billing.py içindeki KeyError hatasını düzelt. Testleri koru."
+modai --explain-model --auto-mode --allow-write --trust-project-commands \
+  --low-memory --num-ctx 4096 "$task"
+modai --auto-model --auto-mode --allow-write --trust-project-commands \
+  --low-memory --num-ctx 4096 --local-first --no-internet "$task"
+modai --inspect-run RUN_ID
+```
+
+[MODAI deposu deneyi ve sınırları](docs/experiments/project-experience.md) · [Ölçümler](docs/experiments/project-experience.json)
 
 ```bash
 modai --explain-model "billing.py için testler yaz"

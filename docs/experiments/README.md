@@ -1,4 +1,6 @@
-# MODAI Local · 12–14 Aralık 2026 deney raporu
+# MODAI Local · 12–15 Aralık 2026 deney raporu
+
+[Doğrulanmış proje deneyimi, eksik oturum kaydı onarımı ve test sırasına bağlı teslim hatası](project-experience.md)
 
 [MODAI deposunda uyarlamalı model seçimi, başarısız Qwen denemesi ve Gemma ile bağımsız doğrulama](adaptive-routing.md)
 

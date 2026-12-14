@@ -48,6 +48,17 @@ def trace_automatically(baseline):
     return sum(p.endswith(".py") for p in baseline) <= 12 or bool(selection())
 
 
+def optional_trace_deadline(deadline, baseline, *, low_memory):
+    """Reserve time for the actual repair and verification on large projects."""
+    if not low_memory or sum(p.endswith(".py") for p in baseline) <= 12:
+        return deadline
+    now = time.monotonic()
+    allowance = 45.0 if deadline is None else min(45.0, (deadline - now) / 4)
+    if allowance < 1:
+        raise ValueError("Skipping optional trace near the task deadline")
+    return now + allowance
+
+
 def _setting(root, baseline):
     setting = os.environ.get("MODAI_DELIVERY_WORKERS")
     if setting is None and "pytest.ini" in baseline:

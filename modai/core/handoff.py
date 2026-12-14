@@ -83,13 +83,17 @@ def summarize(state, run_id, profile):
         action = "Inspect the clean replay failure before editing."
     elif state.get("attempt_failures"):
         last = state["attempt_failures"][-1]
-        if "pressure" in last["reason"]:
+        if not isinstance(last, dict):
+            last = {}
+        if "pressure" in str(last.get("reason") or ""):
             action = (
                 "Wait for resource pressure to clear or resume with a smaller model."
             )
         else:
+            nodes = last.get("tests")
+            tests = [n for n in nodes if isinstance(n, str)] if isinstance(nodes, list) else []
             action = "Reproduce and resolve " + (
-                ", ".join(last["tests"]) or last["check"]
+                ", ".join(tests) or str(last.get("check") or "the previous failed check")
             )
     else:
         action = "Inspect " + (

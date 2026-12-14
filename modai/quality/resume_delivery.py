@@ -12,7 +12,7 @@ from modai.core.handoff import summarize
 from modai.core.work_plan import advance, evidence
 from modai.orchestration.durable import build_patch, export_patch, git
 from modai.orchestration.panel import Control
-from modai.quality.delivery import _timeout_candidate, replay
+from modai.quality import delivery
 from modai.security import secure_atomic_text
 
 
@@ -71,7 +71,7 @@ def recover(source, folder, profile, *, trusted, deadline=None):
             raise ValueError("Missing verified checkpoint")
         expected = ticket["sha256"]
     else:
-        _timeout_candidate(folder, saved, profile)
+        delivery._timeout_candidate(folder, saved, profile)
         expected = previous["sha256"]
     if ticket and ticket["sha256"] != expected:
         raise ValueError("Inconsistent delivery fingerprint")
@@ -89,7 +89,9 @@ def recover(source, folder, profile, *, trusted, deadline=None):
         if not patch or hashlib.sha256(patch).hexdigest() != expected:
             raise ValueError("Candidate fingerprint changed")
         active.update(state.get("turns", 0), "verifying")
-        result = replay(source, patch, state, profile, trusted=True, deadline=deadline)
+        # Resolve at recovery time. A replay hook active during the initial
+        # checkpoint import must not be retained by subsequent sessions.
+        result = delivery.replay(source, patch, state, profile, trusted=True, deadline=deadline)
         if record.read_bytes() != initial:
             raise ValueError("Session changed during recovery")
         if result["verdict"] != "PASS" or result["sha256"] != expected:

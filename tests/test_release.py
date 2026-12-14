@@ -500,3 +500,43 @@ def test_two_advisor_workers_operate_concurrently():
         "architecture",
         "testing",
     }
+
+
+@pytest.mark.parametrize("provider,model", [
+    ("openai", "gpt-6.3-astra"),
+    ("anthropic", "claude-opus-5-5"),
+])
+def test_auto_mode_matches_cloud_receipts_offline(repo, monkeypatch, provider, model):
+    """Simulated provider response, real checkout, edit, pytest and delivery."""
+    monkeypatch.setattr(providers, "api_key_for", lambda name: "fixture")
+    monkeypatch.setattr(orchestrator, "load_settings", lambda: Settings(
+        workspace=str(repo), cloud_enabled=True, cloud_provider=provider,
+        cloud_model=model, visual_review=False))
+    calls = []
+
+    def request(client, url, payload, headers):
+        assert client.provider == provider and payload["model"] == model
+        calls.append(provider)
+        text = json.dumps(dict(tool="edit", args=dict(path="prices.py", edits=[
+            {"old": "sum(items[:1])", "new": "sum(items)"}]))) if len(calls) == 1 else "Done."
+        usage = dict(input_tokens=20, output_tokens=5)
+        if provider == "openai":
+            return dict(model=model, status="completed", output_text=text, usage=usage)
+        return dict(model=model, stop_reason="end_turn", content=[dict(type="text", text=text)], usage=usage)
+
+    monkeypatch.setattr(providers.CloudClient, "_request", request)
+    rc = orchestrator.main([
+        "--workspace", str(repo), "--auto-mode", "--auto-model", "--cloud-coder",
+        "--cloud-candidate", provider + ":" + model, "--internet", "--allow-cloud",
+        "--allow-write", "--trust-project-commands",
+        "--cloud-token-budget", "6000", "Fix prices.py. Keep tests unchanged.",
+    ])
+    assert rc == 0
+    state = json.loads(next(orchestrator.RUNS.glob("*/state.json")).read_text())
+    assert state["cloud_model_confirmed"] and state["delivery"]["verdict"] == "PASS"
+    assert state["usage"]["cloud_tokens"] == len(calls) * 25
+    assert not git(repo, "status", "--porcelain")
+    from modai.models.capabilities import observations
+
+    data, _, _ = observations(repo, orchestrator.RUNS, "repair", "python", ["prices.py"], cloud=True)
+    assert data == {"cloud:" + provider + ":" + model: [True]}

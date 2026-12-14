@@ -106,3 +106,15 @@ def test_missing_credentials_not_reported_as_provider_latency(monkeypatch):
     result = bench.measure("openai", "api")
     assert result["status"] == "missing_api_key"
     assert "request_seconds" not in result and "do not include" not in str(result)
+
+
+def test_identity_is_not_restored_by_a_later_matching_response(monkeypatch):
+    replies = iter(["other-model", "expected"])
+    monkeypatch.setattr(providers, "api_key_for", lambda _: "fixture")
+    monkeypatch.setattr(providers.CloudClient, "_request", lambda *a, **kw: dict(
+        status="completed", output_text="done", model=next(replies),
+        usage=dict(input_tokens=12, output_tokens=1)))
+    client = CodingTransport("openai", "expected")
+    for _ in range(2):
+        client.chat(messages=[dict(role="user", content="done")])
+        assert client.identity_confirmed is False

@@ -281,3 +281,18 @@ def test_malformed_color_components(value):
     assert contrast_ratio(value, white) is None
     assert contrast_ratio(white, value) is None
     assert contrast_ratio("rgb(0,0,0)", white) == 21
+
+
+def test_optional_trace_reserves_verification_time_without_shortening_explicit_runs(monkeypatch):
+    from types import SimpleNamespace
+    from modai.quality import pytest_policy as policy
+
+    monkeypatch.setattr(policy, "time", SimpleNamespace(monotonic=lambda: 10))
+    large = [f"test_{i}.py" for i in range(13)]
+    assert policy.optional_trace_deadline(710, large, low_memory=True) == 55
+    assert policy.optional_trace_deadline(50, large, low_memory=True) == 20
+    assert policy.optional_trace_deadline(710, large, low_memory=False) == 710
+    assert policy.optional_trace_deadline(710, large[:1], low_memory=True) == 710
+    assert policy.pytest_seconds(50) == 40
+    with pytest.raises(ValueError, match="deadline"):
+        policy.optional_trace_deadline(11, large, low_memory=True)

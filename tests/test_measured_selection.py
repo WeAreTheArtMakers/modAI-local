@@ -103,3 +103,182 @@ def test_cloud_selected_model_reaches_writer_only_with_consent(project, monkeypa
 def test_reject_invalid_cloud_candidates(project, pool):
     with pytest.raises(ValueError):
         cloud_plan(project, orchestrator.RUNS, "test", pool)
+
+
+def clean_run(project, model="a", patch=b"first", *, seconds=14, delivery_time=10,
+              problem="KeyError", path="lib/data.py", **overrides):
+    import hashlib
+
+    folder = orchestrator.RUNS / f"{len(list(orchestrator.RUNS.glob('*'))):03}"
+    folder.mkdir(parents=True)
+    artifact = folder / "changes.patch"
+    artifact.write_bytes(patch)
+    checks = [{"name": key, "verdict": "PASS"} for key in ("pytest", "test_integrity")]
+    cloud = model.startswith("cloud:")
+    state = dict(
+        workspace=str(project), model=model, model_plan=dict(category="repair", primary=model),
+        engine="coding-harness", status="completed", auto_mode=True, mode="solo",
+        write_allowed=True, isolated=True, elapsed_seconds=seconds, base_commit="base",
+        low_memory=not cloud, effective_context=4096, cloud_coder=cloud, cloud_allowed=cloud,
+        cloud_model_confirmed=cloud,
+        review_case=dict(exception=problem, path=path, node="test.py::test_name"),
+        changed_paths=[path], patch=str(artifact),
+        delivery=dict(verdict="PASS", checks=checks, base_commit="base", seconds=delivery_time,
+                      sha256=hashlib.sha256(patch).hexdigest()),
+        verification=dict(verdict="PASS", checks=checks),
+    )
+    state.update(overrides)
+    (folder/"state.json").write_text(json.dumps(state))
+    return artifact
+
+
+def test_duplicate_replays_and_tampered_proofs_do_not_inflate_scores(project):
+    clean_run(project)
+    clean_run(project)
+    clean_run(project, patch=b"changed").write_bytes(b"tampered")
+    clean_run(project, patch=b"removed").unlink()
+    clean_run(project, patch=b"advisors", advisors={"requested": 2})
+    clean_run(project, patch=b"timeout", delivery={"verdict":"PASS","pytest_timed_out":True})
+    clean_run(project, patch=b"none", delivery={"verdict":"PASS"})
+    results, _, _ = observations(project, orchestrator.RUNS, "repair", "python", [])
+    assert results == {"a": [True]}
+
+
+def test_failed_protected_replay_survives_rollback_but_timeouts_are_neutral(project):
+    for error in ("Same exception in the selected test", "Operation timed out"):
+        failure = dict(verdict="FAIL", changed_paths=["lib/data.py"], checks=[
+            dict(name="pytest_replay", verdict="FAIL", errors=[error])])
+        clean_run(project, status="needs_attention", changed_paths=[], delivery={},
+                  verification={"verdict":"MISSING"}, rollback={"failed_checks":failure})
+    results, _, _ = observations(project, orchestrator.RUNS, "repair", "python", [])
+    assert results == {"a": [False]}
+
+
+def live_plan(project, monkeypatch, task="Fix KeyError in lib/data.py", *, pinned=False,
+              models=("a", "b")):
+    from modai.models import calibration
+    from modai.orchestration.scheduler import ResourceSnapshot
+
+    monkeypatch.setattr(orchestrator, "get_workspace", lambda: project)
+    settings = Settings(workspace=str(project), model="a", auto_model=True,
+                        trust_project_commands=True, context_size=4096)
+    agent = orchestrator.Orchestrator(settings, resource_probe=ResourceSnapshot)
+    agent.auto_mode = agent.low_memory = True
+    agent.explicit_model = pinned
+    monkeypatch.setattr(agent, "model_names", lambda: list(models))
+    monkeypatch.setattr(calibration, "recommended", lambda *a, **kw: [
+        dict(model=m, context=4096, role="writer") for m in models
+    ])
+    return agent._model_plan(task, True, quiet=True)
+
+
+def test_same_issue_prioritizes_proven_writer_then_excludes_delivery_time(project, monkeypatch):
+    clean_run(project, "a", seconds=15, delivery_time=2)
+    assert not live_plan(project, monkeypatch)["experience"]["selected"]
+    clean_run(project, "b", seconds=100, delivery_time=96)
+    clean_run(project, "a", patch=b"other", seconds=3, delivery_time=1, problem="ValueError")
+    plan = live_plan(project, monkeypatch)
+    assert plan["primary"] == "b" and plan["selection"] == "verified_experience"
+    assert plan["experience"]["scope"] == "file"
+    assert plan["experience"]["models"][0]["median_non_delivery_seconds"] == 4
+    assert plan["calibration"]["model"] == "b"
+    assert live_plan(project, monkeypatch, pinned=True)["primary"] == "a"
+    assert live_plan(project, monkeypatch, models=("a",))["primary"] == "a"
+    assert "test.py" not in str(plan["experience"])
+
+
+def test_repeated_stall_does_not_outvote_verified_success(project, monkeypatch):
+    clean_run(project, "a", patch=b"good")
+    failure = dict(verdict="FAIL", changed_paths=["lib/data.py"], checks=[
+        dict(name="pytest_replay", verdict="FAIL", errors=["Same exception"])])
+    for _ in range(3):
+        clean_run(project, "a", status="needs_attention", changed_paths=[], delivery={},
+                  verification={"verdict":"MISSING"}, rollback={"failed_checks":failure})
+    clean_run(project, "b", seconds=200, delivery_time=5)
+    plan = live_plan(project, monkeypatch)
+    assert plan["primary"] == "b"
+    assert [(r["model"],r["passed"],r["attempts"]) for r in plan["experience"]["models"]] == [
+        ("b",1,1), ("a",1,2)]
+
+
+@pytest.mark.parametrize("mismatch", [
+    {"effective_context":8192}, {"low_memory":False}, {"path":"client.ts"},
+    {"problem":"ValueError"}, {"mode":"orchestra"}, {"advisors":{"workers":1}},
+    {"model_plan":{"category":"repair","switched":True}},
+    {"model_plan":{"category":"tests"}}, {"search_stage":{"trials":1}},
+    {"model":"cloud:openai:outside"}, {"status":"paused"},
+])
+def test_mismatched_experience_does_not_promote_a_writer(project, monkeypatch, mismatch):
+    clean_run(project, patch=b"one", **mismatch)
+    clean_run(project, patch=b"two", **mismatch)
+    assert live_plan(project, monkeypatch)["experience"]["models"] == []
+
+
+def test_cloud_experience_only_uses_named_pool_and_stays_offline(project):
+    clean_run(project, "cloud:anthropic:beta")
+    clean_run(project, "cloud:anthropic:beta", patch=b"second")
+    clean_run(project, "cloud:google:unlisted")
+    clean_run(project, "local")
+    plan = cloud_plan(project, orchestrator.RUNS, "Fix KeyError in lib/data.py",
+                      ["openai:alpha","anthropic:beta"])
+    assert plan["primary"] == "cloud:anthropic:beta"
+    assert plan["selection"] == "verified_experience"
+    assert "unlisted" not in str(plan) and "local" not in str(plan)
+
+
+def test_foreign_workspace_cache_never_reuses_proof_or_hides_replaced_states(project):
+    from modai.core.project_history import tested_runs
+
+    foreign = project.parent / "foreign"
+    foreign.mkdir()
+    artifact = clean_run(foreign)
+    assert not list(tested_runs(project, orchestrator.RUNS))
+    state_file = artifact.with_name("state.json")
+    state = json.loads(state_file.read_text())
+    state["workspace"] = str(project)
+    state_file.write_text(json.dumps(state))
+    assert len(list(tested_runs(project, orchestrator.RUNS))) == 1
+    artifact.write_bytes(b"changed")
+    assert not list(tested_runs(project, orchestrator.RUNS))
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_cloud_missing_key_stops_before_checkout(project, monkeypatch, capsys, provider):
+    import providers
+
+    def missing(name):
+        assert name == provider
+        raise providers.MissingAPIKey("do not echo credential details")
+
+    monkeypatch.setattr(providers, "api_key_for", missing)
+    monkeypatch.setattr(orchestrator, "load_settings", lambda: Settings(
+        workspace=str(project), cloud_enabled=True, cloud_provider=provider, cloud_model="demo"))
+    rc = orchestrator.main(["--auto-mode","--cloud-coder","--internet","--allow-cloud",
+                            "--allow-write","--trust-project-commands","Fix a bug"])
+    output = capsys.readouterr()
+    message = output.out + output.err
+    assert rc == 1 and "missing_api_key" in message and provider in message
+    assert "credential details" not in message
+    assert not list(orchestrator.RUNS.glob("*/state.json"))
+
+
+def test_unknown_cloud_identity_never_becomes_verified_experience(project):
+    for flag in (False, None):
+        clean_run(project, "cloud:openai:alpha", patch=str(flag).encode(), cloud_model_confirmed=flag)
+    plan = cloud_plan(project, orchestrator.RUNS, "Fix KeyError in lib/data.py",
+                      ["anthropic:beta","openai:alpha"])
+    assert plan["primary"] == "cloud:anthropic:beta"
+    assert not plan["experience"]["models"] and not plan["project_results"]
+
+
+def test_performance_explains_last_verified_choice_in_both_languages(project):
+    from modai.core.project_history import performance
+    from modai.orchestration.scheduler import ResourceSnapshot
+
+    clean_run(project, model_plan=dict(
+        category="repair", selection="verified_experience",
+        experience={"scope":"directory","selected":"a"}))
+    assert any("Last verified selection · a · directory" in row for row in
+               performance(project, orchestrator.RUNS, ResourceSnapshot(), "en"))
+    assert any("Son proje deneyimi seçimi · a · klasör" in row for row in
+               performance(project, orchestrator.RUNS, ResourceSnapshot(), "tr"))

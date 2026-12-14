@@ -7,6 +7,7 @@ from providers import CloudClient, CloudRequestError
 
 class CodingTransport(CloudClient):
     coding = True
+    identity_confirmed = None
 
     def chat(self, **kwargs):
         messages = redact_data(kwargs["messages"])
@@ -14,6 +15,8 @@ class CodingTransport(CloudClient):
         if any("PRIVATE KEY-----" in str(m.get("content", "")) for m in messages):
             raise ValueError("Private key material detected in cloud context")
         data = super().chat(**{**kwargs, "messages": messages})
+        # A later matching turn must not erase an earlier ambiguous response.
+        self.identity_confirmed = self.identity_confirmed is not False and data.get("model_verified") is True
         if not data.get("prompt_eval_count") or data.get("eval_count", 0) < 0:
             raise CloudRequestError(self.provider, "invalid_usage")
         if not data.get("message", {}).get("content", "").strip():

@@ -70,6 +70,28 @@ def lookup_options(task, case, span, following=""):
             if not method or callable(getattr(type(default), method, None))]
 
 
+def membership_options(span):
+    """Only the failing subscript on the right of a literal membership test."""
+    if not span or span[2].strip() != ":" or not span[0].lstrip().startswith("if "):
+        return []
+    try:
+        (stmt,) = ast.parse(span[0].lstrip() + "_target: pass").body
+        node = ast.parse(span[1], mode="eval").body
+    except (ValueError, SyntaxError, RecursionError):
+        return []
+    if not isinstance(stmt, ast.If):
+        return []
+    test = stmt.test
+    if not (isinstance(test, ast.Compare) and len(test.ops) == 1
+            and isinstance(test.ops[0], (ast.In, ast.NotIn))
+            and isinstance(test.left, ast.Constant) and isinstance(test.left.value, str)
+            and isinstance(test.comparators[0], ast.Name) and test.comparators[0].id == "_target"
+            and isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
+            and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
+        return []
+    return [f"{node.value.id}.get({node.slice.value!r}, {default!r})" for default in ("", [], {})]
+
+
 def matches_lookup(harness, case):
     if not case or case["exception"] != "KeyError":
         return False
@@ -197,9 +219,12 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
     choices = keyword_choices(span, case)
     following = lines[line] if line < len(lines) else ""
     lookups = lookup_options(harness.task, case, span, following) if case.get("scoped_lookup") else []
-    if case.get("scoped_lookup"):
-        if not lookups:
-            return None
+    membership = membership_options(span) if case.get("exception") == "KeyError" else []
+    if case.get("scoped_lookup") and not lookups:
+        return None
+    if membership:
+        lookups = membership
+    if lookups:
         schema["properties"]["replacement"]["enum"] = [*lookups, ""]
         prompt += ("\nChoose a replacement whose default supports the next operation on the value. "
                    "Return JSON with key replacement. Choices: " + json.dumps(lookups))
@@ -345,7 +370,7 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
                 and repeats_missing_lookup(span, value)):
             reason = "repeated_missing_key"
             continue
-        proposal = _validated_edit(value, choices, span, old, text, name)
+        proposal = _validated_edit(value, choices, span, old, text, name, membership=membership)
         if proposal:
             return proposal
         reason = "invalid_edit"
@@ -354,7 +379,7 @@ def propose(harness, case, turn, *, retry=False, _siblings=None):
     return None
 
 
-def _validated_edit(value, choices, span, old, text, name):
+def _validated_edit(value, choices, span, old, text, name, *, membership=()):
     try:
         if choices:
             if not isinstance(value, dict) or set(value) != {"keyword", "value"}:
@@ -380,7 +405,14 @@ def _validated_edit(value, choices, span, old, text, name):
             if isinstance(expr, (ast.Constant, ast.Lambda, ast.NamedExpr)):
                 return None
             candidate = span[0] + candidate.strip() + span[2]
-        new = replacement(old, candidate)
+        # A bare if header cannot be parsed without a body. For these exact
+        # lookups preserve both sides of the span and compile the whole module.
+        if membership:
+            if value["replacement"] not in membership or old != "".join(span):
+                return None
+            new = candidate
+        else:
+            new = replacement(old, candidate)
         if new is None:
             return None
         compile(text.replace(old, new, 1), name, "exec")
