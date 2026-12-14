@@ -58,10 +58,24 @@ def _signals(fn):
         if symbol in {"int", "float", "loads", "fromisoformat"} and call.args:
             if not isinstance(call.args[0], ast.Constant):
                 yield 2, "input_conversion", call.lineno
+    # pathlib overloads /. Only demote likely joins, leaving the ordinary
+    # test suite and numeric // and % diagnostics untouched.
+    path_names = {
+        node.value.id for node in ast.walk(fn) if isinstance(node, ast.Attribute)
+        and node.attr in {"is_file", "is_dir", "is_symlink", "resolve", "read_bytes", "read_text", "relative_to"}
+        and isinstance(node.value, ast.Name)
+    }
+    joins = {value for name, value in readers.items() if name in path_names}
     for op in ast.walk(fn):
         if (isinstance(op, ast.BinOp) and isinstance(op.op, (ast.Div, ast.FloorDiv, ast.Mod))
                 and not isinstance(op.right, ast.Constant)):
-            yield 1, "variable_divisor", op.lineno
+            if isinstance(op.op, ast.Div) and (
+                op in joins or isinstance(op.right, ast.JoinedStr)
+                or (isinstance(op.left, ast.Name) and op.left.id in path_names)
+            ):
+                yield 3, "path_join", op.lineno
+            else:
+                yield 1, "variable_divisor", op.lineno
 
 
 def _test_calls(root, path, profile):

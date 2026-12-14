@@ -336,3 +336,21 @@ def test_optional_memory_failure_records_only_the_error_class(repo, monkeypatch)
     assert remember_export(repo, state, patch, "guarded") is None
     assert state["repair_memory"] == {"save_error": "OperationalError"}
     assert patch.is_file() and state["delivery"]["verdict"] == "PASS"
+
+
+def test_path_construction_does_not_crowd_out_numeric_division():
+    import ast
+    from modai.quality.review_plan import _signals
+
+    fn = ast.parse("""def analyze(source, name, count):
+    path = source / name
+    if path.is_file():
+        other = source / f"item-{count}"
+        return path.stat().st_size / count
+    return count // len(name), count % len(name)
+""").body[0]
+    signals = list(_signals(fn))
+    assert [n for _, kind, n in signals if kind == "variable_divisor"].count(5) == 1
+    assert sorted(n for _, kind, n in signals if kind == "variable_divisor") == [5, 6, 6]
+    assert min(signals) == (1, "variable_divisor", 5)
+    assert sorted(n for rank, kind, n in signals if kind == "path_join" and rank > 1) == [2, 4]
