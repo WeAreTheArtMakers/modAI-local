@@ -26,6 +26,64 @@ Select **TR** or **EN** in the header to switch the guide, captions, command exa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
+## Install MODAI on macOS
+
+[Download MODAI for Mac](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/modai-macos.zip) · [Releases and SHA-256 checksums](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest) · [Türkçe kurulum](#macos-için-hızlı-kurulum)
+
+Unzip the download and open **Install MODAI.command**. You can also install from Terminal with one command. Use this only if you trust the published installer. You can download and inspect `install.sh` first.
+
+```bash
+curl -fsSL https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/install.sh | /bin/bash
+```
+
+Open a new terminal in any project folder, then type `modai`. To use the current shell immediately, run `export PATH="$HOME/.local/bin:$PATH"`. The menu opens in the current directory. Use `modai --shell` for a text prompt.
+
+```bash
+cd "/path/to/project"
+modai
+```
+
+The installer runs under your macOS account. It downloads a checked copy of uv, Python 3.12, locked packages and ripgrep. It leaves your model library alone. For local use, start LM Studio or Ollama, or provide a GGUF with llama.cpp installed. Git is needed for isolated tasks. Install Apple command line tools with `xcode-select --install` if Git is missing. For browser checks, install Chromium once with `"$HOME/.local/share/modai/current/.venv/bin/python" -m playwright install chromium`.
+
+**Compatibility.** Tested on an Apple Silicon Mac. The Intel download path is included and awaits hardware testing. The shell installer has no Apple signature or notarization. If Finder blocks the command, inspect the release and use the Terminal method. A network connection is needed for installation. The installer refuses to replace a different command at `~/.local/bin/modai`. If you use a source checkout, keep updating that checkout with Git or move its launcher aside before switching. Set `MODAI_NO_PROFILE=1` in the installer environment to manage PATH yourself.
+
+### Update MODAI
+
+```bash
+modai --version
+modai --check-update
+modai --update
+```
+
+The installed interactive menu checks GitHub for stable releases at most once per day while internet access is enabled. No project files, task text or model data go into this check. Set `MODAI_UPDATE_CHECK=0` or launch with `--no-internet` to skip the notice. Only `--update` installs a newer release. It verifies the GitHub asset digest, prepares a separate version and switches after a startup check. Configuration and sessions live under `~/.local/share/modai/data`, project notes under `~/.modai`. The previous release remains under `~/.local/share/modai/previous`.
+
+### Choose a writer using verified results
+
+```bash
+modai --explain-model "Write tests for billing.py"
+modai --auto-model --allow-write --trust-project-commands "Refactor billing.py and preserve behavior"
+```
+
+MODAI separates bug repair, compatibility, multi-file work, test writing, refactoring, performance and new features. The selection uses up to 12 tested runs per writer. Matching acceptance rules, files, folders and languages take precedence over general project evidence when at least two observations exist. A project result counts twice. Older benchmark batches contribute at most six observations. The smoothed score is `(weighted passes + 1) / (weighted attempts + 2)`. Ties favor more evidence and then lower median successful time. Missing tests, mixed writers and delivery timeouts do not count as model failures. Hardware calibration still restricts eligible local profiles. With no suitable evidence MODAI uses calibration or the configured model.
+
+Cloud writers require a separate explicit pool. To preview the decision offline, list only providers you intend to use. Replace these example IDs with models available to your accounts.
+
+```bash
+modai --explain-model --cloud-candidate openai:gpt-6.3-astra \
+  --cloud-candidate anthropic:claude-opus-5-5 "Write tests for billing.py"
+```
+
+To run a new task, enable cloud coding in `/cloud setup` and configure the corresponding keys. The selected API receives the task and project context. Only trust reviewed projects. Costs can apply.
+
+```bash
+modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
+  --trust-project-commands --cloud-token-budget 30000 \
+  --cloud-candidate openai:gpt-6.3-astra --cloud-candidate anthropic:claude-opus-5-5 \
+  "Write tests for billing.py"
+```
+
+Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
+
 ## Choose who writes the code
 
 Run `modai` in the project directory to pick a model or `modai --shell` for a text prompt. Use `/cloud setup` in the shell only if you want a provider. Start with one failing example and tell the writer which behavior must stay unchanged.
@@ -475,6 +533,30 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Terminalde proje dizinine geçip `modai` yaz. [Yerel kalibrasyon](#yerel-modeli-ölç-ve-otomatik-seç) veya [belge araştırması](#kodlamadan-önce-güncel-belge-araştırması) ile başlayabilirsin.
 
+### macOS için hızlı kurulum
+
+[Mac paketini indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/modai-macos.zip) · [Sürümler ve SHA-256 özetleri](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest)
+
+ZIP dosyasını açıp **Install MODAI.command** dosyasını çalıştır. Terminal üzerinden de kurabilirsin. Bu komut yayımlanan betiği çalıştırır. İstersen önce `install.sh` dosyasını indirip incele.
+
+```bash
+curl -fsSL https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/install.sh | /bin/bash
+```
+
+Yeni bir Terminal penceresi aç, projenin klasörüne gir ve `modai` yaz. Aynı pencerede devam etmek için önce `export PATH="$HOME/.local/bin:$PATH"` çalıştır. Yazılı komut ekranı için `modai --shell` kullan.
+
+Kurulum kendi kullanıcı hesabında yapılır. İnternetten uv, Python 3.12, sürümleri sabitlenmiş bağımlılıklar ve ripgrep indirilir. Mevcut modellerin korunur. Yerel çalışma için LM Studio veya Ollama sunucusunu başlat ya da llama.cpp ile GGUF kullan. Yalıtılmış işler için Git gerekir. Eksikse `xcode-select --install` çalıştır. Tarayıcı kontrolleri için bir kez `"$HOME/.local/share/modai/current/.venv/bin/python" -m playwright install chromium` komutunu kullan.
+
+Apple Silicon üzerinde denendi. Intel için indirme yolu var ancak gerçek Intel Mac üzerinde sınanmadı. Kurucu Apple imzası ve noter onayı taşımıyor. Finder çalıştırmayı engellerse paketi inceleyip Terminal yöntemini kullan. Kurucu `~/.local/bin/modai` konumundaki farklı bir kurulumu değiştirmez. Kaynaktan çalışıyorsan Git ile güncellemeye devam edebilir veya geçişten önce eski komut bağlantını başka bir konuma taşıyabilirsin.
+
+```bash
+modai --version
+modai --check-update
+modai --update
+```
+
+İnternet açıkken paketle kurulan etkileşimli menü günde en fazla bir kez GitHub'daki kararlı sürümü denetler. Denetimde proje ve görev içeriği gönderilmez. `MODAI_UPDATE_CHECK=0` veya `--no-internet` bildirimi kapatır. Yeni sürüm yalnızca sen `--update` çalıştırınca kurulur. Dosya özeti ve açılış doğrulanır. Ayarlar ve oturumlar `~/.local/share/modai/data`, proje notları `~/.modai` içinde korunur. Önceki kurulum `~/.local/share/modai/previous` altında kalır.
+
 ### Kodlamadan önce güncel belge araştırması
 
 ```bash
@@ -686,6 +768,8 @@ modai --auto-mode --allow-write --trust-project-commands --finish-on-pass \
 
 ### 16 GiB Apple Silicon ile ilk gece
 
+Aşağıdaki adımlar kaynak koddan kurulum içindir. Hazır paketi kurduysan [hızlı kurulumdaki](#macos-için-hızlı-kurulum) model seçimiyle devam et. İki kurulum yöntemini birlikte çalıştırman gerekmez.
+
 1. macOS'te Git ve Python 3.10+ hazır olsun. LM Studio'da `google/gemma-4-e2b` indir, yerel sunucuyu 1234 portunda başlat. Yönetilen yükleme için `lms` komutunun PATH üzerinde olduğundan emin ol.
 2. İlk kurulumda bağımlılıklar ve Chromium indirilir. Mevcut kullanıcı ayarları korunur.
 
@@ -878,6 +962,16 @@ modai --model lmstudio:google/gemma-4-e2b --low-memory --num-ctx 6144 doctor
 ```
 
 ### Akıllı model seçimi
+
+Hata onarımı, uyumluluk, çok dosyalı işler, test yazma, yeniden düzenleme, performans ve yeni özellikler ayrı değerlendirilir. Her yazıcının aynı kapsamda test edilmiş son 12 sonucu kullanılır. İki veya daha fazla örnek varsa aynı kabul kuralı, dosya, klasör ve dil sırasıyla öncelik alır. Proje sonuçları iki kat ağırlıklıdır. Başarı puanı eşitse önce kanıt sayısı, ardından başarılı işlemlerin ortanca süresi değerlendirilir. Teslim zaman aşımı modele hata yazmaz. Yerel ve bulut kayıtları ayrıdır.
+
+```bash
+modai --explain-model "billing.py için testler yaz"
+modai --explain-model --cloud-candidate openai:gpt-6.3-astra \
+  --cloud-candidate anthropic:claude-opus-5-5 "billing.py için testler yaz"
+```
+
+İkinci komut API çağrısı yapmadan açıkça belirttiğin bulut adaylarını karşılaştırır. Veri yetersizse ilk aday seçilir. Gerçek bulut çalışması için [açık izin ve API ayarlarıyla örneği](#choose-a-writer-using-verified-results) incele. Seçilen API'ye proje içeriği iletilir ve ücret doğabilir. [Sürüm deneyleri](docs/experiments/macos-540.md)
 
 ```bash
 modai --auto-model --allow-write "Projeyi incele ve hataları düzelt"
@@ -1268,7 +1362,7 @@ Bu tekrar üretilebilir deney, geçici bir projede 1–1.000 görev yürütür. 
 
 ## Quick start on macOS
 
-The default installer uses macOS, Python 3.10+, Ollama, and about 8 GB of free disk for the recommended M1 Pro model. For an LM Studio installation, use `./setup.sh --lmstudio` to skip Ollama setup and model downloads.
+For the [downloadable release](#install-modai-on-macos), use the instructions above. The developer setup below uses macOS, Python 3.10+, Ollama, and about 8 GB of free disk for the recommended M1 Pro model. For an LM Studio installation, use `./setup.sh --lmstudio` to skip Ollama setup and model downloads.
 
 ```bash
 git clone https://github.com/WeAreTheArtMakers/modAI-local.git

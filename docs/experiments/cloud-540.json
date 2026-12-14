@@ -1,0 +1,88 @@
+{
+  "fixture": "two fixed functions, 38 functional checks, 38 strict checks and three additional invalid time values",
+  "results": [
+    {
+      "provider": "openai",
+      "requested": "gpt-6.3-astra",
+      "transport": "cli",
+      "prompt_sha256": "7998898937c3bea7d7046592d3f521d3c77f9f8b2cef185cbc1aae09d5adb5a6",
+      "request_seconds": 10.392,
+      "model_confirmed": false,
+      "input_tokens": 13139,
+      "output_tokens": 162,
+      "cached_input_tokens": 9472,
+      "code_sha256": "06fa03a2437392b6d268da8debae8d2194fe5d89eed76c5feeb8cc9f6c844601",
+      "physical_rows": 24,
+      "retry_workers": 14,
+      "passed": 38,
+      "strict_passed": 38,
+      "total": 38,
+      "lines": 20,
+      "invalid_times_handled": 0,
+      "invalid_times_total": 3,
+      "repeat_250_ms": 11.052,
+      "status": "pass",
+      "seconds": 10.494
+    },
+    {
+      "provider": "anthropic",
+      "requested": "claude-opus-5-5",
+      "transport": "cli",
+      "prompt_sha256": "7998898937c3bea7d7046592d3f521d3c77f9f8b2cef185cbc1aae09d5adb5a6",
+      "request_seconds": 7.874,
+      "model_confirmed": true,
+      "input_tokens": 2,
+      "output_tokens": 615,
+      "cache_creation_input_tokens": 2736,
+      "cache_read_input_tokens": 649,
+      "code_sha256": "fd3dcb1afb59ecbff33ef5589bd581b72a3c33f14a2c7a48917be3e1ed89d71f",
+      "physical_rows": 24,
+      "retry_workers": 14,
+      "passed": 38,
+      "strict_passed": 38,
+      "total": 38,
+      "lines": 28,
+      "invalid_times_handled": 3,
+      "invalid_times_total": 3,
+      "repeat_250_ms": 25.815,
+      "status": "pass",
+      "seconds": 8.057
+    }
+  ],
+  "public_listing_task": [
+    {
+      "requested": "gpt-6.3-astra",
+      "prompt_sha256": "9b08f51026d436701aa54afe3bfa6ebc62ca2459506f3d74dccbe9e1e4399a2d",
+      "transport": "cli",
+      "seconds": 6.854,
+      "confirmed": false,
+      "tokens": 27,
+      "ls": "max(0, limit)",
+      "find": "max(0, limit)",
+      "same_as_local": true,
+      "outcome": "29 passed"
+    },
+    {
+      "requested": "claude-opus-5-5",
+      "prompt_sha256": "9b08f51026d436701aa54afe3bfa6ebc62ca2459506f3d74dccbe9e1e4399a2d",
+      "transport": "cli",
+      "seconds": 10.12,
+      "confirmed": true,
+      "tokens": 202,
+      "error": "AssertionError",
+      "outcome": "proposal not accepted by restricted checker"
+    },
+    {
+      "requested": "claude-opus-5-5",
+      "prompt_sha256": "7514332349c7d2eee2963d5cb7eb4d37bc3b2c81e90e6d2a2e40b3e5a7a07f63",
+      "transport": "cli",
+      "seconds": 3.196,
+      "confirmed": true,
+      "tokens": 37,
+      "ls": "max(limit, 0)",
+      "find": "max(limit, 0)",
+      "same_as_local": false,
+      "outcome": "29 passed"
+    }
+  ]
+}

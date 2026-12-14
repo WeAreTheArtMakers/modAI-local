@@ -20,12 +20,13 @@ function switcher(group, update) {
   buttons[0].click();
 }
 switcher('#install', i => {
-  $('#setup').textContent = 'git clone https://github.com/WeAreTheArtMakers/modAI-local.git\ncd modAI-local\n./setup.sh' +
-    (i ? '' : ' --lmstudio') + '\nmodai --list-models';
-  $('#note').textContent = !tr ? (i
-    ? 'Start Ollama first. Setup pulls the recommended model. To use an existing model, run modai in your project folder.'
-    : 'Download google/gemma-4-e2b in LM Studio. Start the local server on port 1234. Run modai --language en in your project folder and open Models and parameters.') : i ? 'Ollama çalışıyor olmalı. Kurulum önerilen modeli indirir. Mevcut bir modeli seçmek için proje dizininde modai yaz.' :
-    'LM Studio’dan google/gemma-4-e2b modelini indir. Yerel sunucuyu 1234 portunda başlat. Proje dizininde modai yazıp Model ve parametreler menüsünü aç.';
+  $('#setup').textContent = i ? 'modai --check-update\nmodai --update' :
+    'curl -fsSL https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/install.sh | /bin/bash';
+  $('#note').textContent = i
+    ? translate('Checks GitHub and installs a newer verified release. Your sessions and settings are kept.',
+      'GitHub’daki yeni sürümü denetleyip kurar. Ayarlar ve oturumlar korunur.')
+    : translate('The installer downloads Python and dependencies. Start LM Studio or Ollama, or choose a GGUF with llama.cpp.',
+      'Kurucu Python ve bağımlılıkları indirir. LM Studio ya da Ollama’yı başlat veya llama.cpp ile bir GGUF seç.');
 });
 let provider = 0;
 const inputs = ['google/gemma-4-e2b','mod-agent:latest','google/gemma-4-e2b'];

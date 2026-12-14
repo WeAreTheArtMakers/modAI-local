@@ -1,5 +1,7 @@
 # MODAI Local · 12–14 Aralık 2026 deney raporu
 
+[MODAI 5.4.0, ölçülmüş model seçimi, dosya listeleme onarımı ve Mac kurulumu](macos-540.md)
+
 [Kaynak durumuna göre tekrar, iki satır hatası ve bulut modellerinde kod kalitesi](timeout-retry.md)
 
 [Kalıcı doğrulama belleği, temiz teslim süresi ve çalışma dizini hataları](verification-memory.md)
