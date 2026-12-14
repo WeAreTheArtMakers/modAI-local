@@ -4353,6 +4353,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume-automatically", action="store_true", help="Wait for transient service failures within the original window")
     parser.add_argument("--recover-delivery", metavar="RUN_ID", help="Verify a saved candidate again without inference")
     parser.add_argument("--panel", "--studio", action="store_true", help="Start MODAI Studio (also: modai studio)")
+    parser.add_argument("--studio-report", metavar="RUN_ID", help="Print a reduced Markdown evidence report for this project, without running commands or models")
     parser.add_argument("--panel-host", default="127.0.0.1")
     parser.add_argument("--panel-port", type=int, default=8765)
     parser.add_argument("--panel-cert")
@@ -4491,6 +4492,22 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     args = parser.parse_args(argv)
     explicit_dynamic = args.dynamic_load
     try:
+        if args.studio_report is not None:
+            from modai.orchestration.panel import jobs
+            from modai.orchestration.studio import read_run
+            allowed = {"workspace", "studio_report", "no_color", "no_internet", "language"}
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed):
+                raise ValueError("Run --studio-report RUN_ID separately")
+            root = Path(args.workspace or load_settings().workspace).expanduser()
+            if not root.is_absolute():
+                root = (Path.cwd() if args.workspace else ROOT) / root
+            if not root.is_dir():
+                raise ValueError("Select an existing workspace")
+            root = root.resolve()
+            runs = RUNS.resolve()
+            live = next((job for job, _ in jobs(runs, root) if job["id"] == args.studio_report), None)
+            print(read_run(runs, root, args.studio_report, live)["report"], end="")
+            return 0
         if args.check_update or args.update:
             if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items()
                    if k not in {"check_update", "update", "workspace", "language", "no_color"}):

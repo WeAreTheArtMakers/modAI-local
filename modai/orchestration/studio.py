@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 import re
 
 from modai.security import redact, sensitive_path
 from providers import contains_obvious_secret
+from .studio_evidence import RUN_ID, evidence, number, report
 
 
 def label(value):
@@ -20,12 +20,6 @@ def label(value):
     ):
         return value
     return "unknown"
-
-
-def number(value):
-    if type(value) in (int, float) and 0 <= value < 1e18 and math.isfinite(value):
-        return value
-    return None
 
 
 def summary(state, root):
@@ -66,7 +60,8 @@ def summary(state, root):
         memory=number(state.get("memory_plan", {}).get("used_bytes")),
         files=names,
         plan=[
-            dict(kind=label(x["kind"]), status=label(x["status"])) for x in state.get("work_plan", [])[:16]
+            dict(kind=label(x["kind"]), status=label(x["status"]))
+            for x in state.get("work_plan", [])[:16]
         ],
         checks=[dict(name=label(c["name"]), verdict=label(c["verdict"])) for c in checks[:14]],
         delivery=label(delivery.get("verdict")),
@@ -77,36 +72,45 @@ def summary(state, root):
     )
 
 
+def read_run(runs, root, name, live=None):
+    if not RUN_ID.fullmatch(name):
+        raise ValueError("Expected a MODAI session ID")
+    folder = runs / name
+    record = folder / "state.json"
+    try:
+        if (
+            folder.is_symlink()
+            or record.is_symlink()
+            or not record.is_file()
+            or record.stat().st_size > 2_000_000
+        ):
+            raise ValueError
+        state = json.loads(record.read_bytes())
+        if state.get("workspace") != str(root) or state.get("engine") != "coding-harness":
+            raise ValueError
+        row = summary(state, root)
+        if not live and row["status"] == "running":
+            row["status"] = "inactive"
+        row["evidence"] = evidence(folder, state, bool(live))
+        row["report"] = report(row)
+        return dict(id=name, live=live, **row)
+    except (AttributeError, IndexError, ValueError, OSError, TypeError, KeyError, RecursionError):
+        raise ValueError("No readable Studio session for this project") from None
+
+
 def overview(runs, root, jobs):
     active = {job["id"]: job for job in jobs}
     recent = (
-        sorted(
-            (p.name for p in runs.iterdir() if re.fullmatch(r"\d{8}-\d{6}-\d{6}", p.name)), reverse=True
-        )[:80]
+        sorted((p.name for p in runs.iterdir() if RUN_ID.fullmatch(p.name)), reverse=True)[:80]
         if runs.is_dir()
         else []
     )
     rows = []
     for name in dict.fromkeys([*active, *recent]):
-        record = runs / name / "state.json"
         try:
-            if (
-                record.parent.is_symlink()
-                or record.is_symlink()
-                or not record.is_file()
-                or record.stat().st_size > 2_000_000
-            ):
-                continue
-            state = json.loads(record.read_bytes())
-            if state.get("workspace") != str(root) or state.get("engine") != "coding-harness":
-                continue
-            row = summary(state, root)
-            live = active.get(name)
-            if not live and row["status"] == "running":
-                row["status"] = "inactive"
-            rows.append(dict(id=name, live=live, **row))
-            if len(rows) >= 6 and name not in active:
-                break
-        except (AttributeError, IndexError, ValueError, OSError, TypeError, KeyError, RecursionError):
+            rows.append(read_run(runs, root, name, active.get(name)))
+        except ValueError:
             continue
+        if len(rows) >= 6 and name not in active:
+            break
     return dict(project=label(root.name), runs=rows)

@@ -86,6 +86,16 @@ modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
 
 Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
 
+## Studio 6.0 development preview
+
+The stable 5.10.0 release already includes the Studio panel. The evidence summary and Markdown export below require the development checkout. From your project folder, choose a saved session in `modai studio`. Check its discovery progress, delivery time, and patch fingerprint, then preview and save the report. For the same report in a terminal, replace `RUN_ID` with the session ID.
+
+```bash
+modai --studio-report RUN_ID > modai-evidence.md
+```
+
+The report reads saved evidence without invoking a model or executing project commands. It omits the project name, paths, prompts, code and model identifier. Review it before sharing. A **Verified patch** describes a saved isolated run and its matching exported patch. It does not certify the current checkout. [Evidence rules, limitations and release plan](docs/STUDIO_6.md)
+
 ## Cross-file repair memory in 5.10.0
 
 Suppose `calc.py` imports `KEY` from `fields.py`, which gets the value from `settings.py`. Changing just `settings.py` can make yesterday's edit wrong. Local Auto Mode and `--repair-search` now group verified Python edits by the local modules they import, including indirect imports. In a four-commit example the two versions needed opposite edits. On each return visit the first candidate passed clean replay.
@@ -682,6 +692,10 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+### Studio 6.0 geliştirme önizlemesi
+
+Proje klasöründe `modai studio` ile bir oturum seç. Taranan test sayısını, temiz doğrulamanın süredeki payını ve yama eşleşmesini incele. **Preview Markdown report** ile raporu gözden geçir, **Save report** ile kaydet. Aynı özeti terminalde `modai --studio-report RUN_ID` ile alabilirsin. Komut, kayıtlı kanıtları okur. Testleri veya modeli yeniden çalıştırmaz. Rapor dışa aktarımı geliştirme dalındadır. [Kapsam ve sınırlamalar](docs/STUDIO_6.md)
 
 ### 5.10.0 ile dosyalar arası proje belleği
 
