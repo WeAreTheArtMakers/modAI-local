@@ -60,18 +60,32 @@ def _signals(fn):
                 yield 2, "input_conversion", call.lineno
     # pathlib overloads /. Only demote likely joins, leaving the ordinary
     # test suite and numeric // and % diagnostics untouched.
-    path_names = {
-        node.value.id for node in ast.walk(fn) if isinstance(node, ast.Attribute)
-        and node.attr in {"is_file", "is_dir", "is_symlink", "resolve", "read_bytes", "read_text", "relative_to"}
-        and isinstance(node.value, ast.Name)
+    path_values = {
+        node.value for node in ast.walk(fn) if isinstance(node, ast.Attribute)
+        and node.attr in {"is_file", "is_dir", "is_symlink", "resolve", "read_bytes", "read_text",
+                          "write_text", "write_bytes", "relative_to", "exists", "rglob", "mkdir"}
     }
+    path_names = {node.id for node in path_values if isinstance(node, ast.Name)}
+    path_names.update(arg.arg for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)
+                      if isinstance(arg.annotation, ast.Name) and arg.annotation.id == "Path")
     joins = {value for name, value in readers.items() if name in path_names}
+    # A direct path method call or a chained join is also evidence about
+    # its leftmost operand. Do not propagate across a different operator.
+    for expr in path_values | joins:
+        while isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+            expr = expr.left
+        if isinstance(expr, ast.Name):
+            path_names.add(expr.id)
     for op in ast.walk(fn):
         if (isinstance(op, ast.BinOp) and isinstance(op.op, (ast.Div, ast.FloorDiv, ast.Mod))
                 and not isinstance(op.right, ast.Constant)):
+            left = op.left
+            while isinstance(left, ast.BinOp) and isinstance(left.op, ast.Div):
+                left = left.left
             if isinstance(op.op, ast.Div) and (
-                op in joins or isinstance(op.right, ast.JoinedStr)
-                or (isinstance(op.left, ast.Name) and op.left.id in path_names)
+                op in joins or op in path_values or isinstance(op.right, ast.JoinedStr)
+                or (isinstance(left, ast.Name) and left.id in path_names)
+                or (isinstance(left, ast.Call) and isinstance(left.func, ast.Name) and left.func.id == "Path")
             ):
                 yield 3, "path_join", op.lineno
             else:
