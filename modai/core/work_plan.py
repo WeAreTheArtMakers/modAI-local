@@ -61,6 +61,9 @@ def work_plan(task: str, workspace: Path, write: bool, profile="guarded"):
         if len(items) == 1:
             items.append({"kind": "implement", "title": "Make the smallest change satisfying the objective",
                           "status": "pending"})
+    if write:
+        from .stages import arrange
+        arrange(items, workspace, profile)
     items.append({"kind": "verify", "title": "Verify the complete objective and repair failures", "status": "pending"})
     for item in items:
         item["criterion"] = {
@@ -94,7 +97,8 @@ def advance(plan, changed, *, inspected=False, verdict=None):
             if step["status"] == "pending":
                 step["status"] = "unconfirmed"
     else:
-        next((s for s in plan if s["status"] == "pending"), plan[-1])["status"] = "active"
+        next((s for s in plan if s["status"] == "pending" or s.get("stage") and
+              s.get("evidence", {}).get("status") in {"stale", "failed"}), plan[-1])["status"] = "active"
 
 
 def focus(plan):
@@ -103,7 +107,8 @@ def focus(plan):
     current = next((s for s in plan if s["status"] == "active"), plan[-1])
     remaining = [s["target"] for s in plan if s.get("target") and s["status"] in {"pending", "active"}]
     remaining.extend(s["title"] for s in plan if s["kind"] == "objective" and s != current)
-    return (f"Work item {plan.index(current)+1}/{len(plan)}. {current.get('target', '')} {current['title']}. "
+    from .stages import context
+    return (context(plan) + f"Work item {plan.index(current)+1}/{len(plan)}. {current.get('target', '')} {current['title']}. "
             f"Outstanding candidates: {', '.join(remaining)[:300]}. "
             f"Check: {current.get('criterion', 'verify objective')}. "
             "Follow the full user objective. Skip unnecessary edits. Verify all changes together.")
@@ -135,5 +140,13 @@ def evidence(plan, changed, report, impact=None):
             status = "passed" if all(c["verdict"] == "PASS" for c in related) else "failed"
         step["evidence"] = dict(status=status, changed=target in changed,
                                 checks=[c["name"] for c in related])
+        if step.get("stage"):
+            # A related test is useful provenance, but it does not prove an
+            # objective or identify the culprit in a failing multi-test batch.
+            step["evidence"]["impact_batch"] = [
+                {"node": node, "batch_verdict": check["verdict"]}
+                for check in checks if check.get("name") == "pytest_impact"
+                for node in (check.get("details") or {}).get("nodes", [])
+                if node.partition("::")[0] in step["suggested_tests"]][:4]
     plan[-1]["evidence"] = dict(status=report.get("verdict", "unconfirmed"), passed=passed,
                                  suggested_tests=(impact or {}).get("tests", [])[:12])

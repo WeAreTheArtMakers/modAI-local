@@ -153,7 +153,10 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
                     last_budget = budget
                     last_delivery = delivery
             seconds = float(state.get("elapsed_seconds", state.get("metrics", {}).get("wall_seconds", 0)))
-            tokens = int(state["usage"]["local_tokens"])
+            usage = state.get("usage")
+            tokens = usage.get("local_tokens") if isinstance(usage, dict) else None
+            if type(tokens) is not int or tokens < 0:
+                tokens = None
             label = str(state["model"])
             if plan.get("switched"):
                 label = f"{plan['primary']} → {label}"
@@ -165,10 +168,31 @@ def performance(workspace: Path, runs: Path, snapshot, language: str) -> list[st
     for name, rows in sorted(groups.items()):
         times = [row[1] for row in rows if row[1] > 0]
         duration = f"{median(times):.1f} s" if times else "—"
-        lines.append(f"{name} · {sum(row[0] for row in rows)}/{len(rows)} · {duration} · "
-                     f"{sum(row[2] for row in rows):,}")
+        total = f"{sum(row[2] for row in rows):,}" if all(r[2] is not None for r in rows) else "—"
+        lines.append(f"{name} · {sum(row[0] for row in rows)}/{len(rows)} · {duration} · {total}")
     if not groups:
         lines.append("Bu projede kayıt yok." if tr else "No runs for this project.")
+    else:
+        from modai.models.experience import delivery_cost, per_delivery
+        costs = {}
+        for cloud in (False, True):
+            for state, _ in tested_runs(workspace, runs, cloud=cloud, include_transfer=True):
+                if not state.get("auto_mode") or not state.get("isolated"):
+                    continue
+                group = costs.setdefault((state["model"], bool(state.get("transfer_from"))), [])
+                if len(group) < 12:
+                    group.append((verified(state), delivery_cost(state)))
+        for (name, assisted), observations in sorted(costs.items()):
+            wins = sum(int(ok) for ok, _ in observations)
+            if not wins:
+                continue
+            values = per_delivery([row for _, row in observations], wins)
+            label = "Doğrulanmış teslim başına" if tr else "Per verified delivery"
+            if assisted:
+                label += " · aktarımla" if tr else " · with transfer"
+            detail = " · ".join(f"{value:g} {key}" for key, value in values.items()
+                                if key != ("local_tokens" if name.startswith("cloud:") else "cloud_tokens"))
+            lines.append(f"{label} · {name} · {wins}/{len(observations)} · {detail}")
     if last_choice:
         scope = last_choice.get("scope")
         model = last_choice.get("selected")
@@ -263,12 +287,13 @@ def _test_verdict(evidence, passed):
     return found
 
 
-def tested_runs(workspace: Path, runs: Path, *, cloud=False):
+def tested_runs(workspace: Path, runs: Path, *, cloud=False, include_transfer=False):
     """Share a single evidence rule between automatic routing and the capability table."""
     seen = set()
     for directory, state in _entries(workspace, runs):
         plan = state.get("model_plan")
         if (not isinstance(plan, dict) or not state.get("write_allowed")
+                or (state.get("transfer_from") and not include_transfer)
                 or bool(state.get("cloud_allowed")) != cloud or bool(state.get("cloud_coder")) != cloud
                 or (cloud and state.get("auto_mode") and state.get("cloud_model_confirmed") is not True)
                 or plan.get("review") or plan.get("switched") or plan.get("pressure_switch")
@@ -294,7 +319,7 @@ def tested_runs(workspace: Path, runs: Path, *, cloud=False):
                 continue
             if state.get("auto_mode") and not _test_verdict(delivery, True):
                 continue
-            key = state["model"], state["base_commit"], delivery["sha256"]
+            key = state["model"], state["base_commit"], delivery["sha256"], bool(state.get("transfer_from"))
             if not isinstance(state["base_commit"], str) or key in seen:
                 continue
             seen.add(key)

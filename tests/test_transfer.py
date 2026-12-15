@@ -81,6 +81,9 @@ def test_transfer_cli_and_input_rename(example, monkeypatch, capsys):
     assert "raw" not in str(receipt) and "files" not in receipt
     prepared = transfer.prepare(archive, runs, root, root, profile, key, TASK, trusted=True)
     assert prepared["status"] == "ready"
+    assert prepared["rehearsal"]["tests"] == [NODE, "test_price.py::test_green"]
+    assert (root/"price.py").read_text() == ORIGINAL.replace("raw", "tag")
+    assert not git(root, "status", "--porcelain")
     for task in ("Fix price.py", "Fix other.py order(tag)", "Fix price.py other.py order(tag)"):
         with pytest.raises(ValueError):
             transfer.prepare(archive, runs, root, root, profile, key, task, trusted=True)
@@ -183,6 +186,19 @@ def test_rank_uses_only_clean_exports_from_matching_learner(example):
     (root / "price.py").write_text(ORIGINAL.replace("tuple", "list"))
     with pytest.raises(ValueError):
         choose()
+
+
+def test_rehearsal_rejects_a_counterexample_before_an_edit(example, tmp_path):
+    archive, runs, root, profile, key = example
+    info = transfer.learn(*example, SYMBOL, NODE, trusted=True)
+    with (root/"test_price.py").open("a") as stream:
+        stream.write("def test_strings(): assert order('1.2') == ('1', '2')\n")
+    commit(root)
+    stamps = transfer.snapshot(root, profile, SYMBOL, NODE)[1]
+    with pytest.raises(ValueError, match="Transfer test refused"):
+        transfer._rehearse(root, tmp_path / "trial", info, stamps, profile)
+    assert (root/"price.py").read_text() == ORIGINAL
+    assert not git(root, "status", "--porcelain")
 
 
 def test_bound_example_does_not_leave_an_undefined_placeholder():

@@ -144,6 +144,15 @@ def test_duplicate_replays_and_tampered_proofs_do_not_inflate_scores(project):
     assert results == {"a": [True]}
 
 
+def test_transferred_patch_does_not_rank_a_writer_as_unassisted(project):
+    from modai.core.project_history import performance
+    from modai.orchestration.scheduler import ResourceSnapshot
+    clean_run(project, transfer_from="teacher")
+    assert observations(project, orchestrator.RUNS, "repair", "python", [])[0] == {}
+    assert any("with transfer" in row for row in
+               performance(project, orchestrator.RUNS, ResourceSnapshot(), "en"))
+
+
 def test_failed_protected_replay_survives_rollback_but_timeouts_are_neutral(project):
     for error in ("Same exception in the selected test", "Operation timed out"):
         failure = dict(verdict="FAIL", changed_paths=["lib/data.py"], checks=[

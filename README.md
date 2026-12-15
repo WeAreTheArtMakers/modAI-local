@@ -28,7 +28,33 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
-## MODAI 6.3.0 · Transfer a tested repair between models
+## MODAI 6.4.0 · Long tasks on small models
+
+[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.4.0) · [Experiment and limitations](docs/experiments/stage-memory.md)
+
+**Start by checking the plan.** Name the files you intend to change. The planner follows local Python and JavaScript/TypeScript imports through intermediate files. It puts prerequisites first and groups cycles into the same stage. You can inspect the plan without loading a model.
+
+```bash
+modai --plan "Update modai/updates.py and modai/__init__.py"
+modai --memory-trace "version ordering"
+modai --performance
+```
+
+**Run one local writer on a trusted, clean Git project.** The next example assumes your local models have been calibrated. Substitute your own files and task. Check the patch before applying it.
+
+```bash
+modai --auto-mode --auto-model --no-internet --low-memory --num-ctx 4096 \
+  --resume-automatically --allow-write --trust-project-commands \
+  "Fix rounding in src/orders.py and src/pricing.py. Preserve the public API."
+```
+
+- **Progress by dependency.** Auto Mode records file fingerprints, related checks and the current step. Changes to tracked inputs invalidate saved step evidence on resume. Suggested tests and edits alone cannot certify behavior. Final project verification and clean delivery still apply.
+- **Rehearsal before generation.** With `--transfer-from auto`, the current failure must reproduce. In another disposable copy the adapted expression must pass the named test and up to two related checks from that test file. The writer still has to submit its own edit. Project commands run with your account's privileges.
+- **Resource recovery.** After pressure, MODAI releases its own writer and looks for three quiet samples before retrying. Automatic routing can move to a freshly rechecked, calibrated smaller local writer. An explicit model stays pinned. With `--resume-automatically` one retry of the same writer is allowed at the context floor. If the host remains busy, keep the run ID and use `modai --resume RUN_ID` with the same permissions later.
+- **Neural Memory Engine.** Retrieval follows the active file and its dependencies. Current decisions take precedence over general text. The byte budget caps the excerpts sent to a small model. The archive can be far larger than the model context.
+- **Cost per verified delivery.** `--performance` reports measured seconds, retry cycles, tokens and available cost estimates per successful delivery, including the work spent on eligible failed repairs. With comparable reliability and at least two wins per writer, routing can use these costs to break ties. Cloud writers remain opt-in. Unknown prices never count as zero.
+
+### Transfer a tested repair between models
 
 An expensive model can demonstrate a small fix once. Neural Memory Engine can then offer a local model a **candidate expression** for a matching failure in the same project. This developer pilot runs on the Mac. It does not fine-tune a model. The learner still has to issue an edit, pass the chosen test and satisfy the normal project and clean delivery checks.
 
@@ -925,7 +951,13 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### MODAI 6.3.0 · Modeller arası proje deneyimi
+### MODAI 6.4.0 · Küçük modellerle uzun görevler
+
+`modai --plan "modai/updates.py ve modai/__init__.py dosyalarını güncelle"` ile bağımlılık sırasını model yüklemeden incele. Auto Mode değişen girdileri yeniden denetler. İlgili testleri önerir ve son doğrulamayı korur. `--transfer-from auto` ile öğrenilen ifade, modelden düzenleme istenmeden önce ayrı bir kopyada sınanır.
+
+`--auto-model --low-memory --resume-automatically` ile kaynaklar rahatladığında uygun yerel modelle sınırlı yeniden denemeyi açabilirsin. Elle seçilen model korunur. Komut çalıştırma iznini yalnızca güvendiğin projelerde ver. `modai --performance` doğrulanan teslim başına maliyeti, `modai --memory-trace "sorgu"` ilgili bellek kayıtlarını gösterir. [6.4 deneyi ve sınırları](docs/experiments/stage-memory.md)
+
+### Modeller arası proje deneyimi
 
 Neural Memory Engine, bir modelin temiz teslimden geçmiş düzeltmesini aynı projede başka bir modele örnek olarak sunabiliyor. [Komut örnekleri](#teach-from-a-successful-run) ve [deney sonuçları](docs/experiments/model-transfer.md) ile başlayabilirsin.
 

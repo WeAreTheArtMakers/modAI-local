@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from pathlib import Path
 import re
+import math
 from statistics import median
 
 from modai.core.project_history import verified
@@ -27,6 +28,26 @@ def _seconds(value):
         and not isinstance(value, bool)
         and 0 < value <= 31_536_000
     )
+
+
+def delivery_cost(state):
+    """Count observed failures too. Missing billing data must never look free."""
+    usage = state.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    def measured(value):
+        if type(value) in (int, float) and 0 <= value <= 1e12 and math.isfinite(value):
+            return value
+    elapsed = state.get("elapsed_seconds")
+    return dict(seconds=elapsed if _seconds(elapsed) else None,
+                local_tokens=measured(usage.get("local_tokens")),
+                cloud_tokens=measured(usage.get("cloud_tokens")),
+                usd=measured(state.get("cloud_cost_usd_estimate")),
+                retries=measured(state.get("cycles_used", 0)))
+
+
+def per_delivery(costs, wins):
+    return {k: round(sum(row[k] for row in costs) / wins, 6)
+            for k in costs[0] if wins and all(row[k] is not None for row in costs)}
 
 
 class ProjectExperience:
@@ -136,7 +157,7 @@ class ProjectExperience:
         for scope in scopes:
             rows = self.buckets[scope][model]
             if len(rows) < 12:
-                rows.append((passed, active))
+                rows.append((passed, active, delivery_cost(state)))
 
     def decision(self):
         """Two observations before promotion. Prefer quality, then support, then latency."""
@@ -154,8 +175,8 @@ class ProjectExperience:
                 continue
             rows = []
             for model, points in entries.items():
-                wins = sum(ok for ok, _ in points)
-                times = [t for ok, t in points if ok and t is not None]
+                wins = sum(ok for ok, _, _ in points)
+                times = [t for ok, t, _ in points if ok and t is not None]
                 rows.append(
                     dict(
                         model=model,
@@ -163,12 +184,25 @@ class ProjectExperience:
                         attempts=len(points),
                         score=round((wins + 1) / (len(points) + 2), 6),
                         median_non_delivery_seconds=median(times) if times else None,
+                        per_delivery=per_delivery([p[2] for p in points], wins),
                     )
                 )
+            # Use an axis only if every competing writer with equal support
+            # has complete observations. A missing price is not a bargain.
+            axes = ("usd", "retries", "seconds") if self.cloud else ("retries", "seconds", "local_tokens")
+            def comparable(row):
+                if row["passed"] < 2:
+                    return ()
+                peers = [p for p in rows_snapshot if (p["passed"], p["attempts"]) ==
+                         (row["passed"], row["attempts"])]
+                return tuple(row["per_delivery"][key] for key in axes
+                             if all(key in p["per_delivery"] for p in peers))
+            rows_snapshot = tuple(rows)
             rows.sort(
                 key=lambda r: (
                     -r["score"],
                     -r["attempts"],
+                    comparable(r),
                     r["median_non_delivery_seconds"]
                     if r["median_non_delivery_seconds"] is not None
                     else float("inf"),

@@ -121,10 +121,51 @@ class LongMemory:
                     seen.add(key)
         return reconcile(hits)[:limit]
 
+    def window(self, query, current="", *, targets=(), tokens=400):
+        """Build a bounded excerpt per active step. Never splice partial decisions."""
+        from .conflicts import VERSIONED
+        names = list(dict.fromkeys(Path(s).stem for s in targets if s))[:5]
+        limit = min(4096, max(0, tokens * 4))
+        # Avoid ranking the whole archive for generic words ("test", "fix")
+        # when the current stage already has a matching verified decision.
+        hits = self.recall(" ".join(names), current, limit=16) if names else []
+        if any(hit["via"] == "revision" for hit in hits):
+            with closing(sqlite3.connect(self.path)) as db:
+                extra = engine.anchors(db, query, 4)
+            seen = {(h["run"], h["offset"]) for h in hits}
+            hits += [h for h in extra if (h["run"], h["offset"]) not in seen]
+        else:
+            hits = self.recall(" ".join([*names, query]), current, limit=16)
+        selected, included, used = [], set(), 0
+        def priority(hit):
+            match = next((n for n, name in enumerate(names) if name in hit["excerpt"]), len(names))
+            return (hit["via"] != "revision", match, not hit["verified_run"])
+        # Spread the first pass across sessions. Repeated excerpts from a
+        # single verbose writer must not displace an independent observation.
+        pending = sorted(hits, key=priority)
+        for distinct in (True, False):
+            for hit in pending:
+                if len(selected) >= 4:
+                    break
+                ref = (hit["run"], hit["offset"])
+                if ref in included or (distinct and any(run == ref[0] for run, _ in included)):
+                    continue
+                prefix = f"{ref[0]}@{ref[1]} "
+                remaining = limit - used - len(prefix.encode()) - int(bool(selected))
+                text = hit["excerpt"]
+                if len(text.encode()) > remaining:
+                    if remaining < 96 or hit["via"] == "revision" or VERSIONED.fullmatch(text.strip()):
+                        continue
+                    text = text.encode()[:remaining-3].decode(errors="ignore") + "…"
+                selected.append(dict(hit, excerpt=text))
+                included.add(ref)
+                used += len((prefix + text).encode()) + int(len(selected) > 1)
+        return dict(hits=selected, bytes=used, limit=limit, candidates=len(hits))
+
     def trace(self, query):
         counts = self.maintain()
         return dict(engine=engine.ENGINE, archive=self.stats(), excluded=counts,
-                    hits=self.recall(query))
+                    hits=self.recall(query), window=self.window(query))
 
     def search(self, query: str, current: str = "", *, include_incomplete=False, limit=4):
         terms = list(dict.fromkeys(re.findall(r"[\w]{3,64}", query.casefold())))[:20]

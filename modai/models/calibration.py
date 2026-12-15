@@ -581,11 +581,14 @@ def reduce_pressure(state, explicit):
         and current
         and current["model"] == state["model"]
         and not plan.get("pressure_switch")
+        and not state.get("changed_paths")
+        and not state.get("transfer_from")
     ):
         for other in plan.get("alternatives", []):
             if (
-                other["bytes"] <= current["bytes"] * 0.9
-                and other["context"] <= previous
+                other["model"] != state["model"] and not other["model"].startswith("cloud:")
+                and 0 < other["bytes"] <= current["bytes"] * 0.9
+                and 0 < other["context"] <= previous
             ):
                 plan.update(calibration=other, pressure_switch=True)
                 state.update(
@@ -598,6 +601,64 @@ def reduce_pressure(state, explicit):
         state["context_cap"] = 4096
         return True
     return False
+
+
+def recover_pressure(state, settings, pinned, deadline, probe, *, clock=time.monotonic, sleep=time.sleep):
+    """Called after releasing our writer. Never change the plan on a failed admission."""
+    from copy import deepcopy
+    from modai.orchestration.telemetry import host_overload
+    plan = state.get("model_plan", {})
+    size = state.get("effective_context", state.get("context_cap", 4096))
+    recovery = state.setdefault("pressure_recovery", {})
+    same = state.get("resume_automatically") and not recovery.get("retried_same")
+    switch = (not pinned and not plan.get("pressure_switch") and plan.get("calibration")
+              and plan.get("alternatives") and not state.get("changed_paths") and not state.get("transfer_from"))
+    if not (switch or size > 4096 or same):
+        return False
+    start = clock()
+    end = min(deadline, start + 48)
+    quiet = 0
+    recovery.update(action="paused", samples=0)
+    for _ in range(12):
+        if clock() >= end or time.time() >= state.get("expires_at", float("inf")) or host_overload():
+            break
+        snap = probe(sample_swap=True) if probe is mac_resource_snapshot else probe()
+        heat = sample(snap)["thermal"] if probe is mac_resource_snapshot else snap.thermal
+        rate = snap.swapout_pages_per_second
+        if heat in {"critical", "serious"}:
+            break
+        healthy = (snap.free_percent is not None and snap.free_percent >= 30
+                   and rate is not None and rate < 128)
+        quiet = quiet + 1 if healthy else 0
+        recovery.update(samples=recovery["samples"] + 1, quiet=quiet, free_percent=snap.free_percent)
+        if quiet >= 3:
+            break
+        sleep(min(3, max(0, end - clock())))
+    recovery["wait_seconds"] = round(clock() - start, 3)
+    if quiet < 3 or clock() >= end:
+        return False
+    proposal = {**state, "model_plan": deepcopy(plan)}
+    if switch:
+        names = [row["model"] for row in plan["alternatives"] if not row["model"].startswith("cloud:")]
+        fresh = recommended(settings, names, lambda: snap) if names else []
+        proposal["model_plan"]["alternatives"] = sorted(
+            (row for row in fresh if row["model"] in names and row["role"] == "writer"),
+            key=lambda row: row["bytes"])
+    reduced = reduce_pressure(proposal, not switch)
+    profile = proposal["model_plan"].get("calibration") or {}
+    if (not reduced and not same or not fits(profile.get("bytes", 0), snap)
+            or clock() >= end or time.time() >= state.get("expires_at", float("inf"))):
+        return False
+    if proposal["model"] != state["model"]:
+        plan.update(pressure_switch=True, calibration=profile)
+        state.update(model=proposal["model"], dynamic_load=proposal["dynamic_load"])
+        recovery["action"] = "smaller_writer"
+    elif reduced:
+        recovery["action"] = "lower_context"
+    else:
+        recovery.update(action="same_writer", retried_same=True)
+    state["context_cap"] = proposal.get("context_cap", size) if reduced else size
+    return True
 
 
 def run_cloud(settings, token_limit=None):

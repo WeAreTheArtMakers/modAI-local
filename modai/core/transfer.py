@@ -253,6 +253,62 @@ def inspect(archive, runs, root, workspace, profile, key):
     return info
 
 
+def _proposed_source(text, info):
+    """Reconstruct a candidate inside a throwaway tree only. Validate the AST round trip."""
+    name = info["symbol"].partition(":")[2]
+    _, _, value = _function(text, name)
+    # Bind only the right-hand side. The current input might itself contain " -> ".
+    right = info["pattern"].partition(" -> ")[2]
+    expression = example_for({**info, "pattern": right}, text)
+    lines = text.encode().split(b"\n")
+    lines[value.lineno-1:value.end_lineno] = [
+        lines[value.lineno-1][:value.col_offset] + expression.encode() +
+        lines[value.end_lineno-1][value.end_col_offset:]]
+    candidate = b"\n".join(lines).decode()
+    if _pattern(text, candidate, name) != info["pattern"]:
+        raise ValueError("Ambiguous candidate binding")
+    return candidate
+
+
+def _neighbors(copy, info):
+    """Find up to two extra pytest examples that call this function directly."""
+    test_path, _, node = info["test"].partition("::")
+    name = info["symbol"].partition(":")[2]
+    tree = ast.parse((copy / test_path).read_text(encoding="utf-8"))
+    found = []
+    for fn in tree.body:
+        if (not isinstance(fn, ast.FunctionDef) or fn.name == node or
+                not fn.name.startswith("test_") or fn.decorator_list):
+            continue
+        if any(isinstance(child, ast.Call) and
+               (getattr(child.func, "id", None) == name or getattr(child.func, "attr", None) == name)
+               for assertion in ast.walk(fn) if isinstance(assertion, (ast.Assert, ast.With))
+               for child in ast.walk(assertion)):
+            found.append(test_path + "::" + fn.name)
+            if len(found) == 2:
+                break
+    return found
+
+
+def _rehearse(workspace, folder, info, stamps, profile):
+    """Require the adapted candidate to pass before spending a learner request."""
+    folder.mkdir()
+    copy = isolated_copy(workspace, folder, {})
+    symbol, test = info["symbol"], info["test"]
+    source = symbol.partition(":")[0]
+    if snapshot(copy, profile, symbol, test)[1] != stamps:
+        raise ValueError("Target changed before rehearsal")
+    path = copy / source
+    path.write_text(_proposed_source(path.read_text(encoding="utf-8"), info), encoding="utf-8")
+    git(copy, "--literal-pathspecs", "add", "--", source)
+    cases = [test, *_neighbors(copy, info)]
+    for index, node in enumerate(cases):
+        evidence = folder / str(index)
+        evidence.mkdir()
+        _probe(copy, symbol, node, profile, evidence, red=False)
+    return {"verdict": "PASS", "tests": cases, "candidate_sha256": digest(path.read_bytes())}
+
+
 def prepare(archive, runs, root, workspace, profile, key, task, *, trusted=False):
     info = inspect(archive, runs, root, workspace, profile, key)
     path, _, name = info["symbol"].partition(":")
@@ -264,6 +320,7 @@ def prepare(archive, runs, root, workspace, profile, key, task, *, trusted=False
         state = {}
         copy = isolated_copy(workspace, folder, state)
         stamps = _probe(copy, info["symbol"], info["test"], profile, folder, red=True)
+        info["rehearsal"] = _rehearse(workspace, folder / "trial", info, stamps, profile)
         if snapshot(workspace, profile, info["symbol"], info["test"])[1] != stamps:
             raise ValueError("Target changed while confirming the failure")
     return info
@@ -284,7 +341,11 @@ def validate_candidate(harness):
         if original == edited or _outside_return(original, name) != _outside_return(edited, name):
             raise ValueError("Transfer changed more than the selected return expression")
         with tempfile.TemporaryDirectory(prefix="modai-target-") as tmp:
-            failure = observe(root, path, line, info["test"], Path(tmp) / "result")
+            tests = [info["test"], *_neighbors(root, info)] if info.get("rehearsal") else [info["test"]]
+            for index, node in enumerate(tests):
+                failure = observe(root, path, line, node, Path(tmp) / str(index))
+                if failure:
+                    break
         if failure or snapshot(root, harness.privacy_profile, info["symbol"], info["test"])[1] != stamps:
             raise ValueError(failure or "Target changed during transfer verification")
         return CheckResult("transfer_test", "PASS", [], {"node": info["test"]})

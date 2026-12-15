@@ -64,6 +64,7 @@ from modai.quality.probes import ORACLES, compile_contract, challenge, run_cases
 from modai.quality.independent import snapshot as test_snapshot, finish_review
 from modai.quality import delivery as clean_delivery
 from modai.core.work_plan import FILE, task_language, advance, work_plan, evidence as plan_evidence
+from modai.core.stages import checkpoints as stage_checkpoints
 from modai.models.semantic import semantic_search
 from modai.core.insights import estimate, model_size, patterns
 from modai.core.conflicts import reconcile
@@ -1384,6 +1385,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 changed_paths = state.setdefault("changed_paths", [])
                 if path not in changed_paths:
                     changed_paths.append(path)
+                stage_checkpoints(state.get("work_plan"), get_workspace(), self.settings.privacy_profile, edited=path)
                 advance(state.get("work_plan"), changed_paths, inspected=True)
                 self.event("ok", self.t(
                     f"FILES {len(changed_paths)} · {path} güncellendi",
@@ -1432,6 +1434,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             self.event("ok" if verdict == "PASS" else "warn", f"GATES {checks}")
             state["verification"] = data
             plan_evidence(state.get("work_plan"), state.get("changed_paths", []), data, state.get("impact_preview"))
+            stage_checkpoints(state.get("work_plan"), get_workspace(), self.settings.privacy_profile, record=True)
             for check in data.get("checks", []):
                 if check["name"] == "acceptance" and check.get("details", {}).get("reduced_failure"):
                     state["reduced_failure"] = check["details"]["reduced_failure"]
@@ -1882,10 +1885,19 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         state["service_retries"] = state.get("service_retries", 0) + 1
                         state["retry_at"] = time.time() + delay
                         self.event("score", f"CHECKPOINT · service retry in {delay}s")
-                if (retry == "pressure" and self.auto_mode
-                        and not state.get("final", "").startswith("thermal pressure:")):
-                    from modai.models.calibration import reduce_pressure
-                    if not reduce_pressure(state, self.explicit_model):
+                if retry == "pressure" and self.auto_mode:
+                    from modai.models.calibration import recover_pressure
+                    if slot:
+                        slot.close()
+                        self.client.instance = None
+                        slot = None
+                    if isinstance(self.client, LlamaCppClient):
+                        self.client.close()
+                    self._save_state(run_dir, state)
+                    pinned = (self.explicit_model or self.hybrid_auto or not self._owns_client
+                              or not self.settings.auto_model or state.get("mode") == "orchestra")
+                    if (self.cloud_coder or state.get("final", "").startswith("thermal pressure:") or
+                            not recover_pressure(state, self.settings, pinned, self.deadline, self.resource_probe)):
                         retry = None
                         answer += "\n" + self.t(
                             "Oturum kaydedildi. Belleği boşaltıp veya daha küçük bir yerel model seçip devam et.",
@@ -1911,7 +1923,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                             slot = None
                         if state.get("dynamic_load"):
                             slot = ModelSlot(self.settings.lmstudio_host, self.settings.model_timeout_seconds, self.event)
-                        time.sleep(min(20, max(0, self.deadline - time.monotonic())))
+                        if not self.auto_mode:
+                            time.sleep(min(20, max(0, self.deadline - time.monotonic())))
                     resume = True
                     continue
                 reason = state.get("metrics", {}).get("handoff_reason")
@@ -2279,6 +2292,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             except (OSError, sqlite3.Error, ValueError) as exc:
                 self.event("warn", str(exc))
         harness.work_plan = state.get("work_plan", [])
+        if resume and any(s.get("stage") for s in harness.work_plan):
+            stage_checkpoints(harness.work_plan, get_workspace(), self.settings.privacy_profile)
+            advance(harness.work_plan, state.get("changed_paths", []), inspected=True)
         harness.control = getattr(self, "turn_control", None)
         harness.deadline = self.deadline
         harness.confirm_repair = bool(self.auto_mode and state.get("low_memory") and not orchestra)
@@ -2366,6 +2382,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 evidence = inspect_repair(archive, RUNS, root, root, profile_name, state["transfer_from"])
                 if evidence["status"] != "ready" or not state.get("transfer"):
                     raise ValueError("Transfer evidence unavailable on resume")
+                if state["transfer"].get("rehearsal"):
+                    evidence["rehearsal"] = state["transfer"]["rehearsal"]
             else:
                 evidence = prepare(archive, RUNS, root, get_workspace(), profile_name, state["transfer_from"],
                                    state["task"], trusted=self.settings.trust_project_commands)

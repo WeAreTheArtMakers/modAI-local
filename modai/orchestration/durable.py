@@ -102,7 +102,8 @@ def continuation(state, folder, deadline):
             and 0 <= scan.get("start", 0) < scan.get("done", 0) < scan.get("total", 0)):
         return "review"
     if state.get("status") == "paused" and str(state.get("final", "")).startswith(
-            ("thermal pressure:", "active swap pressure:", "measured free memory ")):
+            ("thermal pressure:", "active swap pressure:", "measured free memory ",
+             "memory pressure: no stable window", "system pressure:")):
         return "pressure"
     if (state.get("status") != "needs_attention" or not state.get("changed_paths")
             or state.get("metrics", {}).get("handoff_reason") != "turn_limit"
