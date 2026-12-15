@@ -96,6 +96,9 @@ def _nodes(h, state, target):
     tests = state["test_baseline"]
     if path in tests:
         raise ValueError("Protected tests cannot be stage targets")
+    if "discovery" in state:
+        yield state["discovery"]["witnesses"][target]["test"]
+        return
     step = next(s for s in h.work_plan if s.get("target") == path)
     files = dict.fromkeys([*step.get("suggested_tests", []), *sorted(tests)])
     count = 0
@@ -134,6 +137,11 @@ def _examples(root, target, node):
     if len(items) != 1:
         return []
     examples = []
+    from modai.core.task_discovery import _sites, example
+    for fn, stmt, module, name, binding in _sites(body):
+        if fn is items[0] and name == symbol and binding != name:
+            if text := example(stmt, name):
+                examples.append(text)
     for check in ast.walk(items[0]):
         if not isinstance(check, ast.Assert):
             continue
@@ -182,7 +190,46 @@ def _method(old):
         return methods[0]
 
 
-def _edit(raw, old, reply, name):
+def _connector(old):
+    """Offer a short operator choice only for a single unambiguous pair of comparisons."""
+    value = ast.parse(old).body[0].value
+    if (isinstance(value, ast.BoolOp) and len(value.values) == 2
+            and all(isinstance(n, ast.Compare) for n in value.values)):
+        op = "and" if isinstance(value.op, ast.And) else "or"
+        if old.count(f" {op} ") == 1:
+            return op
+
+
+def _divisor(old):
+    """Locate a single positive decimal scale without touching any other number."""
+    candidates = [node.right for node in ast.walk(ast.parse(old))
+                  if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.FloorDiv))
+                  and isinstance(node.right, ast.Constant) and type(node.right.value) is int
+                  and node.right.value > 0 and any(isinstance(n, ast.Name) for n in ast.walk(node.left))]
+    if len(candidates) == 1:
+        node = candidates[0]
+        if re.fullmatch(r"[1-9][0-9]{0,8}", ast.get_source_segment(old, node)):
+            return node
+
+
+def _replace_scale(old, scale, replacement):
+    line = old.encode()
+    return (line[:scale.col_offset] + replacement.encode() + line[scale.end_col_offset:]).decode()
+
+
+def _input_scales(assertions, name, current):
+    """Suggest a bounded set from literal inputs only. A retry may go beyond them."""
+    values = set()
+    for args, _, _ in _replay(assertions, name):
+        for arg in args:
+            for n in ast.walk(ast.parse(arg, mode="eval")):
+                if (isinstance(n, ast.Constant) and type(n.value) is int
+                        and 0 < n.value < 10**9 and n.value != current):
+                    values.add(n.value)
+    return [str(i) for i in sorted(values)] if 2 <= len(values) <= 8 else []
+
+
+def _edit(raw, old, reply, name, *, discovered=False):
     if (reply.truncated or reply.error_code or reply.tool_calls or not isinstance(reply.content, str)
             or len(reply.content) > 1500 or reply.stop_reason in {"length", "max_tokens"}):
         raise ValueError("Incomplete or invalid stage response")
@@ -192,6 +239,12 @@ def _edit(raw, old, reply, name):
     value = data["expression"].strip().removeprefix("return ").strip()
     if not value or len(value) > 600 or "\n" in value or "\r" in value:
         raise ValueError("Expected one short expression")
+    if discovered and not _method(old) and not _connector(old) and (scale := _divisor(old)):
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", value):
+            raise ValueError("Expected a positive integer divisor")
+        value = _replace_scale(old, scale, value).removeprefix("return ")
+    if value in ("and", "or") and (connector := _connector(old)):
+        value = old.removeprefix("return ").replace(f" {connector} ", f" {value} ")
     method = _method(old)
     if method:
         replacements = {m: old.removeprefix("return ").replace("." + method + "()", "." + m + "()") for m in _TEXT}
@@ -257,18 +310,56 @@ def _boundary(h):
         raise ValueError("Stage time budget reached")
 
 
-def _propose(h, target, excerpt, old, node, feedback):
+def _text_choices(examples, options):
+    """Show the effect of built-in operations on a short string already in the test."""
+    for text in examples:
+        for n in ast.walk(ast.parse(text, mode="eval")):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and 1 <= len(n.value) <= 40:
+                sample = n.value
+                # Group equivalent outputs to keep the prompt small.
+                results = {}
+                for method in options:
+                    results.setdefault(getattr(str, method)(sample), []).append(method)
+                return "On " + repr(sample) + ": " + ", ".join(
+                    f"{'/'.join(names)} → {result!r}" for result, names in results.items())[:420]
+    return ""
+
+
+def _propose(h, target, excerpt, old, node, feedback, *, discovered=False, rejected=()):
     _boundary(h)
     if h._model_calls >= h.max_turns:
         raise ValueError("Stage turn budget reached")
-    request = next(line for line in h.task.splitlines() if target in line)
-    examples = "\n".join(_examples(h.workspace, target, node))
+    assertions = _examples(h.workspace, target, node)
+    examples = "\n".join(assertions)
+    if discovered:
+        from modai.core.task_discovery import focus
+        request = f"Fix {target}. {focus(h.task, node, examples, excerpt)}"
+    else:
+        request = next(line for line in h.task.splitlines() if target in line)
     method = _method(old)
     instruction = "Repair one Python return expression."
     action = f"Replace only: {redact(old)}"
+    options = []
     if method:
+        options = [m for m in _TEXT if m != method and m not in rejected]
+        if not options:
+            raise ValueError("No untried text methods left")
         instruction = "Choose a Python string method to repair the expression."
-        action = f"Replace .{method}() only. Return the method name in expression. Options: {', '.join(_TEXT)}."
+        action = f"Replace .{method}() only. Return the method name in expression. Options: {', '.join(options)}."
+        if discovered or feedback:
+            action += "\n" + _text_choices(assertions, options)
+    elif discovered and (connector := _connector(old)):
+        options = ["and", "or"]
+        instruction = "Choose the Boolean operator that satisfies all required examples."
+        action = f"Current operator: {connector}. Set expression to one word, either 'and' or 'or'."
+    elif discovered and (scale := _divisor(old)):
+        excerpt = excerpt.replace(old, _replace_scale(old, scale, "<scale>"))
+        instruction = "Find the integer scale using the units in the requirement and the examples."
+        action = "Fill <scale>. Return just the positive integer as a string in expression."
+        if not feedback:
+            options = _input_scales(assertions, target.split(":")[1], scale.value)
+            if options:
+                action += " Choose an input scale: " + ", ".join(options) + "."
     messages = [
         {"role": "system", "content": instruction + " Respond only with JSON "
          '{"expression":"..."} without the return keyword. Keep existing names. '
@@ -294,7 +385,10 @@ def _propose(h, target, excerpt, old, node, feedback):
         raise ValueError("Insufficient context for this stage")
     h._model_calls += 1
     h.events.emit("model_started", turn=h._model_calls, attempt=1 + bool(feedback))
-    reply = h.runtime.generate(messages, [], response_format=SCHEMA, stream_override=False,
+    schema = SCHEMA
+    if options:
+        schema = {**SCHEMA, "properties": {"expression": {"type": "string", "enum": options}}}
+    reply = h.runtime.generate(messages, [], response_format=schema, stream_override=False,
                                think_override=False, max_output_tokens=min(room, getattr(h, "output_ceiling", 384), 256))
     h._record_usage(reply)
     _boundary(h)
@@ -307,18 +401,28 @@ def execute(h, state, save):
     checks = []
     try:
         accepted = book["accepted"]
-        if set(accepted) != {t.split(":")[0] for t in book["targets"][:len(accepted)]}:
-            raise ValueError("Unexpected verified stage order")
         if (not h.allow_project_commands or not state.get("test_baseline") or not state.get("isolated")
                 or not state.get("offline") or not h.coding_tools.policy.capabilities.write
-                or book["targets"] != targets(h.task, h.work_plan)):
+                or ("discovery" not in state and book["targets"] != targets(h.task, h.work_plan))):
             raise ValueError("Staged repair requires a trusted isolated project with protected tests")
         h.events.emit("harness_started", task=h.task, provider=h.runtime.provider,
                       model=h.runtime.model, contract=h.contract.as_dict())
+        if "discovery" in state:
+            from modai.core.task_discovery import discover
+            _boundary(h)
+            if not book.get("pending"):
+                _clean(root, state, profile)
+            discover(h, state, save)
+            h.events.emit("targets_discovered", targets=list(book["targets"]))
+        covered = book.setdefault("satisfied", {}) if "discovery" in state else {}
+        completed = len(accepted) + len(covered)
+        if (set(covered) & set(accepted)
+                or set(accepted) | set(covered) != {t.split(":")[0] for t in book["targets"][:completed]}):
+            raise ValueError("Unexpected verified stage order")
         if pending := book.get("pending"):
             # A crash can occur between atomic replacement and saving the receipt.
             path = pending["target"].split(":")[0]
-            if len(accepted) >= len(book["targets"]) or pending["target"] != book["targets"][len(accepted)]:
+            if completed >= len(book["targets"]) or pending["target"] != book["targets"][completed]:
                 raise ValueError("Invalid pending stage")
             if (root / path).resolve() != root / path:
                 raise ValueError("Pending stage path changed")
@@ -331,9 +435,10 @@ def execute(h, state, save):
         for target in book["targets"]:
             _boundary(h)
             path, name = target.split(":")
-            if path in accepted:
-                entry = accepted[path]
-                if (entry["target"] != target or entry["test"] not in _nodes(h, state, target)
+            if path in accepted or path in covered:
+                entry = accepted.get(path) or covered[path]
+                if (entry.get("sha256") != _digest((root / path).read_bytes())
+                        or entry["target"] != target or entry["test"] not in _nodes(h, state, target)
                         or not _check(root, profile, target, entry["test"], deadline=h.deadline)):
                     raise ValueError("Saved acceptance no longer passes")
                 checks.append((target, entry["test"]))
@@ -345,25 +450,54 @@ def execute(h, state, save):
                 if _check(root, profile, target, candidate_node, True, deadline=h.deadline):
                     node = candidate_node
                     break
+            if not node and "discovery" in state:
+                # A repaired prerequisite may clear a second observed failure.
+                # Keep that check in the cumulative set without manufacturing an edit.
+                step = next(s for s in h.work_plan if s.get("target") == path)
+                original = state["discovery"]["witnesses"][target]["test"]
+                if (set(step.get("depends_on", [])) & accepted.keys()
+                        and _check(root, profile, target, original, deadline=h.deadline)):
+                    _clean(root, state, profile)
+                    covered[path] = dict(target=target, test=original, sha256=_digest(raw))
+                    checks.append((target, original))
+                    save()
+                    continue
             if not node:
                 raise ValueError("No protected failing assertion observed for " + target)
             _clean(root, state, profile)
             feedback = next((f["reason"] for f in reversed(book["failures"]) if f["target"] == target), "")
+            failed_edits = [f for f in book["failures"] if f["target"] == target]
             for _ in range(2):
-                reply = _propose(h, target, excerpt, old, node, feedback)
+                rejected = {f.get("method") for f in failed_edits}
+                reply = _propose(h, target, excerpt, old, node, feedback,
+                                 discovered="discovery" in state, rejected=rejected)
+                failure = dict(target=target)
                 try:
-                    new, candidate = _edit(raw, old, reply, name)
-                except (ValueError, SyntaxError, RecursionError):
-                    feedback = "Invalid, unchanged or incomplete expression. Supply a different valid expression."
+                    new, candidate = _edit(raw, old, reply, name, discovered="discovery" in state)
+                    if any(f.get("sha256") == _digest(candidate) for f in failed_edits):
+                        raise ValueError("Already rejected")
+                except (ValueError, SyntaxError, RecursionError) as exc:
+                    reason = str(exc) if type(exc) is ValueError and str(exc) in {
+                        "Already rejected", "No scoped change", "Expected one expression",
+                        "Expected a positive integer divisor", "Unexpected name", "Unexpected attribute",
+                        "Expected only a text method replacement", "Incomplete or invalid stage response"
+                    } else "Invalid Python expression or JSON"
+                    feedback = reason + ". Supply a different valid expression."
                 else:
                     failed = _trial(h, state, path, candidate, [*checks, (target, node)])
                     if not failed:
                         break
                     method = _method(new)
                     feedback = f"Rejected by {failed}. Try a different solution."
+                    failure["sha256"] = _digest(candidate)
                     if method:
+                        failure["method"] = method
                         feedback += f" {method}() failed."
-                book["failures"].append(dict(target=target, reason=feedback))
+                    elif "discovery" in state and (scale := _divisor(new)):
+                        feedback += f" Divisor {scale.value} failed."
+                failure["reason"] = feedback
+                failed_edits.append(failure)
+                book["failures"].append(failure)
                 del book["failures"][:-24]
                 save()
             else:

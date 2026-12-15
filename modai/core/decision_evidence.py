@@ -160,7 +160,8 @@ class Probe:
     def pytest_runtest_makereport(self, item, call):
         if call.when == 'call' and call.excinfo and call.excinfo.errisinstance(AssertionError):
             assertions.append(item.nodeid)
-rc = pytest.main(['-q', '-p', 'no:cacheprovider', '--disable-warnings', '-o', 'addopts=', '--', node], plugins=[Probe()])
+rc = pytest.main(['-q', '-p', 'no:cacheprovider', '--disable-warnings', '--rootdir=.', '--confcutdir=.',
+                  '-o', 'addopts=', '--', node], plugins=[Probe()])
 red = expected == 'failed'
 if rc != int(red) or calls != [(node, expected, False)] or bad_phases or (red and assertions != [node]):
     sys.exit(71)

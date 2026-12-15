@@ -418,6 +418,7 @@ class Orchestrator:
         self.share_decision = None
         self.transfer_from = None
         self.staged = False
+        self.discover_task = False
         self.resume_automatically = self.local_first = self.cloud_review = False
         self.probe_inputs = False
         self.comparison_probes = None
@@ -1373,6 +1374,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             args = data.get('arguments', {})
             target = args.get('path') or ' '.join(str(x) for x in args.get('argv', [])[:8])
             self.event("tool", f"Kod Virtüözü: {data.get('name')} · {str(target)[:120]}")
+        elif event.kind == "targets_discovered":
+            self.event("score", "DISCOVER · " + " → ".join(data["targets"]))
         elif event.kind == "tool_finished":
             result = data.get("result", {})
             changed = bool(isinstance(result, dict) and result.get("changed"))
@@ -1551,7 +1554,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["work_plan"] = work_plan(task, get_workspace(), allowed, self.settings.privacy_profile)
         if self.staged:
             from modai.core.staged_repair import targets
-            state["staged"] = {"targets": targets(task, state["work_plan"]), "accepted": {}, "failures": []}
+            if self.discover_task:
+                state["discovery"] = {}
+            state["staged"] = {"targets": [] if self.discover_task else targets(task, state["work_plan"]),
+                               "accepted": {}, "failures": []}
         state["semantic"] = self.semantic
         state["isolated"] = self.isolate
         state["finish_on_pass"] = self.finish_on_pass
@@ -1753,6 +1759,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     or state.get("cloud_allowed") or not state.get("offline")
                     or not self.settings.trust_project_commands or not self.low_memory):
                 raise ValueError("Transfer requires trusted offline low-memory Auto Mode")
+        if "discovery" in state and ("staged" not in state or not isinstance(state["discovery"], dict)):
+            raise ValueError("Missing discovery state")
         if "staged" in state and (not isinstance(state["staged"], dict) or not state["staged"]
                 or not self.auto_mode or not state.get("isolated") or getattr(self, "forced_skills", None)
                 or not state.get("write_allowed") or not self.settings.trust_project_commands
@@ -1838,7 +1846,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 archive = LongMemory(source, self.settings.privacy_profile)
                 state["memory_care"] = archive.maintain()
                 if (self.settings.trust_project_commands and not state.get("parent_job")
-                        and not (state.get("probes") or {}).get("audit_line")
+                        and "discovery" not in state and not (state.get("probes") or {}).get("audit_line")
                         and any(n.endswith(".py") for n in state.get("test_baseline", {}))):
                     from modai.orchestration.patch_search import diagnose
                     try:
@@ -4693,6 +4701,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--knowledge", nargs="?", const="", help="Kararlar, günlük ve doğrulanmış onarımlar")
     parser.add_argument("--semantic", action="store_true", help="Yerel Nomic ile kararları anlam benzerliğine göre getir")
     parser.add_argument("--plan", action="store_true", help="Model çağırmadan görev adımlarını göster")
+    parser.add_argument("--discover", action="store_true", help="Find and repair failing Python assertions from a symptom, without naming files")
     parser.add_argument("--staged", action="store_true", help="Repair 2–12 Python file.py:function targets with independent pytest checks")
     parser.add_argument("--decompose", action="store_true", help="Görevi izlenebilir adımlara böl")
     parser.add_argument("--long-memory", action="store_true", help="Yerel oturum belleğini etkinleştir")
@@ -4784,7 +4793,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     args = parser.parse_args(argv)
     explicit_dynamic = args.dynamic_load
     try:
-        if args.staged:
+        if args.discover and (args.staged or FILE.search(" ".join(args.task or []))):
+            raise ValueError("Use --discover with symptoms only, or --staged for explicit targets")
+        if args.staged or args.discover:
             if (not args.auto_mode or not args.allow_write or not args.trust_project_commands
                     or not args.no_internet or not args.task or args.resume is not None
                     or args.mode not in (None, "solo") or args.allow_cloud or args.cloud_coder
@@ -4792,7 +4803,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                     or args.transfer_from or args.acceptance or args.probe_inputs or args.research or args.skill or args.plan
                     or args.enqueue or args.queue_run or args.alternatives or args.advisors
                     or args.full_orchestra or args.background or args.review_model or args.fallback_model):
-                raise ValueError("Use --staged with a fresh solo --auto-mode --allow-write --no-internet --trust-project-commands task")
+                raise ValueError("Use --staged or --discover with a fresh solo --auto-mode --allow-write --no-internet --trust-project-commands task")
             args.mode = "solo"
         if args.learn_repair is not None or args.transfer_status is not None:
             learning = args.learn_repair is not None
@@ -5156,7 +5167,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.writer_plan = writer_plan
         orchestrator.no_project_memory = args.no_project_memory
         orchestrator.transfer_from = args.transfer_from
-        orchestrator.staged = args.staged
+        orchestrator.staged = args.staged or args.discover
+        orchestrator.discover_task = args.discover
         orchestrator.share_decision = args.share_decision
         if args.cloud_coder or args.no_project_memory or args.transfer_from:
             settings.long_memory=False
@@ -5395,6 +5407,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'delivery': state.get('delivery'), 'handoff': state.get('handoff'),
                 'review_retries': state.get('review_retries', []),
                 'adaptive_routing': state.get('adaptive_routing'),
+                'discovery': state.get('discovery'),
                 'staged': state.get('staged'), 'hardware_ranking': state.get('model_plan', {}).get('hardware_ranking'),
                 'review_progress': state.get('review_progress'),
                 'review_evidence': state.get('review_evidence', []),

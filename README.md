@@ -28,9 +28,27 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
-## MODAI 6.5.0 · Repair related Python files in dependency order
+## MODAI 6.6.0 · Describe a failure without naming files
 
-[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.5.0) · [Reproduce the two-file repair and memory tests](docs/experiments/staged-repair.md)
+[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.6.0) · [Reproduce the Gemma and Qwen trials](docs/experiments/task-discovery.md)
+
+**Try this in a clean Git project whose code and tests you trust.** Describe the behavior in the vocabulary of the tests. For example, in a project that tracks the age of a change, run
+
+```bash
+modai --auto-mode --discover --auto-model --low-memory --num-ctx 4096 \
+  --allow-write --trust-project-commands --no-internet --resume-automatically \
+  "Fix history aging. The contribution of a change should halve each week and be shared across affected symbols."
+```
+
+For a broader search use `"Fix all failing tests"`. MODAI ranks eligible pytest checks and runs **up to 16** in a disposable Git copy. Before the local model can propose an edit, the controller must observe a failed assertion and a matching call to the project function on that line. When it finds no such pair it pauses without asking for a patch. A clean sample does not establish that the entire project passes.
+
+Inspect the selected checks, observed targets, rejected attempts and delivery result with `modai --inspect-run RUN_ID`. To continue, keep the same model and permissions, remove `--discover` and replace the prompt with `--resume RUN_ID`. The harness rechecks earlier work and tests the combined patch in a fresh copy before export. Review the patch before applying it.
+
+**Scope of this pilot** · Local solo Auto Mode, 1–12 Python files, one short top-level function with a single-line return per file. It needs direct assertions with literal inputs and a supported import. Project commands and candidate code execute with your user permissions. Git isolation protects your working tree but provides no system sandbox. Use ordinary Auto Mode for cloud writers, refactoring or bugs without a reproducible test.
+
+## Repair named Python functions in dependency order
+
+[Reproduce the 6.5 two-file repair and memory tests](docs/experiments/staged-repair.md)
 
 **Start with two failing tests in a trusted, clean Git repository.** Put one action and one `file.py:function` on each line. This example assumes `price` calls `amount` and both functions need repairs. Replace the paths and requirements with your own. Run `modai --calibrate` first for measured local routing, or replace `--auto-model` with `--gguf /path/to/model.gguf`.
 
@@ -976,7 +994,25 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### MODAI 6.5.0 · Birbirine bağlı Python dosyalarını düzeltme
+### MODAI 6.6.0 · Dosya adı vermeden hata keşfi
+
+Güvendiğin, kaydedilmemiş değişiklik içermeyen bir Git deposunda çalıştır. Testlerde geçen ifadelerle sorunu tarif edebilir veya genel tarama yapabilirsin.
+
+```bash
+modai --auto-mode --discover --auto-model --low-memory --num-ctx 4096 \
+  --allow-write --trust-project-commands --no-internet --resume-automatically \
+  "Başarısız testleri bul ve düzelt"
+```
+
+MODAI en fazla 16 uygun pytest kontrolünü geçici bir Git kopyasında çalıştırır. Başarısız koşulu o satırda çalışan proje fonksiyonuyla eşleştirirse yerel modelden sınırlı bir düzeltme ister. Kanıt yoksa yama üretmeden durur. Bu tarama tüm projenin hatasız olduğunu göstermez.
+
+`modai --inspect-run RUN_ID` ile bulunan hedefleri ve reddedilen denemeleri incele. Kaldığın yerden devam etmek için aynı model ve izinlerle `--discover` seçeneğini çıkarıp görev metni yerine `--resume RUN_ID` yaz. Önceki adımlar yeniden kontrol edilir. Birleşik yama temiz kopyada doğrulanır.
+
+Pilot, doğrudan ve sabit girdilerle sınanan kısa Python fonksiyonlarını destekler. Dosya başına tek üst düzey fonksiyon, tek satırlık dönüş ifadesi ve en fazla 12 dosya gerekir. Testler ve önerilen kod kendi kullanıcı izinlerinle çalışır. Bulut modelleri ve kapsamlı değişiklikler için standart Auto Mode kullan.
+
+[Gemma ve Qwen ile deneyler, süreler ve sınırlar](docs/experiments/task-discovery.md)
+
+### Adlarını bildiğin Python fonksiyonlarını bağımlılık sırasıyla düzeltme
 
 Temiz ve güvendiğin bir Git deposunda her satıra bir dosya, fonksiyon ve beklenen davranışı yaz. Örnekte `price` fonksiyonu `amount` fonksiyonunu çağırıyor. İkisinin de başarısız olan ayrı pytest kontrolleri var. Dosya adlarını kendi projene göre değiştir.
 
