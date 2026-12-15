@@ -2,6 +2,7 @@
 
 import json
 import time
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -273,7 +274,10 @@ def test_transfer_waits_for_free_memory_without_relaxing_admission(
     refresh = Mock(return_value=[other])
     monkeypatch.setattr(calibration, "recommended", refresh)
     sleep = Mock()
-    monkeypatch.setattr("modai.orchestration.adaptive.time.sleep", sleep)
+    # Patching the shared time.sleep also counts subprocess polling during
+    # the final Git checks. Observe only the router's own two-second waits.
+    monkeypatch.setattr("modai.orchestration.adaptive.time",
+                        SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
     probe = Mock(
         side_effect=[
             ResourceSnapshot(total_bytes=16 * 2**30, free_percent=value)
@@ -291,6 +295,7 @@ def test_transfer_waits_for_free_memory_without_relaxing_admission(
     assert bool(candidate) == accepted
     assert refresh.call_count == int(accepted)
     assert sleep.call_count == waits and probe.call_count == len(levels)
+    assert all(call.args == (2,) for call in sleep.call_args_list)
     log = state["adaptive_routing"]
     assert log.get("memory_rechecks", 0) == waits
     assert log.get("declined") == (None if accepted else "memory_pressure")

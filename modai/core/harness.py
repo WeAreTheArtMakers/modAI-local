@@ -400,10 +400,25 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                        "\nReview against the task. Use one edit, no extra statements.")
             transfer["bound_example"] = True
             hint["content"] += example
-        if estimated_tokens([*messages, hint]) + estimated_tokens(schemas) > self.context.max_tokens - self.context.reserve_tokens:
-            if transfer and not self.coding_tools.mutated_paths:
-                raise ValueError("Insufficient context for transfer. Shorten the task or increase --num-ctx")
-            return messages
+        limit = self.context.max_tokens - self.context.reserve_tokens - estimated_tokens(schemas)
+        if estimated_tokens([*messages, hint]) > limit:
+            if not transfer or self.coding_tools.mutated_paths:
+                return messages
+            # On resume the checkpoint can crowd out the actual repair. First
+            # omit optional recall, then replace only the generated directory
+            # listing in this request. Never discard policy, steering or tests.
+            messages = list(self._messages)
+            if estimated_tokens([*messages, hint]) > limit:
+                prefix = f"OBJECTIVE\n{self.task}\n\nCURRENT PROJECT TREE\n"
+                for i, message in enumerate(messages):
+                    text = message.get("content") or ""
+                    if message.get("role") == "user" and text.startswith(prefix):
+                        _, sep, instructions = text[len(prefix):].partition("\n\n")
+                        if sep:
+                            messages[i] = {**message, "content": prefix + name + "\n…" + sep + instructions}
+                        break
+                if estimated_tokens([*messages, hint]) > limit:
+                    raise ValueError("Insufficient context for transfer. Shorten the task or increase --num-ctx")
         if transfer and not self.coding_tools.mutated_paths:
             transfer["hint_bytes"] = len(example.encode())
         return [*messages, hint]

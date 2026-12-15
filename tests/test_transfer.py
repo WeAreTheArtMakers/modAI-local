@@ -206,6 +206,33 @@ def test_interrupted_index_build_is_persisted_on_inspection(example):
         assert db.execute("SELECT symbol FROM repair_transfer").fetchone() == (SYMBOL,)
 
 
+def test_resumed_transfer_reserves_room_for_live_example_without_altering_history():
+    from types import SimpleNamespace
+    from modai.core.context import ContextManager, estimated_tokens
+
+    harness = object.__new__(CodingHarness)
+    harness.context = ContextManager(4096, 768)
+    harness.task = TASK
+    harness.focused_source = ("price.py", ORIGINAL)
+    harness.transfer = {"symbol": SYMBOL, "pattern": "tuple(items) -> tuple(map(int, items))"}
+    harness.coding_tools = SimpleNamespace(mutated_paths=[])
+    prefix = f"OBJECTIVE\n{TASK}\n\nCURRENT PROJECT TREE\n"
+    original = prefix + 'price.py\n' + 'other.py\n' * 1280 + '\nTests are protected.'
+    harness._messages = [{"role": "system", "content": "Policy"},
+                         {"role": "system", "content": "Session checkpoint " + "x" * 1100},
+                         {"role": "user", "content": original}]
+    harness._with_context = lambda schemas: [*harness._messages, {"role": "system", "content": "history" * 500}]
+    messages = harness._prompt([])
+    assert estimated_tokens(messages) + estimated_tokens([]) <= 3328
+    assert messages[:2] == harness._messages[:2]
+    assert messages[2]["content"].startswith(prefix) and messages[2]["content"].endswith("Tests are protected.")
+    assert 'tuple(map(int, raw.split(".")))' in messages[-1]["content"]
+    assert harness._messages[2]["content"] == original
+    harness._messages[0]["content"] = "policy" * 3000
+    with pytest.raises(ValueError, match="Insufficient context"):
+        harness._prompt([])
+
+
 def test_cold_model_waits_out_one_burst_but_never_runs_under_pressure(monkeypatch):
     from modai.orchestration import scheduler, telemetry
     monkeypatch.setattr(telemetry, "host_overload", lambda: None)
