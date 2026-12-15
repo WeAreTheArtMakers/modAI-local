@@ -47,12 +47,54 @@ textarea{display:block;width:100%;resize:vertical;min-height:80px;margin:14px 0 
 #patch span{display:block;padding:1px 10px;min-width:100%;width:max-content}
 #patch .good{background:#162c21}#patch .bad{background:#331e23}#patch .info{background:#192836}
 @media(max-width:520px){#patch{font-size:12px}button{min-height:44px}#compose select{width:100%;flex:auto}}
+#devices,#desk,#tabs{margin-top:22px}
+#tabs button,#pairbtn,#scan,#saveNote{background:none;color:var(--ink)}
+#tabs button[aria-expanded=true]{background:var(--lime);color:#121b10}
+#tabs{border-bottom:1px solid var(--edge);padding-bottom:14px}
+#qr{width:min(276px,100%);height:auto;image-rendering:pixelated;border-radius:6px}
+#code{font:700 38px/1.5 ui-monospace,monospace;letter-spacing:.12em;color:var(--lime)}
+#models{width:100%;text-overflow:ellipsis;margin:16px 0}
+#desk .bar h2,#devices h2{margin:0}
+#desk section,#devices section{min-width:0}
+#entries .row,#notes .row{white-space:pre-wrap;display:block}
+#approvePatch{background:var(--lime)!important;color:#101910!important}
+#merge{margin-top:14px}
+output{display:block;color:var(--blue);margin-top:8px}
+#approveDevice{display:block;letter-spacing:.08em;font-size:19px}
+#request{max-width:540px;margin:24px auto}
+#deviceList .row{padding:14px 0}
+#permit{font-size:12px;margin:14px 0}
+#scan:disabled{opacity:.6}
+@media(max-width:520px){#taskModel,#note{font-size:16px}#models{font-size:16px}}
 </style>
-<header><div class="brand"><b class="logo">&gt;_</b> MODAI <span>Studio</span></div><div class="state" role="status" id="connection">Connecting…</div></header>
+<header><div class="brand"><b class="logo">&gt;_</b> MODAI <span>Studio 6</span></div><div class="state" role="status" id="connection">Connecting…</div></header>
 <main>
   <div class="bar">
     <div><div id="project" class="eyebrow">Project</div><h1 id="headline">Run control</h1><div id="meta" class="dim"></div></div>
     <div class="options"><select aria-label="Session" id="sessions" hidden></select><button id="action" hidden>Pause</button></div>
+  </div>
+  <section id="request" hidden><h2>Pair with your Mac</h2><strong id="code"></strong><p id="pairMessage">Compare the six digits in Studio on your Mac and approve only a matching request.</p></section>
+  <nav id="tabs" class="options" hidden aria-label="Project tools">
+    <button hidden id="openDesk" aria-controls="desk" aria-expanded="false">Workspace</button>
+    <button hidden id="openDevices" aria-controls="devices" aria-expanded="false">Pair phone</button>
+  </nav>
+  <div class="grid" id="devices" hidden>
+    <section><div class="bar"><h2>One-time invite</h2><button id="pairbtn">New QR code</button></div>
+      <p class="dim" id="expires"></p><canvas id="qr" hidden aria-label="One-time phone pairing QR code"></canvas>
+      <output id="pairError" role="status"></output>
+    </section>
+    <section><h2>Device access</h2><p class="dim" id="permit"></p>
+      <p>Match the six digits on the phone before approving.</p><div id="deviceList"></div></section>
+  </div>
+  <div class="grid" id="desk" hidden>
+    <section id="runner"><div class="bar"><h2>Local writer</h2><button id="scan">Find models</button></div>
+      <select id="models" aria-label="Local writer"><option value="">Select a local model</option></select>
+      <div class="bar"><h2 id="queued">Queue</h2><span class="dim" id="worker"></span></div>
+      <div id="entries"></div><p class="dim">One isolated job · 4,096 context · up to 1 hour. Review the next instruction and project tests before starting.</p>
+      <button id="launch" disabled>Run next task</button><output id="runResult" role="status"></output></section>
+    <section id="notebook"><h2>Project memory</h2><div id="notes"></div>
+      <textarea aria-label="Project decision" id="note" maxlength="400" placeholder="Save a decision for future runs"></textarea>
+      <button id="saveNote">Remember</button><output id="noteResult" role="status"></output></section>
   </div>
   <section id="compose" hidden>
     <div class="bar"><h2>Task control</h2><select id="target" aria-label="Instruction target"><option value="queue">New queued task</option><option id="guide" value="guide">Paused session</option></select></div>
@@ -78,12 +120,15 @@ textarea{display:block;width:100%;resize:vertical;min-height:80px;margin:14px 0 
       <div class="options" id="modes" hidden><button data-mode="diff">Changes</button><button data-mode="old">Before</button><button data-mode="new">After</button></div>
     </div></div>
     <pre id="patch" hidden tabindex="0" aria-label="Changed lines"></pre>
+    <div id="merge" hidden><button id="approvePatch">Apply reviewed patch</button>
+    <output id="applyResult" role="status"></output></div>
   </section>
   <div id="view"></div>
 </main>
 <footer>Pause takes effect before the next model turn. The time limit keeps running. Keep the session link private.</footer>
 <script>
-const el=id=>document.getElementById(id), token=location.hash.slice(1);
+const el=id=>document.getElementById(id);
+let token=location.hash.slice(1);
 history.replaceState(null,'',location.pathname);
 const session=el('sessions'), button=el('action'), view=el('view');
 let active=null, selected='', busy=false, snapshot=null;
@@ -95,9 +140,9 @@ function add(parent,tag,text='',css=''){
   node.className=css;node.textContent=text;parent.append(node);return node;
 }
 const auth={Authorization:'Bearer '+token};
-let patch='', opening=0, current='', sending=false, guiding='';
+let fingerprint='', patch='', opening=0, current='', sending=false, guiding='';
 function clearPatch(){
-  opening++;patch='';el('patch').replaceChildren();el('patch').hidden=el('modes').hidden=true;
+  opening++;patch='';fingerprint='';el('merge').hidden=true;el('applyResult').textContent='';el('patch').replaceChildren();el('patch').hidden=el('modes').hidden=true;
   el('compare').textContent='Show verified diff';el('compare').setAttribute('aria-expanded','false');
 }
 function renderPatch(mode){
@@ -125,9 +170,114 @@ el('compare').onclick=async()=>{
     if(!res.ok)throw Error();
     const body=await res.json();
     if(request!==opening)return;
+    fingerprint=body.sha256;el('merge').hidden=!snapshot.desktop?.apply;el('approvePatch').disabled=false;
     patch=body.diff;el('modes').hidden=false;renderPatch('diff');
   }catch{if(request===opening)el('patch').textContent='Preview unavailable. Review the saved patch on the Mac.'}
 };
+async function post(url,body={},credential=token){
+  const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok)throw Error();
+  return r.status===204?{}:await r.json();
+}
+for(const [id,region] of [['openDesk','desk'],['openDevices','devices']]){
+  el(id).onclick=()=>{
+    el(region).hidden=!el(region).hidden;
+    el(id).setAttribute('aria-expanded',String(!el(region).hidden));
+  };
+}
+function drawDesktop(d){
+  el('openDesk').hidden=!d||(!d.memory&&!d.runner);
+  if(!d||d.error){el('desk').hidden=true;return}
+  el('runner').hidden=!d.runner;el('notebook').hidden=!d.memory;
+  if(d.memory){
+    el('notes').replaceChildren();
+    for(const note of d.notes)add(el('notes'),'div',note,'row');
+    if(!d.notes.length)add(el('notes'),'p','No saved decisions yet.','dim');
+  }
+  if(d.runner){
+    el('entries').replaceChildren();el('queued').textContent='Queue · '+d.count;
+    for(const j of d.jobs)add(el('entries'),'div',j.status+'  /  '+j.task,'row');
+    el('worker').textContent=d.running?'Working':d.exit==null?'Ready':d.exit===0?'Finished':'Review on Mac';
+    el('launch').disabled=!el('models').value||d.running||d.jobs[0]?.status!=='pending';
+  }
+}
+el('models').onchange=()=>drawDesktop(snapshot.desktop);
+el('scan').onclick=async()=>{
+  const out=el('runResult');el('scan').disabled=true;out.textContent='Checking local engines…';
+  try{
+    const {models}=await post('/desktop/models');
+    el('models').replaceChildren();add(el('models'),'option','Select a local model').value='';
+    for(const model of models)add(el('models'),'option',model.name+' / '+model.detail).value=model.id;
+    out.textContent=models.length+' models found';drawDesktop(snapshot.desktop);
+  }catch{out.textContent='Check local model servers or install a GGUF.'}
+  finally{el('scan').disabled=false}
+};
+el('launch').onclick=async()=>{
+  const job=snapshot.desktop.jobs[0], model=el('models').value;
+  if(!job||!model||!confirm('Run this task and project tests on the Mac?\n\n'+job.task))return;
+  el('launch').disabled=true;
+  try{await post('/desktop/start',{job:job.id,model});el('runResult').textContent='Started on the Mac. Check the session below.';selected='';await refresh()}
+  catch{el('runResult').textContent='Check the queue, working tree and active jobs on the Mac.'}
+};
+el('saveNote').onclick=async()=>{
+  try{await post('/desktop/note',{note:el('note').value});el('note').value='';el('noteResult').textContent='Saved for this project.';await refresh()}
+  catch{el('noteResult').textContent='Enter a short decision without credentials.'}
+};
+el('approvePatch').onclick=async()=>{
+  const run=current,sha256=fingerprint;
+  if(!sha256||!confirm('Apply the reviewed patch to your clean working tree?\n\n'+run+'\nSHA-256 '+sha256))return;
+  el('approvePatch').disabled=true;
+  try{await post('/desktop/apply',{run,sha256});if(run===current)el('applyResult').textContent='Applied. Inspect git diff on the Mac.'}
+  catch{if(run===current)el('applyResult').textContent='Application refused. Check the base commit, active runs, working tree and patch.'}
+};
+el('pairbtn').onclick=async()=>{
+  el('pairbtn').disabled=true;
+  try{
+    const {qr}=await post('/invite'), c=el('qr'), ctx=c.getContext('2d');
+    c.width=c.height=qr.length*6;
+    qr.forEach((row,y)=>row.forEach((value,x)=>{ctx.fillStyle=value?'#000':'#fff';ctx.fillRect(6*x,6*y,6,6)}));
+    c.hidden=false;el('pairError').textContent='';await refresh()
+  }catch{el('pairError').textContent='Invite unavailable.'}
+  finally{el('pairbtn').disabled=false}
+};
+function drawDevices(info){
+  el('openDevices').hidden=!info;
+  if(!info){el('devices').hidden=true;return}
+  if(!info.invite)el('qr').hidden=true;
+  el('expires').textContent=info.invite?'Scan within '+info.invite+'s. A new QR replaces the last invite.':'Create a new QR to connect a device.';
+  el('permit').textContent=info.minutes+' min · pause and resume'+(info.diff?' · code review':'')+(info.tasks?' · task input':'');
+  el('deviceList').replaceChildren();
+  if(!info.devices.length)add(el('deviceList'),'p','No connected devices.','dim');
+  for(const d of info.devices){
+    const row=add(el('deviceList'),'div','','row');
+    add(row,'span',d.code+' / '+d.status+' · '+d.seconds+'s');
+    for(const mode of d.status==='pending'?['Approve','Reject']:['Revoke']){
+      const btn=add(row,'button',mode);
+      btn.onclick=async()=>{
+        try{await post((mode==='Approve'?'/approve/':'/revoke/')+d.code);await refresh()}
+        catch{el('pairError').textContent='Request expired. Check the phone and try again.'}
+      };
+    }
+  }
+  if(info.devices.some(d=>d.status==='pending')&&el('devices').hidden)el('openDevices').click();
+}
+async function connect(){
+  if(token.startsWith('pair=')){
+    el('request').hidden=false;el('connection').textContent='Pairing';el('headline').textContent='Confirm this device';
+    try{
+      const {claim,code}=await post('/pair',{},token.slice(5));token='';el('code').textContent=code;
+      while(true){
+        await new Promise(resolve=>setTimeout(resolve,1200));
+        const answer=await post('/claim',{},claim);
+        if(answer.token){token=answer.token;auth.Authorization='Bearer '+token;break}
+      }
+      el('request').hidden=true;el('code').textContent='';
+    }catch{
+      el('connection').textContent='Not paired';el('code').textContent='';el('pairMessage').textContent='Expired or declined. Scan a fresh QR on the Mac.';return;
+    }
+  }
+  await refresh();setInterval(()=>{if(!document.hidden)refresh()},3000);
+}
 function taskMode(){
   const live=el('target').value==='guide';
   el('send').textContent=live?'Send & resume':'Add to queue';
@@ -154,6 +304,8 @@ el('send').onclick=async()=>{
 };
 function draw(data){
   snapshot=data;
+  drawDesktop(data.desktop);drawDevices(data.pairing);
+  el('tabs').hidden=el('openDesk').hidden&&el('openDevices').hidden;
   const runs=data.runs, row=runs.find(j=>j.id===selected)||runs[0];
   const id=row?.id||'';
   el('review').hidden=!data.features?.diff||row?.evidence.outcome!=='Verified patch';
@@ -226,6 +378,7 @@ function draw(data){
   const seconds=n=>n==null?'—':fmt(n)+' s';
   group('Time breakdown',[['Run time',seconds(evidence.elapsed)],['Clean replay share',evidence.share==null?'—':fmt(evidence.share)+'%'],
     ['Pytest within replay',seconds(evidence.pytest)],['Pytest workers',fmt(evidence.workers)]]);
+  if(row.guard_seconds!=null)group('Generation guard',[['Last call',seconds(row.guard_seconds)],['Samples',fmt(row.guard_samples)],['Peak swap pages/s',fmt(row.guard_swap)],['Last decision',row.guard_stopped?'Paused':'Observed']]);
   group('Model activity',[['Model calls',fmt(evidence.model_calls)],['Tool calls',fmt(evidence.tool_calls)],['Local tokens',fmt(row.local)],
     ['Cloud tokens',fmt(row.remote)],['Cloud response',row.uncertain?'Uncertain':'No uncertainty flagged']]);
 }
@@ -245,6 +398,8 @@ async function refresh(action){
     const response=await fetch('/overview',{headers});if(!response.ok)throw Error();
     draw(await response.json());el('connection').textContent='● Connected';el('connection').className='state';
   }catch{el('connection').textContent='Disconnected';button.hidden=true;session.hidden=true;
+    el('tabs').hidden=el('desk').hidden=el('devices').hidden=true;
+    el('report').textContent='';el('command').textContent='';snapshot=null;
     clearPatch();el('review').hidden=el('compose').hidden=el('handoff').hidden=true;
     view.replaceChildren();active=null;
     el('headline').textContent='Waiting for Studio';el('meta').textContent='Reconnect to see current evidence.'}
@@ -252,6 +407,6 @@ async function refresh(action){
 }
 session.onchange=()=>{selected=session.value;draw(snapshot)};
 button.onclick=()=>{if(active)refresh((active.requested?'/resume/':'/pause/')+active.id)};
-refresh();setInterval(()=>{if(!document.hidden)refresh()},4000);
+connect();
 </script>
 </html>

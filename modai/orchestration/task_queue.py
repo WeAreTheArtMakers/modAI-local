@@ -67,16 +67,16 @@ class TaskQueue:
                     return job
             raise ValueError("No matching unfinished task")
 
-    def drain(self, agent, limit, *, wait_minutes=None):
+    def drain(self, agent, limit, *, wait_minutes=None, expected=None):
         original_deadline = getattr(agent, "comparison_deadline", None)
         try:
             if getattr(agent, "auto_mode", False):
                 agent.comparison_deadline = time.monotonic() + agent.settings.max_hours * 3600
-            return self._drain(agent, limit, wait_minutes)
+            return self._drain(agent, limit, wait_minutes, expected)
         finally:
             agent.comparison_deadline = original_deadline
 
-    def _drain(self, agent, limit, wait_minutes):
+    def _drain(self, agent, limit, wait_minutes, expected):
         if not agent.isolate or agent.settings.internet_enabled or agent.settings.cloud_enabled:
             raise ValueError("The queue requires offline isolated execution")
         requested_review = agent.independent
@@ -103,6 +103,8 @@ class TaskQueue:
                     continue
                 if job["status"] == "aborted":
                     continue
+                if expected and (job["id"] != expected or job["status"] != "pending" or job["run"]):
+                    raise ValueError("Queue changed. Review the next job in Studio.")
                 if git(self.root, "rev-parse", "HEAD").decode().strip() != job["head"]:
                     raise ValueError(
                         f"HEAD changed for queued task {job['id']}. Review the queue before retrying."
@@ -165,4 +167,6 @@ class TaskQueue:
                 processed.append(job)
                 if job["status"] != "completed":
                     break
+            if expected and not processed:
+                raise ValueError("Selected queue item no longer pending")
             return processed

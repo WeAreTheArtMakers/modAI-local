@@ -172,7 +172,8 @@ class LMStudioClient(ChatCompletions):
         token = os.getenv("LM_API_TOKEN")
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.http = httpx.Client(base_url=host, timeout=timeout, trust_env=False,
-                                 follow_redirects=False, headers=headers, transport=transport)
+                                 follow_redirects=False, headers=headers, transport=transport,
+                                 limits=httpx.Limits(max_keepalive_connections=0))
 
     def list(self) -> dict:
         self._managed_aliases.clear()

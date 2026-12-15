@@ -41,7 +41,12 @@ def summary(state, root):
             and redact(name) == name
         ):
             names.append(name)
+    guard = state.get("inference_guard") or {}
     return dict(
+        guard_seconds=number(guard.get("seconds")),
+        guard_samples=number(guard.get("samples")),
+        guard_swap=number(guard.get("peak_swap_pages_s")),
+        guard_stopped=bool(guard.get("reason")),
         phase=label(state.get("phase")),
         status=label(state.get("status")),
         model=label(state.get("model", "").rsplit("/", 1)[-1]),
@@ -95,6 +100,7 @@ def read_run(runs, root, name, live=None, *, include_diff=False):
         if include_diff:
             from .studio_review import preview
             row["diff"] = preview(folder, root, state, row)
+            row["base"] = state["base_commit"]
         row["report"] = report(row)
         return dict(id=name, live=live, **row)
     except (AttributeError, IndexError, ValueError, OSError, TypeError, KeyError, RecursionError):

@@ -27,6 +27,9 @@ def test_release_payload_is_deterministic_and_excludes_private_state(tmp_path):
         assert "MODAI/app/modai/updates.py" in names and "MODAI/app/modai/orchestration/panel.html" in names
         assert "MODAI/app/config.example.json" in names
         assert "Baran Güleşen" in package.read("MODAI/app/COPYRIGHT").decode()
+        license_text = package.read("MODAI/app/LICENSE").decode()
+        assert license_text.startswith("MIT License") and "Baran Güleşen" in license_text
+        assert "MODAI/app/modai/orchestration/pairing.py" in names
         assert "MODAI/app/modai/orchestration/demo.py" in names
         for name in names:
             assert not set(Path(name).parts) & {"memory", "workspace", ".git", "config.json", ".venv", ".env"}

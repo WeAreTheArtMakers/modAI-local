@@ -1,6 +1,8 @@
 """Project-scoped, cooperative control of live auto-mode turns."""
 
 import fcntl
+import hashlib
+import subprocess
 import ipaddress
 import json
 import os
@@ -13,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from modai.security import secure_atomic_text
+from .pairing import Pairing, private_ip, remote_options
 
 
 class Control:
@@ -109,12 +112,14 @@ def jobs(runs, workspace):
 
 
 def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None, *,
-           show_diff=False, accept_tasks=False, profile="guarded"):
+           show_diff=False, accept_tasks=False, profile="guarded", desktop=None,
+           pairing=None, phone=False):
     ip = ipaddress.IPv4Address(host)
-    local = any(
-        ip in ipaddress.ip_network(net)
-        for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-    )
+    local = private_ip(host)
+    if (desktop or (pairing and not phone)) and not ip.is_loopback:
+        raise ValueError("Desktop controls require loopback")
+    if phone and (not pairing or not cert or desktop):
+        raise ValueError("Device pairing requires TLS and a separate desktop console")
     if not ip.is_loopback and (not local or not (cert and key)):
         raise ValueError(
             "Use loopback or a private LAN IPv4 address with --panel-cert and --panel-key"
@@ -152,22 +157,52 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None, *,
             self.end_headers()
             self.wfile.write(data)
 
+        def send_json(self, data):
+            return self.reply(200, json.dumps(data).encode())
+
+        def body(self):
+            n = int(self.headers.get("Content-Length", "0"))
+            if not 1 <= n <= 8192 or self.headers.get_content_type() != "application/json":
+                raise ValueError
+            body = json.loads(self.rfile.read(n))
+            if not isinstance(body, dict):
+                raise ValueError
+            return body
+
         def do_GET(self):
             if self.headers.get("Host") != address:
                 return self.reply(403)
             if self.path == "/" and self.command == "GET":
                 return self.reply(200, page, "text/html; charset=utf-8")
-            if not secrets.compare_digest(
-                self.headers.get("Authorization", "").encode(),
-                ("Bearer " + token).encode(),
-            ):
+            auth = self.headers.get("Authorization", "")
+            if not auth.startswith("Bearer "):
+                return self.reply(403)
+            credential = auth[7:]
+            if phone and self.command == "POST" and self.path in {"/pair", "/claim"}:
+                if self.headers.get("Origin") != url:
+                    return self.reply(403)
+                try:
+                    return self.send_json((pairing.begin if self.path == "/pair" else pairing.claim)(credential))
+                except ValueError:
+                    return self.reply(403)
+            if phone:
+                if not pairing.authorized(credential):
+                    return self.reply(403)
+            elif not secrets.compare_digest(credential.encode(), token.encode()):
                 return self.reply(403)
             current = list(jobs(runs, workspace))
             if self.command == "GET" and self.path == "/overview":
                 from .studio import overview
                 data = overview(runs, workspace, [job for job, _ in current])
                 data["features"] = {"diff": show_diff, "tasks": accept_tasks}
-                return self.reply(200, json.dumps(data).encode())
+                if desktop:
+                    try:
+                        data["desktop"] = desktop.overview()
+                    except (OSError, ValueError, KeyError, TypeError):
+                        data["desktop"] = {"error": True}
+                if pairing and not phone:
+                    data["pairing"] = dict(pairing.overview(), diff=pairing.diff, tasks=pairing.tasks)
+                return self.send_json(data)
             if show_diff and self.command == "GET" and self.path.startswith("/diff/"):
                 from .studio import read_run
                 name = self.path.removeprefix("/diff/")
@@ -176,26 +211,32 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None, *,
                     patch = read_run(runs, workspace, name, live, include_diff=True)["diff"]
                 except ValueError:
                     return self.reply(404)
-                return self.reply(200, json.dumps({"diff": patch}).encode())
+                return self.send_json({"diff": patch, "sha256": hashlib.sha256(patch.encode()).hexdigest()})
             if self.command == "GET" and self.path == "/jobs":
                 return self.reply(200, json.dumps([job for job, _ in current]).encode())
             if self.command == "POST" and self.headers.get("Origin") == url:
                 try:
+                    if desktop and self.path.startswith("/desktop/"):
+                        return self.send_json(desktop.action(self.path, self.body(), bool(current)))
+                    if pairing and not phone:
+                        if self.path == "/invite":
+                            return self.send_json({"qr": [list(row) for row in pairing.issue().matrix_iter()]})
+                        match = re.fullmatch(r"/(approve|revoke)/([0-9]{6})", self.path)
+                        if match:
+                            pairing.manage(match[2], match[1] == "approve")
+                            return self.reply(204)
                     text = None
                     if accept_tasks and (self.path == "/queue" or self.path.startswith("/guide/")):
                         from .studio_review import instruction
-                        n = int(self.headers.get("Content-Length", "0"))
-                        if not 1 <= n <= 8192 or self.headers.get_content_type() != "application/json":
-                            return self.reply(400)
-                        body = json.loads(self.rfile.read(n))
-                        if not isinstance(body, dict) or set(body) != {"task"}:
+                        body = self.body()
+                        if set(body) != {"task"}:
                             return self.reply(400)
                         text = instruction(body["task"])
                     with actions:
                         return self.change(text)
                 except (ValueError, RecursionError, TypeError, KeyError):
                     return self.reply(400)
-                except (RuntimeError, OSError):
+                except (RuntimeError, OSError, subprocess.SubprocessError):
                     return self.reply(409)
             self.reply(404)
 
@@ -230,25 +271,46 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None, *,
     http = ThreadingHTTPServer((host, port), Handler)
     address = f"{host}:{http.server_port}"
     url = ("https" if cert else "http") + "://" + address
-    return http, url + "#" + token
+    return http, url if phone else url + "#" + token
 
 
-def serve(runs, workspace, args, profile="guarded"):
-    http, link = server(
-        runs,
-        workspace,
-        args.panel_host,
-        args.panel_port,
-        args.panel_cert,
-        args.panel_key,
-        show_diff=args.studio_diff,
-        accept_tasks=args.studio_tasks,
-        profile=profile,
-    )
-    with http:
-        if args.studio_diff or args.studio_tasks:
-            print(f"Link permissions · verified code {args.studio_diff} · task input {args.studio_tasks}")
-        print("MODAI · Private session link · Ctrl+C to close\n" + link, flush=True)
+def serve(runs, workspace, args, profile="guarded", catalog=None):
+    from contextlib import ExitStack
+    from .desktop import Desktop
+
+    if args.studio_run and profile == "legacy":
+        raise ValueError("Studio workers require guarded or strict privacy")
+    desktop = None
+    if args.studio_run or args.studio_memory or args.studio_apply:
+        desktop = Desktop(workspace, runs, profile, catalog=catalog if args.studio_run else None,
+                          memory=args.studio_memory or args.studio_run, apply=args.studio_apply)
+    with ExitStack() as stack:
+        pairing = None
+        host, port, cert, key = args.panel_host, args.panel_port, args.panel_cert, args.panel_key
+        if args.remote:
+            host, cert, key = remote_options(args)
+            pairing = Pairing(args.device_minutes)
+            pairing.diff, pairing.tasks = args.studio_diff, args.studio_tasks
+            mobile, pairing.url = server(runs, workspace, host, port, cert, key,
+                                         show_diff=args.studio_diff, accept_tasks=args.studio_tasks,
+                                         profile=profile, pairing=pairing, phone=True)
+            stack.enter_context(mobile)
+            threading.Thread(target=mobile.serve_forever, daemon=True).start()
+            stack.callback(mobile.shutdown)
+            host, port, cert, key = "127.0.0.1", 0, None, None
+        http, link = server(runs, workspace, host, port, cert, key,
+                            show_diff=args.studio_diff or args.studio_apply,
+                            accept_tasks=args.studio_tasks or args.studio_run,
+                            profile=profile, desktop=desktop, pairing=pairing)
+        stack.enter_context(http)
+        print("MODAI Studio · Private link · Ctrl+C to close\n" + link, flush=True)
+        if pairing:
+            print(f"Phone · code review {args.studio_diff} · task input {args.studio_tasks} · "
+                  f"{pairing.ttl//60} min · scan within 2 min, then match the code on this Mac.")
+            pairing.issue().terminal(compact=True)
+            print("Use the Mac link to approve or revoke devices.", flush=True)
+        if args.studio_run:
+            print("Mac can start isolated local queue jobs. Closing Studio does not stop a running job.")
         try:
             http.serve_forever()
         except KeyboardInterrupt:

@@ -61,7 +61,7 @@ if [[ ! -f "$root/data/config.json" ]]; then
 fi
 touch .modai-managed
 .venv/bin/rg --version >/dev/null
-.venv/bin/python -I -c 'import ollama, yaml, playwright, httpx, pytest, xdist'
+.venv/bin/python -I -c 'import ollama, yaml, playwright, httpx, pytest, xdist, segno'
 ./run.sh --version
 # Both links are replaced atomically on the same filesystem. The previous tree stays usable.
 .venv/bin/python -I - "$root" "$app" "$launch" <<'PY'

@@ -1,0 +1,142 @@
+"""Bound a single local inference, including streams that never stop sending data."""
+from __future__ import annotations
+
+import socket
+import threading
+import time
+
+import httpx
+
+from .scheduler import InferencePaused, mac_resource_snapshot, memory_pressure
+from .telemetry import host_overload, sample
+
+
+class CallGuard:
+    """Cancel only this call's connection or MODAI-owned process, never a shared server."""
+
+    def __init__(self, client, probe, timeout, record, *, interval=2.0):
+        self.client = client
+        self.probe = probe
+        self.limit = timeout
+        self.record = record
+        self.interval = interval
+        self.lock = threading.Lock()
+        self.done = threading.Event()
+        self.reason = None
+        self.conn = None
+        self.http = None
+        self.owner = threading.get_ident()
+        self.started = time.monotonic()
+        self.samples = self.peak = 0
+
+    def _request(self, request):
+        if threading.get_ident() != self.owner:
+            return
+        if self.reason:
+            raise InferencePaused(self.reason)
+        request.headers["Connection"] = "close"
+        previous = request.extensions.get("trace")
+
+        def trace(name, info):
+            if previous:
+                previous(name, info)
+            if name in {"connection.connect_tcp.complete", "connection.start_tls.complete"}:
+                stream = info.get("return_value")
+                if stream is not None:
+                    with self.lock:
+                        if self.reason:
+                            raise InferencePaused(self.reason)
+                        self.conn = stream.get_extra_info("socket")
+        request.extensions["trace"] = trace
+
+    def interrupt(self, reason):
+        with self.lock:
+            if self.done.is_set() or self.reason:
+                return
+            self.reason = reason
+            self.done.set()
+            # Only the managed llama.cpp adapter owns a child. Never signal Ollama or LM Studio.
+            from modai.models.llamacpp import LlamaCppClient
+            if isinstance(self.client, LlamaCppClient):
+                proc = self.client._process
+                if proc is not None and proc.poll() is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+            if self.conn is not None:
+                try:
+                    self.conn.shutdown(socket.SHUT_RDWR)
+                except (AttributeError, OSError):
+                    pass
+
+    def _watch(self):
+        hot = 0
+        next_heat = self.started
+        while not self.done.wait(self.interval):
+            try:
+                if self.probe is mac_resource_snapshot:
+                    reason = host_overload()
+                    if reason:
+                        self.interrupt(reason)
+                        return
+                    snap = mac_resource_snapshot(sample_swap=True)
+                else:
+                    snap = self.probe()
+                if self.done.is_set():
+                    return
+                rate = snap.swapout_pages_per_second or 0
+                self.samples += 1
+                self.peak = max(self.peak, rate)
+                hot = hot + 1 if rate >= 512 else 0
+                heat = snap.thermal
+                if self.probe is mac_resource_snapshot and time.monotonic() >= next_heat:
+                    heat = sample(snap)["thermal"]
+                    next_heat = time.monotonic() + 12
+                reason = memory_pressure(snap)
+                if heat == "critical":
+                    reason = "thermal pressure: critical"
+                elif hot >= 2 or rate >= 4096:
+                    reason = f"active swap pressure: {rate} pages/s during generation"
+                if reason:
+                    self.interrupt(reason)
+                    return
+            except InferencePaused as exc:
+                self.interrupt(str(exc))
+                return
+            except (OSError, ValueError, TimeoutError):
+                # Missing telemetry must never disarm the separate wall clock.
+                continue
+
+    def run(self, call):
+        if self.limit <= 0:
+            raise InferencePaused("local generation time budget exhausted")
+        timer = threading.Timer(self.limit, self.interrupt, ("local generation time limit reached",))
+        timer.daemon = True
+        worker = threading.Thread(target=self._watch, daemon=True, name="modai-resource-guard")
+        http = getattr(self.client, "http", None) or getattr(self.client, "_client", None)
+        if isinstance(http, httpx.Client):
+            self.http = http
+            http.event_hooks["request"].append(self._request)
+        timer.start()
+        worker.start()
+        try:
+            value = call()
+        except Exception as exc:
+            if self.reason:
+                raise InferencePaused(self.reason) from exc
+            raise
+        finally:
+            with self.lock:
+                self.done.set()
+                elapsed = time.monotonic() - self.started
+                if not self.reason and elapsed >= self.limit:
+                    self.reason = "local generation time limit reached"
+            timer.cancel()
+            if self.http is not None:
+                self.http.event_hooks["request"].remove(self._request)
+            self.record.update(seconds=round(elapsed, 3), samples=self.samples,
+                               peak_swap_pages_s=self.peak, reason=self.reason)
+        if self.reason:
+            raise InferencePaused(self.reason)
+        return value

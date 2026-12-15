@@ -18,7 +18,7 @@ def build(out):
     paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
     selected = [p for p in paths if p and (
         ("/" not in p and p.endswith(".py")) or p.startswith(("modai/", "prompts/", "resources/", "tools/"))
-        or p in {"run.sh", "config.example.json", "THIRD_PARTY_NOTICES.md", "COPYRIGHT", "Modelfile",
+        or p in {"run.sh", "config.example.json", "THIRD_PARTY_NOTICES.md", "COPYRIGHT", "LICENSE", "Modelfile",
                  "scripts/benchmark_cloud.py"})]
     files = {"app/" + p: (ROOT / p).read_bytes() for p in selected}
     files["app/requirements.lock"] = (PACKAGING / "requirements.lock").read_bytes()

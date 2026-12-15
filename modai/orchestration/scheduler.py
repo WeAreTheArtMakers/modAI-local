@@ -112,6 +112,9 @@ class LocalInferenceScheduler:
                  wait_timeout: float = 720.0,
                  probe: Callable[[], ResourceSnapshot] = mac_resource_snapshot,
                  minimum_free_percent: int = 12, pace: dict | None = None, prepare: Callable[[], None] | None = None) -> None:
+        self.guard_probe = None
+        self.guard_deadline = None
+        self.guard_record = {}
         self.prepare = prepare
         self.pace = pace
         self.last_call = None
@@ -141,12 +144,28 @@ class LocalInferenceScheduler:
             self._cancelled = True
             self._condition.notify_all()
 
+    def _guarded(self, call):
+        if self.guard_probe is None:
+            return call()
+        from .inference_guard import CallGuard
+        limit = self.wait_timeout
+        if self.guard_deadline is not None:
+            limit = min(limit, self.guard_deadline - time.monotonic())
+        guard = CallGuard(self.client, self.guard_probe, limit, self.guard_record)
+        try:
+            return guard.run(call)
+        except InferencePaused as exc:
+            self.paused_reason = str(exc)
+            raise
+
     def generate(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *,
                  on_text: Any = None, max_output_tokens: int | None = None,
                  _reduced_context: bool = False,
                  response_format: dict[str, Any] | None = None,
                  stream_override: bool | None = None,
                  think_override: bool | None = None):
+        if self.guard_probe is not None and self.paused_reason:
+            raise InferencePaused(self.paused_reason)
         owner = threading.get_ident()
         ticket = object()
         deadline = time.monotonic() + self.wait_timeout
@@ -186,7 +205,11 @@ class LocalInferenceScheduler:
                         reason = memory_pressure(self.probe(), self.minimum_free_percent)
                         if reason:
                             raise InferencePaused(reason)
-                    self.prepare()
+                    from modai.models.llamacpp import LlamaCppClient
+                    if isinstance(self.client, LlamaCppClient):
+                        self._guarded(self.prepare)
+                    else:
+                        self.prepare()
                 except RuntimeError as exc:
                     self.paused_reason = str(exc)
                     raise InferencePaused(str(exc)) from exc
@@ -229,7 +252,7 @@ class LocalInferenceScheduler:
                                ("think_override", think_override)):
                 if key in parameters and value is not None:
                     kwargs[key] = value
-            return self.runtime.generate(messages, tools, **kwargs)
+            return self._guarded(lambda: self.runtime.generate(messages, tools, **kwargs))
         finally:
             with self._condition:
                 self.last_call = time.monotonic()

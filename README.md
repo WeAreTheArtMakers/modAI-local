@@ -28,9 +28,33 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
-## What's in 5.11.0
+## MODAI 6.0.0
 
-Auto Mode now uses task-specific calibration, live tool behaviour and verified project results when choosing eligible writers. It can pause under sustained Mac load. Run `modai --check-logins` to inspect native client sign-in status. This check does not grant cloud access. [Studio 6 preview](docs/STUDIO_6.md) adds optional verified diff review and private LAN task control.
+[MIT license](LICENSE) · Copyright © 2026 Baran Güleşen · [Studio guide](docs/STUDIO_6.md)
+
+Open Studio in a Git project. The default link shows test evidence, costs and active session controls. Opening a link does not grant permission to apply patches.
+
+```bash
+modai studio
+```
+
+For a trusted project, enable the Mac workspace. This allows local test execution and optional changes to your working tree after you review a patch and confirm.
+
+```bash
+modai studio --studio-run --trust-project-commands --studio-apply
+```
+
+1. Open the private link on the Mac. Use **Workspace → Find models**, then choose an installed local writer.
+2. Save project decisions, add a task, review the next item and choose **Run next task**. One isolated local worker runs with a 4,096-token context and a one-hour limit.
+3. Review **Delivery evidence**, compare **Changes / Before / After**, then confirm **Apply reviewed patch** if appropriate. Studio requires a verified patch, matching Git HEAD and a clean working tree. Changes remain unstaged.
+
+For phone monitoring on a trusted LAN, configure your phone-trusted TLS certificate once using the [pairing guide](docs/STUDIO_6.md#private-phone-control). Launch `modai remote`, scan the two-minute QR code, compare six digits and approve on the Mac. To allow task messages, add `--studio-tasks`. To share eligible code previews, add `--studio-diff`. You can revoke a paired phone at any time.
+
+**Resource protection.** Local Auto Mode monitors model calls while they are in flight. On macOS the guard checks active swapping, free memory, CPU load and thermal state. A wall-clock limit also covers streaming responses. A stopped call cannot apply a late tool edit. Check the saved session before resuming. [Thresholds and limitations](docs/STUDIO_6.md#continuous-resource-protection)
+
+### First local repair
+
+Auto Mode now uses task-specific calibration, live tool behaviour and verified project results when choosing eligible writers. It can pause under sustained Mac load. Run `modai --check-logins` to inspect native client sign-in status. This check does not grant cloud access. [Studio 6](docs/STUDIO_6.md) adds optional verified diff review and private LAN task control.
 
 Try a disposable exercise with Git, llama.cpp's `llama-server` and your own local model. Replace the path before running.
 
@@ -122,9 +146,9 @@ modai --auto-model --cloud-coder --internet --allow-cloud --allow-write \
 
 Only the named writers compete. Insufficient evidence selects the first listed writer. The tool does not switch providers after an error. Local and cloud histories stay separate. To resume, configure the original provider and model and follow the [cloud writer instructions](#use-an-api-model-as-the-writer) without a new candidate pool. [Measured release results](docs/experiments/macos-540.md).
 
-## Studio 6.0 development preview
+## Studio 6.0 verification and reports
 
-The 5.11.0 package includes the preview. Run `modai studio --studio-diff` for a read-only **Changes / Before / After** view of verified patch hunks. The default view omits source code. [Private phone control](docs/STUDIO_6.md#private-phone-control) requires a trusted LAN and TLS. Enable `--studio-tasks` separately for new queued instructions or to guide a paused offline Auto Mode session.
+Run `modai studio --studio-diff` for a read-only **Changes / Before / After** view of verified patch hunks. The default view omits source code. [Private phone control](docs/STUDIO_6.md#private-phone-control) requires a trusted LAN and TLS. Enable `--studio-tasks` separately for new queued instructions or to guide a paused offline Auto Mode session.
 
 From your project folder, choose a saved session in `modai studio`. Check its discovery progress, delivery time, and patch fingerprint, then preview and save the report. For the same report in a terminal, replace `RUN_ID` with the session ID.
 
@@ -783,9 +807,27 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### Studio 6.0 geliştirme önizlemesi
+### Studio 6.0
 
-Proje klasöründe `modai studio` ile bir oturum seç. Taranan test sayısını, temiz doğrulamanın süredeki payını ve yama eşleşmesini incele. **Preview Markdown report** ile raporu gözden geçir, **Save report** ile kaydet. Aynı özeti terminalde `modai --studio-report RUN_ID` ile alabilirsin. Komut, kayıtlı kanıtları okur. Testleri veya modeli yeniden çalıştırmaz. 5.11.0 paketi rapor dışa aktarımını ve Studio 6 önizlemesini içerir. `modai studio --studio-diff` doğrulanmış yamanın değişen bölümlerini önce ve sonra gösterir. Kaynak görünümü varsayılan olarak kapalıdır.
+```bash
+modai studio
+modai studio --studio-run --trust-project-commands --studio-apply
+```
+
+İkinci komutu yalnızca test komutlarına güvendiğin projede kullan. Mac’te **Workspace → Find models** ile yerel model seç. Proje kararını kaydet, görev ekle ve sıradaki işi kontrol ettikten sonra başlat. Onaylanan tek iş 4.096 bağlamda ve yalıtılmış Git kopyasında yürütülür. **Apply reviewed patch** yalnızca doğrulanmış, görüntülediğin yama ile temiz ve aynı commit’teki çalışma ağacında kullanılabilir. İşlem commit atmaz.
+
+Telefon için aynı güvenilir ağda Mac’in yerel IP adresine ait ve telefonda güvenilen TLS sertifikasını hazırla. Sertifikayı `~/.modai/studio/cert.pem`, özel anahtarı `~/.modai/studio/key.pem` konumunda tutabilir veya dosyaları parametre olarak verebilirsin.
+
+```bash
+modai remote
+modai remote --studio-tasks --device-minutes 30
+```
+
+İlk komutla oturumu takip edebilir, duraklatabilir ve sürdürebilirsin. İkinci komut görev iletimine izin verir. QR’ı iki dakika içinde tara. Mac’teki özel bağlantıyı aç, iki cihazdaki altı haneyi karşılaştır ve eşleşiyorsa onayla. **Revoke** erişimi iptal eder. Kaynak kodunu telefonda görmek için ayrı olarak `--studio-diff` ekle. Şifreleme uyarısı alırsan dur. Genel internete port açma.
+
+Yerel Auto Mode üretim sırasında takas hızını, kalan belleği, sistem yükünü, sıcaklığı ve geçen süreyi takip eder. Durdurulan isteğin yarım düzenlemesi uygulanmaz. Mevcut oturumu ve önceki düzenlemeleri kontrol ettikten sonra devam et. MODAI 6.0, [MIT lisansıyla](LICENSE) dağıtılır.
+
+Proje klasöründe `modai studio` ile bir oturum seç. Taranan test sayısını, temiz doğrulamanın süredeki payını ve yama eşleşmesini incele. **Preview Markdown report** ile raporu gözden geçir, **Save report** ile kaydet. Aynı özeti terminalde `modai --studio-report RUN_ID` ile alabilirsin. Komut, kayıtlı kanıtları okur. Testleri veya modeli yeniden çalıştırmaz. `modai studio --studio-diff` doğrulanmış yamanın değişen bölümlerini önce ve sonra gösterir. Kaynak görünümü varsayılan olarak kapalıdır.
 
 Telefon desteği için Mac açık ve aynı güvenilir yerel ağda olmalı. TLS ve kişisel bağlantı gerekir. `--studio-tasks` izniyle sıraya yeni iş ekleyebilir veya duraklatılmış, çevrimdışı ve yalıtılmış yerel Auto Mode oturumuna talimat gönderebilirsin. İşleri başlatma yetkisi Mac’te kalır. `modai demo --model lmstudio:google/gemma-4-e2b` ayrı bir Git örneğinde indirim hatasını dener. `modai --check-logins` yerel istemcilerin oturum durumunu kontrol eder. [Kapsam ve sınırlamalar](docs/STUDIO_6.md)
 

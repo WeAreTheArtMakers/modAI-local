@@ -2112,6 +2112,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         from modai.orchestration.telemetry import monitor
         probe = monitor(self.resource_probe,state) if adaptive else self.resource_probe
         active_gguf = None
+        local_schedules = []
         def scheduled(model_runtime):
             prepare = None
             if isinstance(getattr(model_runtime, "client", None), LlamaCppClient):
@@ -2131,9 +2132,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     self.ollama_slot.prepare()
                     if self.ollama_slot.owned:
                         model_runtime.keep_alive = "30s"
-            return LocalInferenceScheduler(model_runtime, wait_timeout=self.settings.model_timeout_seconds,
-                                           probe=probe, prepare=prepare,
-                                           pace=state.get("resource_policy") if adaptive else None)
+            schedule = LocalInferenceScheduler(
+                model_runtime, wait_timeout=self.settings.model_timeout_seconds,
+                probe=probe, prepare=prepare, pace=state.get("resource_policy") if adaptive else None)
+            if self.auto_mode and not self.cloud_coder:
+                schedule.guard_probe = self.resource_probe
+                schedule.guard_deadline = self.deadline
+                schedule.guard_record = state.setdefault("inference_guard", {})
+                local_schedules.append(schedule)
+            return schedule
 
         runtime = scheduled(local_runtime) if orchestra or slot or self.autonomous or adaptive else local_runtime
         if self.cloud_coder:
@@ -2390,6 +2397,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 result = harness.run(resume=resume)
                 if (slot or self.autonomous or adaptive) and runtime.paused_reason:
                     result.status, result.final = "paused", runtime.paused_reason
+            stopped = next((s.paused_reason for s in local_schedules if s.paused_reason), None)
+            if stopped:
+                result.status, result.final = "paused", stopped
             if harness.independent and result.status == "completed":
                 self.event("score", "INDEPENDENT REVIEW · " + state["model"])
                 state["phase"] = "independent_review"
@@ -2406,6 +2416,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if review_client is not None:
                 local_http(review_client).close()
             self._active_harness = None
+        for schedule in local_schedules:
+            if schedule.paused_reason:
+                result.status, result.final = "paused", schedule.paused_reason
+                break
         paused_for_cloud = bool(state.pop("cloud_budget_pause", False))
         if self.cloud_coder:
             confirmed = getattr(local_runtime.client, "identity_confirmed", None)
@@ -4476,6 +4490,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--recover-delivery", metavar="RUN_ID", help="Verify a saved candidate again without inference")
     parser.add_argument("--panel", "--studio", action="store_true", help="Start MODAI Studio (also: modai studio)")
     parser.add_argument("--studio-report", metavar="RUN_ID", help="Print a reduced Markdown evidence report for this project, without running commands or models")
+    parser.add_argument("--studio-run", action="store_true", help="Let the Mac start one reviewed local queue job at a time")
+    parser.add_argument("--studio-apply", action="store_true", help="Allow reviewed, verified patch application on this Mac")
+    parser.add_argument("--studio-memory", action="store_true", help="Read and add project decisions on this Mac")
+    parser.set_defaults(remote=False)
+    parser.add_argument("--device-minutes", type=int, default=60, help="Remote phone access lifetime (5–480 minutes)")
+    parser.add_argument("--queue-expect", help=argparse.SUPPRESS)
     parser.add_argument("--studio-diff", action="store_true", help="Allow read-only verified patch previews for this Studio link")
     parser.add_argument("--studio-tasks", action="store_true", help="Allow this Studio link to queue tasks and steer paused local runs")
     parser.add_argument("--panel-host", default="127.0.0.1")
@@ -4656,10 +4676,16 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             if args.auto_model:
                 raise ValueError("Choose a GGUF or --auto-model, not both")
             args.model = gguf_id(args.gguf or args.model)
-        if args.task == ["studio"]:
+        args.remote = args.task == ["remote"]
+        if args.task == ["studio"] or args.remote:
             args.panel, args.task = True, []
-        if (args.studio_diff or args.studio_tasks) and not args.panel:
-            raise ValueError("Use --studio-diff or --studio-tasks with modai studio")
+        if (args.studio_diff or args.studio_tasks or args.studio_run or args.studio_apply
+                or args.studio_memory) and not args.panel:
+            raise ValueError("Use Studio permissions with modai studio or modai remote")
+        if args.studio_run and not args.trust_project_commands:
+            raise ValueError("Review the project first. --studio-run requires --trust-project-commands")
+        if args.queue_expect and args.queue_run != 1:
+            raise ValueError("A reviewed job requires --queue-run 1")
         if args.queue_wait is not None and not (1 <= args.queue_wait <= 120 and args.queue_run == 1
                 and args.auto_mode and args.no_internet and args.trust_project_commands):
             raise ValueError("Use --queue-wait 1–120 with --queue-run 1 --auto-mode --no-internet --allow-write --trust-project-commands")
@@ -4972,7 +4998,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             return 0 if report.get("recovered") else 1
         if args.panel:
             from modai.orchestration.panel import serve
-            serve(RUNS.resolve(), get_workspace().resolve(), args, settings.privacy_profile)
+            serve(RUNS.resolve(), get_workspace().resolve(), args, settings.privacy_profile, orchestrator.model_choices)
             return 0
         if args.resources:
             from modai.orchestration.telemetry import sample
@@ -5022,7 +5048,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 data = queue.add(task, dict(target=args.acceptance, oracle=args.oracle, finish=args.finish_on_pass,
                                            counterexamples=args.counterexamples, independent=args.independent_review), after=args.after)
             elif args.queue_run is not None:
-                data = queue.drain(orchestrator, args.queue_run, wait_minutes=args.queue_wait)
+                data = queue.drain(orchestrator, args.queue_run, wait_minutes=args.queue_wait, expected=args.queue_expect)
                 print(json.dumps(data, ensure_ascii=False, indent=2))
                 return int(any(job["status"] != "completed" for job in data))
             elif args.queue_skip:

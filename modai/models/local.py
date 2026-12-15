@@ -11,7 +11,9 @@ def ollama_client(settings: Settings, timeout: float):
         from ollama import Client
     except ImportError as exc:
         raise RuntimeError("Ollama Python paketi yok. Önce ./setup.sh çalıştırın.") from exc
-    return Client(host=settings.host, trust_env=False, timeout=timeout)
+    import httpx
+    return Client(host=settings.host, trust_env=False, timeout=timeout,
+                  limits=httpx.Limits(max_keepalive_connections=0))
 
 
 def local_client(settings: Settings, model: str, *, timeout: float | None = None):

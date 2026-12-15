@@ -1,0 +1,131 @@
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from modai.models.lmstudio import LMStudioClient
+from modai.models.llamacpp import LlamaCppClient
+from modai.orchestration.inference_guard import CallGuard
+from modai.orchestration.scheduler import InferencePaused, LocalInferenceScheduler, ResourceSnapshot
+
+
+@pytest.mark.parametrize("snap,reason", [
+    (ResourceSnapshot(free_percent=35, swapout_pages_per_second=980), "swap pressure"),
+    (ResourceSnapshot(free_percent=8), "measured free"),
+    (ResourceSnapshot(thermal="critical"), "thermal"),
+])
+def test_interrupt_only_own_child_and_discard_late_tool_call(snap, reason):
+    stopped = threading.Event()
+    client = LlamaCppClient("llamacpp:fake", 10, 4096)
+
+    class Child:
+        def poll(self):
+            return None
+
+        def kill(self):
+            stopped.set()
+
+    client._process = Child()
+    evidence = {}
+    guard = CallGuard(client, lambda: snap, 1, evidence, interval=.01)
+    with pytest.raises(InferencePaused, match=reason):
+        guard.run(lambda: stopped.wait(.8) and {"tool_calls": ["write"]})
+    assert stopped.is_set() and evidence["reason"] and evidence["samples"] >= 1
+
+
+def test_timeout_closes_only_matching_http_request_before_first_byte():
+    release = threading.Event()
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_POST(self):
+            release.wait(4)
+
+        def do_GET(self):
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    client = LMStudioClient("http://127.0.0.1:" + str(http.server_port), 5)
+    try:
+        guard = CallGuard(client, ResourceSnapshot, .15, {})
+        start = time.monotonic()
+        with pytest.raises(InferencePaused, match="time limit"):
+            guard.run(lambda: client.http.post("/v1/chat/completions"))
+        assert time.monotonic() - start < 2
+        assert not client.http.event_hooks["request"]
+        assert client.http.get("/health").status_code == 204
+    finally:
+        release.set()
+        client.http.close()
+        http.shutdown()
+        http.server_close()
+
+
+def test_guard_is_latched_and_does_not_retry_generation():
+    class Delayed:
+        model = "sample"
+        supports_native_tools = True
+        provider = "local"
+        calls = 0
+
+        def generate(self, *args, **kwargs):
+            self.calls += 1
+            time.sleep(.05)
+            return "late"
+
+    scheduler = LocalInferenceScheduler(Delayed(), probe=ResourceSnapshot, wait_timeout=.02)
+    scheduler.guard_probe = ResourceSnapshot
+    for _ in range(2):
+        with pytest.raises(InferencePaused, match="time limit"):
+            scheduler.generate([], [])
+    assert scheduler.runtime.calls == 1 and scheduler.guard_record["reason"]
+
+
+def test_one_spike_and_large_idle_swap_do_not_stop_work():
+    rows = iter([ResourceSnapshot(swapout_pages_per_second=700), ResourceSnapshot(swap_used_bytes=8*2**30)])
+    guard = CallGuard(None, lambda: next(rows, ResourceSnapshot()), 3, {}, interval=.01)
+    assert guard.run(lambda: time.sleep(.09) or "done") == "done"
+    assert guard.record["peak_swap_pages_s"] == 700
+
+
+def test_protect_loading_before_generation():
+    class Waiting:
+        provider = "local"
+        supports_native_tools = True
+        model = "llamacpp:test"
+        client = LlamaCppClient(model, 60, 4096)
+
+        def generate(self, *args, **kwargs):
+            pytest.fail("Late load must not proceed to generation")
+
+    guard = LocalInferenceScheduler(Waiting(), wait_timeout=.025, probe=ResourceSnapshot,
+                                    prepare=lambda: time.sleep(.08))
+    guard.guard_probe = ResourceSnapshot
+    with pytest.raises(InferencePaused, match="time limit"):
+        guard.generate([], [])
+    assert guard.paused_reason
+
+
+def test_streaming_a_partial_tool_cannot_override_time_limit():
+    class Streaming:
+        provider = "local"
+        supports_native_tools = True
+        model = "test"
+
+        def generate(self, *args, **kwargs):
+            for _ in range(5):
+                kwargs["on_text"]("chunk")
+                time.sleep(.015)
+            return {"tool_calls": [{"name": "write"}]}
+
+    calls = []
+    guard = LocalInferenceScheduler(Streaming(), wait_timeout=.03, probe=ResourceSnapshot)
+    guard.guard_probe = ResourceSnapshot
+    with pytest.raises(InferencePaused, match="time limit"):
+        guard.generate([], [], on_text=calls.append)
+    assert calls

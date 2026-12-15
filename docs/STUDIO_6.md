@@ -1,6 +1,22 @@
-# MODAI Studio 6.0 development preview
+# MODAI Studio 6.0
 
-The 5.11.0 package includes this preview. Studio 6.0 is still in development. The Python CLI and Studio share a read-only projection of a saved session.
+Run `modai studio` in the project to see recent sessions. The default link stays on your Mac. Code sharing, editing and job execution require separate permission.
+
+## Workspace on the Mac
+
+```bash
+modai studio --studio-run --trust-project-commands --studio-apply
+```
+
+Use **Workspace → Find models** to query configured local engines and scan for GGUF files. Verify that the selected endpoint and model are local. **Remember** stores a project decision. **Add to queue** records a task for the current Git HEAD. Review the first task and confirm **Run next task**. The worker handles one pending item at a time, in an isolated copy with Auto Mode, a 4,096-token context, no MODAI cloud permission and a one-hour budget. A pending item from the phone is never started by the pairing server. A worker already authorized from a separate terminal may pick it up. Existing interrupted jobs require CLI review. Check `modai --queue` for the full queue.
+
+Use `--studio-memory` alone to display and save decisions without granting worker permissions. Use `--studio-apply` alone for comparison and optional local application. Only apply patches from projects and session data you trust. Studio verifies the saved evidence and the displayed patch hash again, checks HEAD and a clean working tree including untracked files, and runs Git’s application check. A successful action writes the reviewed changes without staging or committing. Inspect `git diff` afterwards. Avoid concurrent editors or other writers during application.
+
+## Continuous resource protection
+
+The local Auto Mode scheduler watches generation calls and managed llama.cpp startup. The per-call time limit is capped by the remaining task budget. On macOS, the guard samples available resource telemetry every few seconds. It pauses on critical heat, low free memory, sustained CPU queueing, or high swap-out activity. Two consecutive readings of at least 512 pages per second or one reading of at least 4,096 trigger a stop even if the free-memory estimate looks healthy. These are conservative thresholds for active paging. Previously allocated swap alone is insufficient.
+
+A guard stop discards the response, interrupts the owned llama.cpp process or the request connection to a local HTTP backend, and preserves the session. A shared server may finish processing after a disconnect. Prior successful edits remain in the isolated checkout. Existing bounded cooldown rules can retry pressure stops. Inspect `modai --inspect-run RUN_ID` before a manual resume. Cloud writers keep their existing permission and billing rules. The guard does not pause arbitrary test subprocesses. Resource observations are best effort and cannot guarantee prevention of a system shutdown.
 
 ## From a stopped task to a decision
 
@@ -22,11 +38,29 @@ The display describes the saved run. It does not recheck the current Git HEAD or
 
 ## Compare a verified patch
 
-Run `modai studio --studio-diff` in the original project folder. Choose a **Verified patch**, then **Show verified diff**. Switch between **Changes**, **Before** and **After**. The view shows changed hunks and nearby lines. It never applies a patch. Neither the overview nor the exported report includes the code.
+Run `modai studio --studio-diff` in the original project folder. Choose a **Verified patch**, then **Show verified diff**. Switch between **Changes**, **Before** and **After**. The view shows changed hunks and nearby lines. The comparison alone leaves your files unchanged. Neither the overview nor the exported report includes the code.
 
 Only open the link on a trusted device. Everyone with this link can request eligible saved diffs in the project. Studio checks the recorded SHA-256 again and refuses binary, oversized (over 128 KiB), nonstandard or sensitive patches. Some filenames, renames and quoted paths require review on the Mac. Secret detection is best effort. Keep code sharing off for sensitive projects.
 
 ## Private phone control
+
+Use a trusted Wi-Fi network and a TLS certificate with the Mac’s private IPv4 address in its subject alternative names. The phone must already trust its issuer. Keep the private key on the Mac. Do not ignore a browser certificate warning or forward the port to the internet. MODAI does not change system trust settings.
+
+Store the files outside the project at `~/.modai/studio/cert.pem` and `~/.modai/studio/key.pem` or pass `--panel-cert` and `--panel-key`. The first command auto-detects en0 or en1 on macOS. If detection selects the wrong network, specify `--panel-host`. The second example requests additional phone access. Substitute your actual private IP address.
+
+```bash
+modai remote
+modai remote --panel-host 192.168.1.20 --device-minutes 30 --studio-tasks --studio-diff
+```
+
+1. Open the private loopback link printed by the terminal on the Mac. Never share this link. Scan the **terminal QR** on your phone. A fresh QR is also available in **Pair phone** in Studio.
+2. Compare the phone’s six digits with the pending device in Studio. Click **Approve** only for the matching phone. Reject unexpected requests. A new QR replaces the unused invitation. Invitations and pending confirmations each expire after two minutes.
+3. The phone can monitor, pause and resume. `--studio-tasks` adds queue and guidance access. `--studio-diff` permits eligible code previews. Only the Mac console can change project decisions, start a worker, approve devices and apply changes. For these Mac controls, add `--studio-run --trust-project-commands --studio-apply` to the remote command in a trusted project.
+4. Select **Revoke** on the Mac to deny future requests. Access expires after 60 minutes by default, adjustable from 5 to 480 minutes. Up to eight pending and active devices share one Studio process. Reloading the phone page requires a new pairing. Credentials live in memory. Closing Studio revokes all access, but does not stop an already started worker, remove queued instructions or erase information a phone already received.
+
+The pairing QR contains a one-use invitation in the fragment. It never contains the Mac's private link. QR generation uses Segno locally. The automated test uses two browser contexts and a temporary TLS listener. Check phone trust, camera scanning and connectivity on your network before unattended use.
+
+## Legacy direct LAN link
 
 Leave the Mac awake and Studio running. By default `modai studio` binds to loopback. For a phone on the same trusted private network, use the Mac's private IPv4 address and a certificate valid for that IP and trusted by the phone. Replace these example values. Keep the private key on the Mac outside the project.
 
@@ -35,7 +69,7 @@ modai studio --panel-host 192.168.1.20 --panel-cert "$HOME/certs/studio.pem" \
   --panel-key "$HOME/certs/studio-key.pem" --studio-tasks
 ```
 
-Open the full private link including the fragment on your phone. Never publish it or forward the port. Stop on a certificate warning. There is no hosted relay. Closing Studio with Ctrl+C revokes that link. It does not cancel a worker or remove queued tasks.
+This older mode skips the approval step. Anyone who has the bearer link has its permissions until the server closes. Prefer the QR flow. Open the full private link including the fragment on your phone. Never publish it or forward the port. Stop on a certificate warning. There is no hosted relay. Closing Studio with Ctrl+C revokes that link. It does not cancel a worker or remove queued tasks.
 
 - All Studio links allow monitoring and cooperative pause and resume at the next model turn. The clock keeps running. Active tests and inference finish their current step first.
 - With `--studio-tasks`, select a live offline, isolated local Auto Mode run. Choose **Pause**, wait for **Paused**, select **Paused session**, type guidance and press **Send & resume**. This only submits guidance to the coding agent. A cloud writer or cloud grant cannot receive it.
@@ -80,21 +114,10 @@ Three saved local Gemma 4 E2B runs targeting the [historical repository](https:/
 
 These are separate records, not a model success rate. The [5.10 experiment](experiments/dependency-memory-5100.md) describes the discovery interruption. The [5.5 experiment](experiments/continuity-550.md) documents an earlier interrupted delivery and clean replay.
 
-## First synthetic run using the preview
+## Historical synthetic run before 6.0
 
 On 14 December 2026 a small Python plugin index had one passing control and one failure. A missing manifest raised a KeyError instead of allowing later plugins to load. In a separate temporary copy a manual reference change made both tests pass. That edit was not given to the model.
 
 Auto Mode ran with local Qwen2.5 Coder 1.5B Instruct Q4_K_M, llama.cpp on CPU, a 4,096-token context and no cloud access. It recorded three model calls, 7,615 local tokens, zero tool calls and 346.318 seconds. The full regression suite ran concurrently, so this is not an isolated speed benchmark. No files changed and the test remained red. No patch entered clean delivery. Both Git working trees remained clean.
 
 This result motivated **No edit recorded**. It requires explicit zero tool calls, at least one model call, a failed change check, write permission, no changes and no delivery. A missing tool count is not evidence of zero calls. Before a live repair demo, test the selected model on a small editing task on the target machine.
-
-## Road to 6.0
-
-Keep the Python orchestration, CLI and existing session schema. Separate model time, queue delay, resource pressure and verification work before considering runtime changes.
-
-1. **Evidence and handoff, this preview.** Exercise terminal and Studio against the same records. Verify that a modified patch, another workspace and a pending cloud request cannot turn into a successful delivery. Test the report on narrow and wide screens.
-2. **Recovery on a clean Mac.** Use one controlled Python failure with a known baseline. Interrupt discovery, generation and replay separately. Require unchanged protected tests, no duplicate paid requests and no lost verified patch. Measure peak memory and full replay time on a 16 GiB machine.
-3. **Local and optional cloud review.** Retest an offline local task, then a separately approved capped cloud review. Show the permission boundary and the projected budget before any transfer. Reconcile uncertain requests manually. Compare final checks with serial verification before using parallel workers by default.
-4. **Release gate.** Test an upgrade from 5.10, previous sessions, English and Turkish onboarding, installer rollback and the complete suite. Publish coverage and known failures before tagging a stable 6.0.
-
-Run the focused checks with `python -m pytest -q tests/test_panel.py tests/test_studio_evidence.py`. The browser test uses a local authenticated panel and temporary synthetic sessions.
