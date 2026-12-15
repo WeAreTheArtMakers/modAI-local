@@ -373,6 +373,7 @@ function draw(data){
   if(evidence.patch!=='none')checks.push(['Patch fingerprint',evidence.patch]);
   group('Verification',checks,'Awaiting checks');
   group('Changed files',row.files.map(f=>[f,'edited']),'No visible changes');
+  if(row.recall_hits!=null)group('Neural Memory Engine',[['Last recall',fmt(row.recall_hits)],['Revision matches',fmt(row.revision_hits)],['Archive · est. tokens',fmt(row.archive_tokens)]]);
   group('Continuity',[['Memory extract',row.memory==null?'—':fmt(row.memory)+' B'],['Service retries',fmt(row.retries)],
     ['Clean replay',row.seconds==null?'—':row.seconds.toFixed(1)+' s'],['Recovery',row.recovery?'Recovered':'—']]);
   const seconds=n=>n==null?'—':fmt(n)+' s';

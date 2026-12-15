@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-import hashlib
-from modai.core.conflicts import VERSIONED
+from . import neural_memory as engine
 from contextlib import closing
 from pathlib import Path
 
@@ -62,13 +61,21 @@ class LongMemory:
         run = run_dir.name
         with closing(sqlite3.connect(self.path)) as db, db, path.open("rb") as log:
             db.execute("BEGIN IMMEDIATE")
-            position, chars = db.execute(
-                "SELECT position, chars FROM runs WHERE run=?", (run,)
-            ).fetchone() or (0, 0)
+            position, chars, previous = db.execute(
+                "SELECT position, chars, verified FROM runs WHERE run=?", (run,)
+            ).fetchone() or (0, 0, 0)
+            indexed = engine.enabled(db)
+            if indexed:
+                engine.begin(db)
             if position > path.stat().st_size:
-                db.execute("DELETE FROM hidden WHERE id IN (SELECT rowid FROM pages WHERE run=?)", (run,))
-                db.execute("DELETE FROM pages WHERE run=?", (run,))
+                if indexed:
+                    engine.refresh_run(db, run, False, remove=True)
+                else:
+                    db.execute("DELETE FROM hidden WHERE id IN (SELECT rowid FROM pages WHERE run=?)", (run,))
+                    db.execute("DELETE FROM pages WHERE run=?", (run,))
                 position, chars = 0, 0
+            elif indexed and bool(previous) != bool(verified):
+                engine.refresh_run(db, run, verified)
             log.seek(position)
             while line := log.readline():
                 if not line.endswith(b"\n"):
@@ -78,63 +85,46 @@ class LongMemory:
                 except (ValueError, AttributeError, TypeError):
                     text = ""
                 for i in range(0, len(text), 1800):
-                    db.execute("INSERT INTO pages VALUES (?, ?, ?)", (run, position, text[i : i + 1900]))
+                    body = text[i : i + 1900]
+                    row = db.execute("INSERT INTO pages VALUES (?, ?, ?)", (run, position, body))
+                    if indexed:
+                        engine.add(db, row.lastrowid, run, body, verified)
                 chars += len(text)
                 position = log.tell()
-            previous = db.execute("SELECT verified FROM runs WHERE run=?", (run,)).fetchone()
             db.execute(
                 "INSERT OR REPLACE INTO runs VALUES (?, ?, ?, ?)", (run, position, int(verified), chars)
             )
-            if (verified or (previous and previous[0])) and db.execute(
-                "SELECT 1 FROM maintenance WHERE key='enabled'"
-            ).fetchone():
-                self._maintain(db)
+            if indexed:
+                engine.resolve(db)
+            elif db.execute("SELECT 1 FROM maintenance WHERE key='enabled'").fetchone():
+                engine.prepare(db)
 
     def maintain(self):
-        """Refresh the retrieval view without deleting or rewriting source transcripts."""
+        """Create the retrieval index once, then update it transactionally on sync."""
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            result = self._maintain(db)
-            db.execute("INSERT INTO pages(pages) VALUES('optimize')")
-            return result
+            return engine.prepare(db)
 
-    @staticmethod
-    def _maintain(db):
-        db.execute("DELETE FROM hidden")
-        db.execute("INSERT OR REPLACE INTO maintenance VALUES('enabled',1)")
-        seen, latest = set(), {}
-        counts = {"duplicate": 0, "superseded": 0, "conflict": 0}
+    def recall(self, query, current="", *, limit=4):
+        """Prefer applicable revision heads, then fill the remaining slots by relevance."""
+        from .conflicts import reconcile
 
-        def hide(index, reason):
-            db.execute("INSERT OR REPLACE INTO hidden VALUES(?,?)", (index, reason))
-            counts[reason] += 1
+        limit = max(1, min(limit, 16))
+        with closing(sqlite3.connect(self.path)) as db:
+            hits = engine.anchors(db, query, limit)
+        if len(hits) < limit:
+            seen = {(h["run"], h["offset"], h["excerpt"]) for h in hits}
+            for hit in self.search(query, current, limit=16):
+                key = hit["run"], hit["offset"], hit["excerpt"]
+                if key not in seen:
+                    hits.append(dict(hit, via="text"))
+                    seen.add(key)
+        return reconcile(hits)[:limit]
 
-        for index, body in db.execute("""SELECT pages.rowid,body FROM pages JOIN runs ON pages.run=runs.run
-                                          WHERE verified=1 ORDER BY pages.rowid DESC"""):
-            digest = hashlib.sha256(body.encode()).digest()
-            if digest in seen:
-                hide(index, "duplicate")
-                continue
-            seen.add(digest)
-            match = VERSIONED.fullmatch(body.strip())
-            if not match:
-                continue
-            key, version, field, value = match.groups()
-            latest.setdefault((key, field), []).append((int(version), value, index))
-        for group in latest.values():
-            newest = max(v for v, _, _ in group)
-            conflict = len({value for v, value, _ in group if v == newest}) > 1
-            kept = False
-            for version, _, index in group:
-                if version < newest:
-                    hide(index, "superseded")
-                elif conflict:
-                    hide(index, "conflict")
-                elif kept:
-                    hide(index, "duplicate")
-                else:
-                    kept = True
-        return counts
+    def trace(self, query):
+        counts = self.maintain()
+        return dict(engine=engine.ENGINE, archive=self.stats(), excluded=counts,
+                    hits=self.recall(query))
 
     def search(self, query: str, current: str = "", *, include_incomplete=False, limit=4):
         terms = list(dict.fromkeys(re.findall(r"[\w]{3,64}", query.casefold())))[:20]

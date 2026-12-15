@@ -1289,7 +1289,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if event.kind in {"model_started", "tool_started", "verification_finished", "context_usage",
                           "memory_recall", "repair_started", "visual_review_started", "harness_started"}:
             activity["event"] = event.kind
-            for key in ("total", "limit", "turn", "hits", "estimated_tokens", "budget"):
+            for key in ("total", "limit", "turn", "hits", "revisions", "estimated_tokens", "budget"):
                 if key in data:
                     activity[key] = data[key]
             if event.kind == "tool_started":
@@ -2005,6 +2005,16 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self.select_model(original)
             state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
             self._save_state(run_dir, state)
+            if state.get("status") == "paused":
+                from modai.orchestration.demo import resume_hint
+                if command := resume_hint(state, run_dir.name):
+                    self.event("warn", command)
+            if state.get("long_memory") and state.get("isolated") and state.get("patch") and not state.get("cloud_coder"):
+                from modai.core.neural_memory import promote
+                try:
+                    promote(source, run_dir, state, self.settings.privacy_profile)
+                except (ValueError, OSError, sqlite3.Error) as exc:
+                    self.event("warn", f"Recall index unavailable · {type(exc).__name__}")
             if state.get("review_case") and state.get("patch") and state.get("status") == "completed":
                 from modai.quality.regression_memory import remember as remember_verification
                 if not remember_verification(source, run_dir, self.settings.privacy_profile):
@@ -2539,7 +2549,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 if harness.coding_tools.experience:
                     harness.coding_tools.experience.record(run_dir.name, state, get_workspace())
                 Knowledge(harness.archive).record(run_dir.name, state, get_workspace(), self.settings.privacy_profile)
-                harness.archive.sync(run_dir, result.status == "completed" and result.verification.get("verdict") == "PASS")
+                # An isolated run only earns cross-session trust after clean delivery and export.
+                harness.archive.sync(run_dir, not state.get("isolated") and result.status == "completed"
+                                     and result.verification.get("verdict") == "PASS")
             except (OSError, sqlite3.Error) as exc:
                 self.event("warn", str(exc))
         self._last_harness_status = result.status
@@ -4551,6 +4563,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--plan", action="store_true", help="Model çağırmadan görev adımlarını göster")
     parser.add_argument("--decompose", action="store_true", help="Görevi izlenebilir adımlara böl")
     parser.add_argument("--long-memory", action="store_true", help="Yerel oturum belleğini etkinleştir")
+    parser.add_argument("--memory-trace", metavar="QUERY", help="Neural Memory Engine · show ranked local evidence and exclusions")
     parser.add_argument("--recall", metavar="QUERY", help="Bu projenin yerel geçmişinde ara")
     parser.add_argument("--graph", nargs="?", const="", help="Tanımlar ve yerel bağımlılıklar")
     parser.add_argument("--live", nargs="?", const="", metavar="RUN_ID", help="Görevi ikinci terminalden izle")
@@ -4639,7 +4652,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     try:
         if args.task == ["demo"]:
-            allowed = {"task", "workspace", "language", "model", "gguf", "no_internet"}
+            allowed = {"task", "workspace", "language", "model", "gguf", "no_internet", "auto_model"}
             if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed):
                 raise ValueError("Run modai demo with a local --model or --gguf")
             from modai.orchestration.demo import run_demo
@@ -5120,6 +5133,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             observe(get_workspace(), RUNS, args.live)
         elif args.graph is not None:
             print(json.dumps(project_graph(get_workspace(), args.graph, settings.privacy_profile), ensure_ascii=False, indent=2))
+        elif args.memory_trace is not None:
+            archive = LongMemory(get_workspace(), settings.privacy_profile)
+            print(json.dumps(archive.trace(args.memory_trace), ensure_ascii=False, indent=2))
         elif args.recall is not None:
             archive = LongMemory(get_workspace(), settings.privacy_profile)
             data = {**archive.stats(), "hits": archive.search(args.recall, include_incomplete=True)}

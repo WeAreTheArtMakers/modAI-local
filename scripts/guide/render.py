@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 folder = Path(__file__).resolve().parent
 build = Path(sys.argv[1]).resolve()
 site = folder.parents[1] / "site"
+mobile = "--mobile" in sys.argv
 data = json.loads((build / "timeline.json").read_text())
 rows = data["rows"]
 frames = build / "frames"
@@ -19,7 +20,21 @@ files = []
 with sync_playwright() as library:
     browser = library.chromium.launch()
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto((folder / "scene.html").as_uri())
+    page.goto((folder / ("mobile.html" if mobile else "scene.html")).as_uri())
+    if mobile:
+        import segno
+        # Render the actual panel with fixture data. No network, URL or device credentials.
+        html = (folder.parents[1] / "modai/orchestration/panel.html").read_text()
+        html = html.replace("history.replaceState(null,'',location.pathname);", "")
+        html = html.replace("\nconnect();", r"""
+window.previewCart=()=>{
+  patch='@@ -1,2 +1,2 @@\n def total(items):\n-    return sum(items[:1])\n+    return sum(items)';
+  el('patch').hidden=el('modes').hidden=false;
+  el('compare').textContent='Close';renderPatch('diff');
+};""")
+        qr = segno.make_qr("MODAI demonstration only. No invitation.")
+        matrix = [list(r) for r in qr.matrix_iter(border=4)]
+        page.evaluate("args => window.init(...args)", [html, matrix])
     for i, row in enumerate(rows):
         args = [i, 1, row["group"], row["step"]]
         result = page.evaluate("args => window.paint(...args)", args)
@@ -88,8 +103,13 @@ subprocess.run(
     cwd=build,
     check=True,
 )
-shutil.copyfile(frames / "0-10.jpg", site / "cover-en.jpg")
-for name in ("modai-en.mp4", "en.vtt", "tr.vtt"):
-    shutil.copyfile(build / name, site / name)
-print("Update site/app.js with the synchronized chapter starts:")
-print(json.dumps(data["groups"], ensure_ascii=False))
+if mobile:
+    shutil.copyfile(frames / "0-10.jpg", site / "mobile-cover.jpg")
+    for source, target in [("modai-en.mp4", "mobile-en.mp4"), ("en.vtt", "mobile-en.vtt"), ("tr.vtt", "mobile-tr.vtt")]:
+        shutil.copyfile(build / source, site / target)
+else:
+    shutil.copyfile(frames / "0-10.jpg", site / "cover-en.jpg")
+    for name in ("modai-en.mp4", "en.vtt", "tr.vtt"):
+        shutil.copyfile(build / name, site / name)
+    print("Update site/app.js with the synchronized chapter starts:")
+    print(json.dumps(data["groups"], ensure_ascii=False))

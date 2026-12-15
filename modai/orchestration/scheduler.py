@@ -32,6 +32,8 @@ def memory_pressure(snapshot, minimum_free_percent=12):
     free, rate = snapshot.free_percent, snapshot.swapout_pages_per_second
     if free is not None and free < minimum_free_percent:
         return f"measured free memory {free}% below {minimum_free_percent}%"
+    if rate is not None and rate >= 4096:
+        return f"active swap pressure: {rate} pages/s"
     if free is not None and free < 25 and rate is not None and rate >= 64:
         return f"active swap pressure: {rate} pages/s at {free}% free memory"
     return None

@@ -44,6 +44,11 @@ def test_responsive_site_generates_cli_arguments_and_has_timed_chapters(lang):
         if lang == "tr":
             assert track.get_attribute("kind") == "subtitles"
             assert page.eval_on_selector("#film", "v => v.textTracks[0].mode") == "showing"
+        assert page.locator("#phone-film source").get_attribute("src") == "mobile-en.mp4"
+        assert (site / "mobile-en.mp4").read_bytes()[4:8] == b"ftyp"
+        assert (site / f"mobile-{lang}.vtt").read_text().count("-->") == 13
+        assert page.locator("#phone-film track").get_attribute("src") == f"mobile-{lang}.vtt"
+        assert page.eval_on_selector("#phone-film", "v => v.textTracks[0].mode === 'showing'") == (lang == "tr")
         assert page.locator("#chapters button").count() == 8
         assert page.locator("#chapters span").all_text_contents() == [
             "00:00", "00:16", "00:34", "00:46", "01:02", "01:16", "01:32", "01:50"

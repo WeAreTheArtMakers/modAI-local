@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;background-color:#0b1013}
+body{margin:0;color:#f1f4ef;background:radial-gradient(ellipse at 82% 49%,#1b3032,#0b1013 58%);font-family:"Helvetica Neue",Arial,sans-serif}
+body:before{content:"";position:absolute;inset:0;background-image:radial-gradient(#9eb2ae20 1.2px,transparent 1px);background-size:26px 26px;mask-image:linear-gradient(90deg,transparent 32%,black)}
+header,footer{display:flex;position:absolute;left:94px;right:94px;align-items:center;gap:20px;font:600 22px Menlo,monospace}
+header{top:62px}header b{background:#c0fc70;color:#091508;border-radius:9px;padding:6px 12px 10px;font-size:29px}
+header span{color:#91a3aa;font-weight:400}header em{font-style:normal;color:#b7cacd;font-size:16px;letter-spacing:2px;margin-left:auto}
+main{position:absolute;top:208px;left:94px;width:880px}
+#section{font:600 23px Menlo,monospace;color:#bdfe78;letter-spacing:.05em}
+h1{font-size:84px;letter-spacing:-.055em;line-height:1.04;margin:36px 0}
+p{color:#b4c2ca;font-size:33px;line-height:1.35;max-width:775px;margin-bottom:36px}
+pre{display:inline-block;background:#151e24;border:1px solid #34444c;border-radius:14px;padding:20px 26px;color:#bffc70;font:24px/1.6 Menlo,monospace;margin:0}
+aside{position:absolute;top:107px;left:1010px;box-shadow:0 24px 68px #0008;border-radius:45px;border:3px solid #667678;background:#050607;padding:11px}
+iframe{background:#0b0f13;border:none;display:block;width:405px;height:685px;border-radius:31px}
+footer{bottom:47px;gap:10px}footer i{width:58px;background:#29343a;height:5px}
+#dot{position:absolute;padding:13px 24px;border-radius:22px;left:22px;bottom:25px;color:#0c150c;font:600 17px Menlo,monospace;background:#bcfa73}
+</style>
+<header><b>&gt;_</b>MODAI <span>/ Studio 6</span><em>PRIVATE NETWORK &nbsp; • &nbsp; SIMULATED SESSION</em></header>
+<main><div id="section"></div><h1></h1><p></p><pre></pre></main>
+<aside><iframe></iframe><div id="dot"></div></aside><footer></footer>
+<script>
+const cues=[
+['Your code runs<br>on the Mac.','Follow progress, steer the next turn and review a patch from your phone.','01   Mac     →     02   Phone','Live session'],
+['Same network.<br>Mac awake.','Use a trusted private network. Keep Studio running in your project folder.','Mac   ───   Private LAN   ───   Phone','Private network'],
+['Set up TLS<br>on the Mac.','Use a certificate trusted by your phone for the private IP of this Mac.','~/.modai/studio/cert.pem\n~/.modai/studio/key.pem','Check the address'],
+['Stop on a<br>certificate warning.','Keep the private key outside the project. Never forward the Studio port.','Mac only   /   key.pem','No public link'],
+['Start Studio.','Open another terminal in the same Git project. This enables monitoring, pause and resume.','$ modai remote','Mac terminal'],
+['Choose access<br>at launch.','For instructions and code previews, start with both options. Only share with a trusted phone.','$ modai remote --studio-tasks --studio-diff','Optional access'],
+['Create an invite.','Open the private link on the Mac. Select Pair phone, then New QR code.','Pair phone   →   New QR code','Mac · sample QR'],
+['Check all<br>six digits.','Scan the QR with the phone camera. Approve only the matching request on your Mac.','Phone  382 615   =   Mac  382 615','Mac · Approve'],
+['Follow the run.','Watch the turn number, context use and free memory. The Mac keeps doing the work.','Phone   /   Local writer','Project status'],
+['Pause before<br>steering.','On a live, isolated, offline local run, tap Pause and wait for Paused.','Pause   →   Paused','Next turn boundary'],
+['Send one<br>clear instruction.','Choose Paused session. The task time limit keeps running.','Paused session   →   Send & resume','Guidance enabled'],
+['Review the<br>verified patch.','Check delivery evidence. Open the verified diff and compare the changed lines.','Show verified diff   →   Changes','Review on phone'],
+['Finish on<br>your Mac.','Apply after review. Revoke the paired device when finished. Queued work stays on the Mac.','Pair phone   →   Revoke','Mac · Device access']
+];
+const $=s=>document.querySelector(s);
+window.init=(html,qr)=>new Promise(resolve=>{
+  const frame=$('iframe');
+  frame.onload=()=>{window.qr=qr; resolve(true)};
+  frame.srcdoc=html;
+});
+window.paint=(i,t,g,step)=>{
+  const [title,summary,cmd,label]=cues[i];
+  $('#section').textContent=['01   /   PREPARE','02   /   TERMINAL','03   /   PAIRING','04   /   LIVE CONTROL','05   /   DELIVERY'][g];
+  $('h1').innerHTML=title;$('p').textContent=summary;$('pre').textContent=cmd;$('#dot').textContent=label;
+  $('main').style.transform='translateY('+18*(1-t)**2+'px)';
+  $('main').style.opacity=.5+.5*t;
+  $('footer').replaceChildren(...cues.map((_,j)=>{let s=document.createElement('i');if(j<=i)s.style.background='#bffc70';return s}));
+  const w=$('iframe').contentWindow, d=w.document, by=id=>d.getElementById(id);
+  const mac=[6,7,12].includes(i),paused=i===10,done=i>=11;
+  const pairing=mac?{minutes:60,invite:i===6?120:0,diff:true,tasks:true,devices:i===6?[]:[{code:'382615',status:i===7?'pending':'active',seconds:90}]}:null;
+  const status=done?'completed':paused?'paused':'running';
+  w.draw({project:'demo-cart',pairing,features:{diff:done,tasks:paused},runs:[{id:'demo',model:'local',turn:done?4:3,phase:done?'delivery':'execute',status,live:done?null:{turn:3,status,requested:paused,steerable:paused},peak:2140,context:4096,free:38,ram:17179869184,local:3640,remote:0,plan:[],files:done?['prices.py']:[],checks:done?[{name:'pytest',verdict:'PASS'},{name:'acceptance',verdict:'PASS'}]:[],evidence:{outcome:done?'Verified patch':'In progress',hint:done?'Review before applying.':'Waiting for verification.',command:'',patch:'none',clean:done?'PASS':'unknown'}}]});
+  by('connection').textContent='Connected';
+  by('devices').hidden=!mac;
+  if(i===6){
+    const c=by('qr');c.width=c.height=qr.length*6;c.hidden=false;
+    const ctx=c.getContext('2d');
+    qr.forEach((r,y)=>r.forEach((n,x)=>{ctx.fillStyle=n?'black':'white';ctx.fillRect(x*6,y*6,6,6)}))
+  }
+  if(paused){by('target').value='guide';by('instruction').value='Keep the tests unchanged. Check discounts and an empty cart.';w.taskMode()}
+  if(i===11)w.previewCart();
+  const focus=i===7||i===12?by('deviceList').parentElement:i===6?by('devices'):i===11?by('handoff'):null;
+  w.scrollTo(0,focus?focus.offsetTop-28:0);
+  const mark=i===9?'action':i===10?'send':i===6?'pairbtn':i===11?'compare':i===7||i===12?'deviceList':null;
+  for(const id of ['action','send','pairbtn','compare','deviceList'])by(id).style.outline=mark===id?'2px solid #bffc70':'';
+  return {size:cues.length,overflow:$('pre').getBoundingClientRect().right>1000||$('pre').getBoundingClientRect().bottom>817}
+};
+</script>

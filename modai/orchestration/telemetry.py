@@ -69,10 +69,19 @@ def monitor(probe, state):
     from modai.core.budget import adapt_resources
     from modai.orchestration.scheduler import InferencePaused
 
+    cold = True
+
     def measured():
         if state.get("auto_mode") and (reason := host_overload()):
             raise InferencePaused(reason)
-        snapshot = probe()
+        from .scheduler import mac_resource_snapshot
+        # The first pre-load sample must see severe paging even with >25% reclaimable memory.
+        nonlocal cold
+        if cold and state.get("auto_mode") and probe is mac_resource_snapshot:
+            snapshot = probe(sample_swap=True)
+        else:
+            snapshot = probe()
+        cold = False
         history = state.setdefault("resources", [])
         if not history or time.time() - history[-1]["time"] > 10:
             history.append(sample(snapshot))

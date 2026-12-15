@@ -28,7 +28,31 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
-## MODAI 6.0.0
+## MODAI 6.1.0
+
+Try a small local repair before pointing MODAI at your project. From an installed terminal run `modai demo --auto-model` with a local writer available. If you have a GGUF or a specific server model, use the [explicit examples](#first-local-repair). Model selection never authorizes cloud access. A paused demo prints a reusable command for the same temporary workspace when it is still available. Keep that folder. A fresh demo starts a different project.
+
+[**Watch the 1:06 phone walkthrough**](https://wearetheartmakers.github.io/modAI-local/#mobile) · [Türkçe altyazılı izle](https://wearetheartmakers.github.io/modAI-local/tr.html#mobile) · [6.1 measurements and limitations](docs/experiments/neural-memory.md)
+
+### Neural Memory Engine
+
+Which decision survived a project restart? Ask from the same working directory, even if you changed local models.
+
+```bash
+modai --memory-trace "cart"
+modai --remember "Use integer cents for cart totals"
+modai --memory
+```
+
+The trace searches the local transcript archive for this workspace and privacy profile. It shows up to four excerpts, their session IDs and byte offsets, why each was retrieved, and archive-wide exclusion counts. The last two commands manage explicit project notes separately. An empty trace in a new project is expected.
+
+* Local Auto Mode indexes history on disk. After one migration it updates affected entries when a run changes. An explicit record such as `cart@2 timeout 30` outranks an older revision for that subject and field. Conflicting values at the same highest revision are withheld until resolved.
+* New isolated runs enter cross-session transcript recall only after test evidence, independent delivery and a matching patch hash. During a run, its own unfinished context can still be used. Treat excerpts as historical evidence and recheck today's code.
+* Studio shows last recall counts, revision matches and an estimated archive size when available. Full transcripts stay out of the dashboard. Keep terminal traces private.
+
+In a synthetic 100,200-record test, all 100 identifier queries returned the expected revision first. No unverified run was returned. The index uses SQLite, fingerprints and deterministic revision rules. Optional semantic retrieval is separate. The feature does not train model weights or enlarge the native context window. Billion-token recall remains unmeasured.
+
+### Studio and private phone control
 
 [MIT license](LICENSE) · Copyright © 2026 Baran Güleşen · [Studio guide](docs/STUDIO_6.md)
 
@@ -807,7 +831,11 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### Studio 6.0
+### Studio 6.1 ve Neural Memory Engine
+
+`modai demo --auto-model` yüklü bir yerel modelle geçici bir Git projesinde küçük bir onarım dener. Duraklama sonrasında terminalin verdiği devam komutunu kullan ve geçici klasörü koru. `modai --memory-trace "cart"` aynı proje ve gizlilik profilindeki oturum kayıtlarını tarar. Sürüm eşleşmelerini, kaynağı ve elenen kayıt sayılarını gösterir. `modai --memory` ise açıkça kaydettiğin proje notlarını gösterir. Arşiv disktedir. Modelin bağlam sınırı korunur.
+
+[Telefonla takip ve yönlendirme videosu](https://wearetheartmakers.github.io/modAI-local/tr.html#mobile) İngilizce anlatım ve Türkçe altyazı içerir. Örnek oturumdaki QR kodu eşleştirme yapmaz.
 
 ```bash
 modai studio

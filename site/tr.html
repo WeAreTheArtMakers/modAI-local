@@ -57,7 +57,7 @@
 <section id="kurulum" class="wrap split">
 <div><div class="kicker">01 / BAŞLANGIÇ</div><h2>Terminali aç.<br>Modelini seç.</h2>
 <p>Mac paketini açıp Install MODAI.command dosyasını çalıştır veya Terminal komutunu kopyala. Proje klasöründe yeni bir terminal açıp modai yaz.</p>
-<p>Studio 6.0 · Yerel modeli seç, doğrulanmış yamayı incele, <code>modai remote</code> ile telefonu eşleştir. <a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/blob/main/docs/STUDIO_6.md">TLS kurulumu ve QR eşleştirme ↗</a></p>
+<p><a class="inline" href="#mobile">Telefon rehberi ▶</a> · Studio 6.1 · Yerel modeli seç, doğrulanmış yamayı incele, <code>modai remote</code> ile telefonu eşleştir. <a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/blob/main/docs/STUDIO_6.md">TLS kurulumu ve QR eşleştirme ↗</a></p>
 <p>Kurucu imzasızdır. Sürümün sağlama toplamını denetle. <a class="inline" href="https://support.apple.com/tr-tr/102445">Apple ↗</a> · <a class="inline" href="https://github.com/alienator88/Sentinel">Sentinel ↗</a></p>
 <a class="btn" href="https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/modai-macos.zip">macOS için indir ↓</a><br><a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local#macos-için-hızlı-kurulum">Kurulum kılavuzu ↗</a></div>
 <div class="box">
@@ -84,8 +84,17 @@
 <div class="cinema"><video id="film" preload="metadata" playsinline controls poster="cover-en.jpg" aria-label="MODAI kullanım rehberi, İngilizce ses ve Türkçe altyazı"><source src="modai-en.mp4" type="video/mp4"><track kind="subtitles" src="tr.vtt" srclang="tr" label="Türkçe" default></video>
 <div><div class="kicker">BÖLÜMLER</div><div id="chapters"></div><a class="inline" href="modai-en.mp4" download>Videoyu indir ↓</a> &nbsp; <a class="inline" href="tr.vtt" download>Altyazıyı indir ↓</a></div></div>
 </section>
-<section class="wrap split"><div><div class="kicker">04 / BELLEK</div><h2>Uzun geçmiş.<br>Küçük bağlam.</h2>
-<p>Kararları ve test sonuçlarını diskte sakla. MODAI ilgili alıntıları bulup modelin bağlamına sığdırır. Modelin doğal token sınırı değişmez.</p>
+<section class="wrap" id="mobile">
+<div class="kicker">03B / TELEFONLA TAKİP</div>
+<h2>Görev Mac’te. Kontrol sende.</h2>
+<p class="video-info">01:06 &nbsp; / &nbsp; İngilizce ses · Türkçe altyazı · Örnek oturum</p>
+<div class="cinema"><video id="phone-film" preload="metadata" playsinline controls poster="mobile-cover.jpg" aria-label="Studio ile telefondan görev takibi"><source src="mobile-en.mp4" type="video/mp4"><track kind="subtitles" src="mobile-tr.vtt" srclang="tr" label="Türkçe" default></video>
+<div><div class="kicker">ÖNCE MAC’TE</div>
+<p>Mac’i açık tut. Güvenilir özel bir ağ ve telefonun güvendiği TLS sertifikası kullan. Proje klasöründe <code>modai remote</code> çalıştır.</p>
+<a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/blob/main/docs/STUDIO_6.md#private-phone-control">Eşleştirme ve izinler ↗</a><p><a class="inline" href="mobile-en.mp4" download>Videoyu indir ↓</a></p></div></div>
+</section>
+<section class="wrap split"><div><div class="kicker">04 / BELLEK</div><h2>Neural<br>Memory Engine.</h2>
+<p>Kararların sürümünü ve hangi oturumdan geldiğini incele. MODAI geçmişi diskte tutar, çelişen sürümleri ayıklar ve seçtiği kısa alıntıları modelin bağlamına sığdırır. <code>modai --memory-trace "cart"</code> ile kontrol et.</p>
 <a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/tree/main/docs/experiments">Deney raporları ↗</a></div>
 <div class="ledger"><div><em>16 GiB</em><span>Deney makinesi<br>Apple Silicon</span></div><div><em>10M+</em><span>Diskte dizinlenen<br>sentetik token</span></div><div><em>2.048</em><span>Bellek deneyinde<br>aktif bağlam</span></div></div>
 </section>

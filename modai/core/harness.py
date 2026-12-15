@@ -356,10 +356,10 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             # Budget terms separately so a long original task cannot hide recent steering.
             query = " ".join(sorted(self.coding_tools.mutated_paths)[:3]) + " " + " ".join(
                 latest.split()[:6] + self.task.split()[:12])
-            from .conflicts import reconcile
-            hits = reconcile(self.archive.search(query, self.run_dir.name if include_current else "", limit=16))[:4]
+            hits = self.archive.recall(query, self.run_dir.name if include_current else "")
             self.recalled = "\n".join(f"{h['run']}@{h['offset']} {h['excerpt']}" for h in hits)
-            self.events.emit("memory_recall", hits=len(hits), **self.archive.stats())
+            self.events.emit("memory_recall", hits=len(hits),
+                             revisions=sum(h["via"] == "revision" for h in hits), **self.archive.stats())
         except (OSError, sqlite3.Error) as exc:
             self.events.emit("memory_unavailable", error=str(exc))
             self.archive = None

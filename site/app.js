@@ -91,10 +91,14 @@ const chapters = [
   [110.542, "Review and update", "İnceleme ve güncelleme"]
 ].map(([time, en, turkish]) => [time, translate(en, turkish)]);
 if (tr && film.textTracks.length) film.textTracks[0].mode = 'showing';
+const phoneFilm = $('#phone-film');
+if (tr && phoneFilm.textTracks.length) phoneFilm.textTracks[0].mode = 'showing';
+film.addEventListener('play', () => phoneFilm.pause());
+phoneFilm.addEventListener('play', () => film.pause());
 const language = $('.language');
 const alternate = language.href;
 function updateLanguageLink() {
-  const section = ['video','komut','kurulum'].find(id => {
+  const section = ['mobile','video','komut','kurulum'].find(id => {
     const box = document.getElementById(id).getBoundingClientRect();
     return box.top < innerHeight / 2 && box.bottom > 90;
   });
@@ -103,24 +107,26 @@ function updateLanguageLink() {
 addEventListener('scroll', updateLanguageLink, {passive:true});
 updateLanguageLink();
 // Carry the playhead to the other language once. Never start audio on navigation.
-const positionKey = 'modai.guide.560';
-language.addEventListener('click', () => {
+for (const [hash, player] of [['#video', film], ['#mobile', phoneFilm]]) {
+  const positionKey = 'modai.guide.' + hash;
+  language.addEventListener('click', () => {
+    try {
+      sessionStorage.removeItem(positionKey);
+      if (language.hash === hash && player.currentTime > 0 && !player.ended) {
+        sessionStorage.setItem(positionKey, String(player.currentTime));
+      }
+    } catch { /* Private browsing may disable storage. */ }
+  });
   try {
+    const saved = Number(sessionStorage.getItem(positionKey));
     sessionStorage.removeItem(positionKey);
-    if (language.hash === '#video' && film.currentTime > 0 && !film.ended) {
-      sessionStorage.setItem(positionKey, String(film.currentTime));
+    if (location.hash === hash && Number.isFinite(saved) && saved > 0) {
+      const restore = () => { if (saved < player.duration) player.currentTime = saved; };
+      if (player.readyState) restore();
+      else player.addEventListener('loadedmetadata', restore, {once:true});
     }
-  } catch { /* Private browsing may disable storage. */ }
-});
-try {
-  const saved = Number(sessionStorage.getItem(positionKey));
-  sessionStorage.removeItem(positionKey);
-  if (location.hash === '#video' && Number.isFinite(saved) && saved > 0) {
-    const restore = () => { if (saved < film.duration) film.currentTime = saved; };
-    if (film.readyState) restore();
-    else film.addEventListener('loadedmetadata', restore, {once:true});
-  }
-} catch { /* The video also works without storage. */ }
+  } catch { /* The video also works without storage. */ }
+}
 const links = chapters.map(([start,title]) => {
   const button = document.createElement('button');
   const num = document.createElement('span');

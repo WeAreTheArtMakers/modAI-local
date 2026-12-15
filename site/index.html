@@ -57,7 +57,7 @@
 <section id="kurulum" class="wrap split">
 <div><div class="kicker">01 / QUICK START</div><h2>Open a shell.<br>Pick a model.</h2>
 <p>Unzip the Mac download and open Install MODAI.command, or copy the Terminal command. Open a new terminal in your project and type modai.</p>
-<p>Studio 6.0 · Pick a local writer, review a verified patch and pair a phone with <code>modai remote</code>. <a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/blob/main/docs/STUDIO_6.md">TLS setup and QR pairing ↗</a></p>
+<p><a class="inline" href="#mobile">Phone walkthrough ▶</a> · Studio 6.1 · Pick a local writer, review a verified patch and pair a phone with <code>modai remote</code>. <a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/blob/main/docs/STUDIO_6.md">TLS setup and QR pairing ↗</a></p>
 <p>Unsigned installer. Check the release checksum. <a class="inline" href="https://support.apple.com/en-us/102445">Apple ↗</a> · <a class="inline" href="https://github.com/alienator88/Sentinel">Sentinel ↗</a></p>
 <a class="btn" href="https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/modai-macos.zip">Download for macOS ↓</a><br><a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local#install-modai-on-macos">Installation guide ↗</a></div>
 <div class="box">
@@ -84,8 +84,17 @@
 <div class="cinema"><video id="film" preload="metadata" playsinline controls poster="cover-en.jpg" aria-label="MODAI quick start in English"><source src="modai-en.mp4" type="video/mp4"><track kind="captions" src="en.vtt" srclang="en" label="English"></video>
 <div><div class="kicker">CHAPTERS</div><div id="chapters"></div><a class="inline" href="modai-en.mp4" download>Download video ↓</a></div></div>
 </section>
-<section class="wrap split"><div><div class="kicker">04 / MEMORY</div><h2>Long history.<br>Small context.</h2>
-<p>Keep decisions and test results on disk. MODAI retrieves relevant excerpts that fit your model’s native context window.</p>
+<section class="wrap" id="mobile">
+<div class="kicker">03B / PHONE CONTROL</div>
+<h2>Step away. Stay in control.</h2>
+<p class="video-info">01:06 &nbsp; / &nbsp; English audio · English captions · Simulated session</p>
+<div class="cinema"><video id="phone-film" preload="metadata" playsinline controls poster="mobile-cover.jpg" aria-label="Follow and guide a Studio session from your phone"><source src="mobile-en.mp4" type="video/mp4"><track kind="captions" src="mobile-en.vtt" srclang="en" label="English"></video>
+<div><div class="kicker">ON YOUR MAC</div>
+<p>Keep your Mac awake. Use a trusted private network and a TLS certificate your phone trusts. Run <code>modai remote</code> in your project folder.</p>
+<a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/blob/main/docs/STUDIO_6.md#private-phone-control">Pairing and permissions ↗</a><p><a class="inline" href="mobile-en.mp4" download>Download video ↓</a></p></div></div>
+</section>
+<section class="wrap split"><div><div class="kicker">04 / MEMORY</div><h2>Neural<br>Memory Engine.</h2>
+<p>Inspect which revision came back and where it came from. MODAI keeps project history on disk, hides conflicting revisions and retrieves a small selection within the model’s context window. Try <code>modai --memory-trace "cart"</code>.</p>
 <a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/tree/main/docs/experiments">Experiment reports ↗</a></div>
 <div class="ledger"><div><em>16 GiB</em><span>Test machine<br>Apple Silicon</span></div><div><em>10M+</em><span>Synthetic tokens<br>indexed on disk</span></div><div><em>2,048</em><span>Active context<br>in memory test</span></div></div>
 </section>

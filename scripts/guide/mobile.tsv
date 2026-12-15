@@ -1,0 +1,18 @@
+Your project, on your phone|Projenizi telefondan izleyin
+Here's how to follow a MODAI coding session from your phone. Keep your Mac awake.	MODAI oturumunu telefonunuzdan izlerken Mac’iniz uyanık kalsın.
+Connect both devices to a trusted private network.	İki cihazı da güvendiğiniz özel bir ağa bağlayın.
+First, use a TLS certificate your phone trusts for the Mac's private address.	Önce Mac’in özel adresi için telefonun güvendiği bir TLS sertifikası kullanın.
+Never skip a certificate warning. Keep the private key on your Mac.	Sertifika uyarısını asla atlamayın. Özel anahtarı Mac’inizde tutun.
+Open Studio|Studio’yu açın
+In a second terminal, open the same project and run modai remote.	İkinci bir terminalde aynı projeyi açın ve modai remote komutunu çalıştırın.
+To send instructions and preview changes, include these two options at startup.	Yönerge göndermek ve değişiklikleri görmek için açılışta bu iki seçeneği ekleyin.
+Pair your phone|Telefonunuzu eşleştirin
+Open the private Studio link on your Mac. Under Pair phone, create a new QR code.	Mac’inizde özel Studio bağlantısını açın. Pair phone bölümünden yeni QR kodu oluşturun.
+Scan it within two minutes. Compare all six digits before you approve on the Mac.	İki dakika içinde tarayın. Mac’te onaylamadan önce altı rakamı da karşılaştırın.
+Guide a local run|Yerel göreve yön verin
+On the phone, follow the current turn and check memory use.	Telefonda geçerli turu ve bellek kullanımını izleyin.
+For an isolated, offline Auto Mode run, tap Pause. Wait for the next turn boundary.	Yalıtılmış çevrimdışı Auto Mode oturumunda Pause’a dokunup sonraki tur sınırını bekleyin.
+The clock keeps running. Choose Paused session, type a short instruction, and tap Send and resume.	Süre işlemeye devam eder. Paused session’ı seçip yönergenizi yazın ve Send & resume’a dokunun.
+Check the delivery|Teslimi kontrol edin
+Look for a verified patch. Read the checks, then review the changes.	Doğrulanmış yamayı bulun. Kontrolleri ve değişiklikleri inceleyin.
+Apply changes from your Mac. When you're done, revoke the phone's access in Studio.	Değişiklikleri Mac’inizden uygulayın. İşiniz bitince Studio’da telefonun erişimini kaldırın.

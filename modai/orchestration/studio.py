@@ -63,6 +63,9 @@ def summary(state, root):
         free=number(ram.get("free_percent")),
         pressure=label(ram.get("thermal")),
         memory=number(state.get("memory_plan", {}).get("used_bytes")),
+        recall_hits=number((state.get("activity") or {}).get("hits")),
+        revision_hits=number((state.get("activity") or {}).get("revisions")),
+        archive_tokens=number((state.get("activity") or {}).get("estimated_tokens")),
         files=names,
         plan=[
             dict(kind=label(x["kind"]), status=label(x["status"]))

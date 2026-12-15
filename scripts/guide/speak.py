@@ -13,7 +13,8 @@ folder.mkdir(parents=True, exist_ok=True)
 opts = ort.SessionOptions()
 opts.intra_op_num_threads = 2
 opts.inter_op_num_threads = 1
-session = ort.InferenceSession("kokoro-v1.0.onnx", sess_options=opts, providers=["CPUExecutionProvider"])
+model = "kokoro-v1.0.onnx" if Path("kokoro-v1.0.onnx").exists() else "kokoro-v1.0.int8.onnx"
+session = ort.InferenceSession(model, sess_options=opts, providers=["CPUExecutionProvider"])
 m = Kokoro.from_session(session, "voices-v1.0.bin")
 rows = []
 groups = []
@@ -33,7 +34,7 @@ def tc(t):
     return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02}.{ms%1000:03}"
 
 
-for line in Path(__file__).with_name("guide.tsv").read_text().splitlines():
+for line in Path(__file__).with_name("mobile.tsv" if "--mobile" in sys.argv else "guide.tsv").read_text().splitlines():
     if "\t" not in line:
         en, tr = line.split("|")
         groups.append([round(time(), 3), en, tr])
@@ -44,6 +45,7 @@ for line in Path(__file__).with_name("guide.tsv").read_text().splitlines():
     silence(0.36 if step == 0 else 0.15)
     words = (
         en.replace("MODAI", "Mod A I")
+        .replace("modai remote", "Mod A I remote")
         .replace("GGUF", "G G U F")
         .replace("macOS", "Mac O S")
         .replace("LM Studio", "L M Studio")

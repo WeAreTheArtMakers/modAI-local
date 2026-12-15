@@ -42,7 +42,7 @@ TOTAL = 2 * len(SAMPLES) + len(WORKERS)
 INVALID_TIMES = (None, "60", [])
 
 
-def cli(provider, model, directory):
+def cli(provider, model, directory, *, prompt=TASK):
     client, expected = {"openai": ("codex", "chatgpt"), "anthropic": ("claude", "claude.ai")}[provider]
     status, binary, env = native_session(client, Path.cwd())
     if status != expected or not binary:
@@ -54,7 +54,7 @@ def cli(provider, model, directory):
         cmd = [binary, "-p", "--model", model, "--output-format", "json", "--tools", "",
                "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
                "--setting-sources", ""]
-    proc = subprocess.run(cmd, input=TASK, text=True, capture_output=True, cwd=directory, env=env, timeout=150)
+    proc = subprocess.run(cmd, input=prompt, text=True, capture_output=True, cwd=directory, env=env, timeout=150)
     if proc.returncode:
         raw = (proc.stdout + proc.stderr).lower()
         code = next((label for key, label in (("not supported when using codex with a chatgpt account", "account_model_unsupported"),
