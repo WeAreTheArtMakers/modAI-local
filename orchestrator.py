@@ -415,6 +415,7 @@ class Orchestrator:
         self.auto_mode = self.hybrid_auto = False
         self.no_project_memory = False
         self.share_decision = None
+        self.transfer_from = None
         self.resume_automatically = self.local_first = self.cloud_review = False
         self.probe_inputs = False
         self.comparison_probes = None
@@ -1536,6 +1537,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         state = self._new_harness_state(task, allowed, permission_source, allow_cloud and not self.local_first, route)
         state["offline"] = self.local_first or not self.settings.internet_enabled
         state["share_decision"] = self.share_decision
+        state["transfer_from"] = self.transfer_from
         state["no_project_memory"] = self.no_project_memory
         state["long_memory"] = self.settings.long_memory and not self.no_project_memory
         state["dynamic_load"] = self.settings.dynamic_load
@@ -1731,7 +1733,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if not self.settings.internet_enabled or state.get("low_memory"):
             state["offline"] = True
             state["cloud_allowed"] = False
-        if state.get("no_project_memory"):
+        if state.get("transfer_from"):
+            if (not state.get("auto_mode") or not state.get("isolated") or self.cloud_coder
+                    or state.get("cloud_allowed") or not state.get("offline")
+                    or not self.settings.trust_project_commands or not self.low_memory):
+                raise ValueError("Transfer requires trusted offline low-memory Auto Mode")
+        if state.get("no_project_memory") or state.get("transfer_from"):
             state["long_memory"] = False
         elif self.settings.long_memory:
             state["long_memory"] = True
@@ -2254,7 +2261,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if state.get("auto_rollback") and state.get("write_allowed"):
             harness.coding_tools.checkpoints = Checkpoints(get_workspace(), run_dir, self.settings.privacy_profile)
         if not self.cloud_coder and (not resume or not harness.session.path.exists()):
-            harness.project_memory = ("" if state.get("no_project_memory") else
+            harness.project_memory = ("" if state.get("no_project_memory") or state.get("transfer_from") else
                                       project_memory(Path(state["workspace"]), RUNS, self.settings.privacy_profile))
             if state.get("fault_sites"):
                 locations = ", ".join(f"{s['path']}:{s['line']}" for s in state["fault_sites"])
@@ -2346,6 +2353,33 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 + "\n" + harness.project_memory)
         if state.get("strategy"):
             harness.project_memory = "Suggested approach: " + state["strategy"] + "\n" + harness.project_memory
+        if state.get("transfer_from"):
+            from modai.core.transfer import prepare, inspect as inspect_repair
+            root = Path(state["workspace"])
+            profile_name = self.settings.privacy_profile
+            archive = LongMemory(root, profile_name)
+            if state["transfer_from"] == "auto":
+                from modai.core.transfer import choose
+                selection = choose(archive, RUNS, root, get_workspace(), profile_name, state["task"], state["model"])
+                state.update(transfer_from=selection["run"], transfer_selection=selection)
+            if state.get("changed_paths"):
+                evidence = inspect_repair(archive, RUNS, root, root, profile_name, state["transfer_from"])
+                if evidence["status"] != "ready" or not state.get("transfer"):
+                    raise ValueError("Transfer evidence unavailable on resume")
+            else:
+                evidence = prepare(archive, RUNS, root, get_workspace(), profile_name, state["transfer_from"],
+                                   state["task"], trusted=self.settings.trust_project_commands)
+            previous = state.get("transfer", {})
+            if previous and any(previous[k] != evidence[k] for k in ("sha256", "test", "symbol", "pattern")):
+                raise ValueError("Teacher changed during transfer")
+            for key in ("prompt_count", "hint_bytes"):
+                if key in previous:
+                    evidence[key] = previous[key]
+            state["transfer"] = harness.transfer = evidence
+            harness.narrow_edit = True
+            harness.coding_tools.return_scope = tuple(evidence["symbol"].split(":"))
+            self.event("score", f"TRANSFER · {evidence['teacher']} · {evidence['match']} · {evidence['run']}")
+            self._save_state(run_dir, state)
         harness.coding_tools.mutated_paths.update(state.get("changed_paths", []))
         if resume:
             harness.usage.update({k: int(state.get('usage', {}).get(k, 0)) for k in harness.usage})
@@ -2474,6 +2508,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             confirmed = getattr(local_runtime.client, "identity_confirmed", None)
             if confirmed is not None:
                 state["cloud_model_confirmed"] = bool(confirmed and state.get("cloud_model_confirmed", True))
+        if (state.get("transfer_from") and result.status == "completed"
+                and (not result.changed_paths or not any(c["name"] == "transfer_test" and c["verdict"] == "PASS"
+                     for c in (result.verification or {}).get("checks", [])))):
+            result.status, result.final = "needs_attention", "Missing verified transfer edit"
         if paused_for_cloud:
             result.status = "paused"
             result.final = self.t(
@@ -4596,6 +4634,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--decision-test", metavar="TEST.py::NODE", help="Exact pytest test for the decision")
     parser.add_argument("--share-decision", metavar="KEY@REVISION", help="Explicitly share one tested decision with the authorized cloud writer")
     parser.add_argument("--no-project-memory", action="store_true", help="Start Auto Mode without cross-session project hints")
+    parser.add_argument("--learn-repair", metavar="RUN_ID", help="Recheck one delivered patch and learn a bounded Python pattern")
+    parser.add_argument("--transfer-status", metavar="RUN_ID", help="Inspect a learned repair and its current input hashes")
+    parser.add_argument("--transfer-from", metavar="RUN_ID|auto", help="Use one learned pattern in a fresh offline Auto Mode task")
     parser.add_argument("--decision", nargs=2, metavar=("KEY", "TEXT"), help="Sürümlü proje kararı kaydet")
     parser.add_argument("--affects", action="append", metavar="PATH", help="Kararın etkilediği dosya veya klasör")
     parser.add_argument("--depends-on", action="append", metavar="KEY", help="Üst karar")
@@ -4702,7 +4743,17 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     args = parser.parse_args(argv)
     explicit_dynamic = args.dynamic_load
     try:
-        if args.verify_decision is not None or args.decision_status is not None or args.symbol or args.decision_test:
+        if args.learn_repair is not None or args.transfer_status is not None:
+            learning = args.learn_repair is not None
+            allowed = {"workspace", "language", "no_color", "no_internet", "transfer_status"}
+            if learning:
+                allowed = (allowed - {"transfer_status"}) | {"learn_repair", "symbol", "decision_test", "trust_project_commands"}
+            if (any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed)
+                    or not (args.learn_repair or args.transfer_status)
+                    or (learning and not (args.symbol and args.decision_test and args.trust_project_commands))):
+                raise ValueError("Use --transfer-status ID alone or --learn-repair ID --symbol FILE.py:FUNCTION "
+                                 "--decision-test FILE.py::TEST --trust-project-commands")
+        elif args.verify_decision is not None or args.decision_status is not None or args.symbol or args.decision_test:
             verifying = args.verify_decision is not None
             allowed = {"workspace", "language", "no_color", "no_internet", "decision_status"}
             if verifying:
@@ -4712,6 +4763,13 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             if not (args.verify_decision or args.decision_status) or (verifying and not (
                     args.symbol and args.decision_test and args.trust_project_commands)):
                 raise ValueError("Use --verify-decision KEY --symbol FILE.py:FUNCTION --decision-test FILE.py::TEST --trust-project-commands")
+        if args.transfer_from is not None and (not args.transfer_from or not args.task or not args.auto_mode
+                or not args.low_memory or not args.no_internet or not args.trust_project_commands
+                or not args.allow_write or args.resume is not None or args.queue_run or args.enqueue
+                or args.no_project_memory or args.cloud_coder or args.allow_cloud or args.share_decision
+                or args.semantic or args.long_memory or args.cloud_review or args.research):
+            raise ValueError("Use --transfer-from ID on a fresh --auto-mode --allow-write --low-memory "
+                             "--no-internet --trust-project-commands task")
         if args.share_decision is not None and (not args.cloud_coder or not args.auto_mode
                 or args.no_project_memory or not re.fullmatch(r"[\w.-]{1,64}@[1-9][0-9]{0,8}", args.share_decision)):
             raise ValueError("Use --share-decision KEY@REVISION with an explicitly authorized cloud Auto Mode writer")
@@ -5046,8 +5104,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.cloud_coder = args.cloud_coder
         orchestrator.writer_plan = writer_plan
         orchestrator.no_project_memory = args.no_project_memory
+        orchestrator.transfer_from = args.transfer_from
         orchestrator.share_decision = args.share_decision
-        if args.cloud_coder or args.no_project_memory:
+        if args.cloud_coder or args.no_project_memory or args.transfer_from:
             settings.long_memory=False
         if args.auto_mode or args.cloud_coder:
             orchestrator.cloud_budget_handler = None
@@ -5175,6 +5234,18 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 finally:
                     slot.close()
             print(json.dumps(summary, ensure_ascii=False, indent=2))
+        elif args.learn_repair or args.transfer_status:
+            from modai.core import transfer
+            root = get_workspace()
+            profile = settings.privacy_profile
+            archive = LongMemory(root, profile)
+            if args.learn_repair:
+                result = transfer.learn(archive, RUNS, root, profile, args.learn_repair, args.symbol,
+                                        args.decision_test, trusted=args.trust_project_commands)
+            else:
+                result = transfer.inspect(archive, RUNS, root, root, profile, args.transfer_status)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return int(result["status"] != "ready")
         elif args.verify_decision or args.decision_status:
             from modai.core.decision_evidence import verify
             book = Continuity(LongMemory(get_workspace(), settings.privacy_profile), get_workspace(), settings.privacy_profile)

@@ -28,6 +28,42 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
+## MODAI 6.3.0 · Transfer a tested repair between models
+
+An expensive model can demonstrate a small fix once. Neural Memory Engine can then offer a local model a **candidate expression** for a matching failure in the same project. This developer pilot runs on the Mac. It does not fine-tune a model. The learner still has to issue an edit, pass the chosen test and satisfy the normal project and clean delivery checks.
+
+### Teach from a successful run
+
+Start with a trusted Python Git repository and a completed, isolated Auto Mode run that changed one source file and passed clean pytest delivery. **Before applying its patch**, review the diff and choose a regression test. Use the run ID shown by MODAI. The example names below refer to the [controlled version-ordering regression](docs/experiments/model-transfer.md). The current MODAI release already passes this test and correctly refuses to learn it as a new failure.
+
+```bash
+export TEACHER_RUN='replace-with-your-successful-run-id'
+modai --learn-repair "$TEACHER_RUN" --symbol modai/updates.py:version \
+  --decision-test tests/test_macos_distribution.py::test_stable_release_only_and_numeric_versions \
+  --trust-project-commands
+modai --transfer-status "$TEACHER_RUN"
+```
+
+MODAI checks the run, project, privacy profile, original commit and patch digest. In two disposable checkouts the same test must call the function, fail with an assertion before the patch and pass after it. Skips, collection errors, unrelated tests and an already passing baseline do not qualify. Only grant command permission to trusted code. Git copies isolate project writes but project commands still run under your account.
+
+### Reuse on a local model
+
+When the failure recurs, check the status again. Name one function and one file. Keep the working tree clean.
+
+```bash
+modai --auto-mode --allow-write --trust-project-commands --no-internet --low-memory \
+  --model lmstudio:google/gemma-4-e2b --num-ctx 4096 --transfer-from "$TEACHER_RUN" \
+  "Fix numeric ordering in modai/updates.py. Change only the return expression of version(tag_text)."
+```
+
+For llama.cpp, replace the model option with `--gguf "/path/to/coder.gguf"`. Use `--transfer-from auto` to select among up to eight recent learned repairs for that symbol. Selection favors previous clean deliveries for the same learner, penalizes recorded rollbacks and uses median duration only after at least two verified samples. A paused run earns no success. Selection stops if no current example is eligible. The session pins the chosen run. For a comparison run, replace the entire transfer option with `--no-project-memory`.
+
+The local prompt receives one bounded example using the current input expression. It excludes the teacher's conversation and other project notes. A new failure check runs before the first edit. For a successful scoped edit MODAI can proceed to independent delivery without spending another model call on a summary. Inspect the patch before applying it.
+
+**Scope.** One top-level Python function, one ordinary positional parameter, one return expression and a small vocabulary of built-in transformations. The pilot permits an equivalent parameter rename or formatting change in the source AST. Changed tests, tracked dependencies, incompatible code or a missing teacher patch invalidate the example. Dynamic imports and external state remain outside the static fingerprint. Keep the original run locally. For a larger task, choose one independently testable function at a time.
+
+[Read the real Codex and Claude transfers to Qwen and Gemma](docs/experiments/model-transfer.md) · [macOS install](#install-modai-on-macos)
+
 ## MODAI 6.2.0 · Developer pilot
 
 **Your models change. Your project remembers.** Neural Memory Engine can now show which commit, Python symbol and pytest case support a project decision. If a relevant input changes, the old statement drops out of decision recall until you verify it again. A successful check means that the selected test passed and called the symbol. It cannot establish every claim in a note.
@@ -886,6 +922,16 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.3.0 · Modeller arası proje deneyimi
+
+Neural Memory Engine, bir modelin temiz teslimden geçmiş düzeltmesini aynı projede başka bir modele örnek olarak sunabiliyor. [Komut örnekleri](#teach-from-a-successful-run) ve [deney sonuçları](docs/experiments/model-transfer.md) ile başlayabilirsin.
+
+1. Başarılı Auto Mode yamasını incele. Uygulamadan önce `--learn-repair` ile bir fonksiyon ve bir regresyon testi belirt. Test önce aynı fonksiyonu çağırarak hata vermeli, yama sonrasında geçmeli.
+2. `modai --transfer-status OTURUM_KİMLİĞİ` ile güncelliği denetle. Bu komut test çalıştırmaz. Değişen test, bağımlılık veya uyumsuz kaynak kodu eski örneği devre dışı bırakır.
+3. Yeni çevrimdışı Auto Mode görevinde `--transfer-from OTURUM_KİMLİĞİ` ile örneği seç. `--transfer-from auto` uygun örnekleri bu yerel modelin doğrulanmış sonuçlarına göre sıralar. Karşılaştırma için aktarım seçeneğini kaldırıp `--no-project-memory` kullan.
+
+Bu pilot tek parametreli bir Python fonksiyonundaki dönüş ifadesine odaklanır. Alıcı model, güncel değişken adlarıyla hazırlanmış aday ifadeyi görür. Öğretici modelin konuşması aktarılmaz. Uzun işlerde her parçayı ayrı bir kabul testiyle doğrula. Kesintisiz gece çalışması veya hatasız üretim garantisi yoktur.
 
 ### MODAI 6.2.0 · Geliştirici pilotu
 

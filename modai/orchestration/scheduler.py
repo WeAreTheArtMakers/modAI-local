@@ -100,6 +100,7 @@ def settle_loaded_model(deadline, cancelled, *, probe=mac_resource_snapshot,
     start = clock()
     end = min(start + 32, deadline if deadline is not None else float("inf"))
     quiet = 0
+    burst = False
     for attempt in range(6):
         if cancelled():
             raise InferencePaused("local inference was cancelled")
@@ -109,8 +110,14 @@ def settle_loaded_model(deadline, cancelled, *, probe=mac_resource_snapshot,
             raise InferencePaused(reason)
         snapshot = probe(sample_swap=True)
         rate = snapshot.swapout_pages_per_second
-        if reason := memory_pressure(snapshot):
+        reason = memory_pressure(snapshot)
+        # Loading MLX weights can cause an isolated page-out burst. Keep
+        # inference stopped and sample again without unloading/reloading.
+        # Sustained pressure, low headroom and host alarms still stop the run.
+        if reason and (burst or snapshot.free_percent is None or snapshot.free_percent < 25
+                       or rate is None or rate < 4096 or snapshot.thermal):
             raise InferencePaused(reason)
+        burst = bool(reason)
         if cancelled():
             raise InferencePaused("local inference was cancelled")
         if clock() >= end:

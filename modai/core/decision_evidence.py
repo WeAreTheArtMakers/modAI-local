@@ -125,12 +125,14 @@ def snapshot(root, profile, symbol, test):
 # cannot establish a receipt. Require a call to the selected definition in the test body.
 _RUN = """
 import os, sys, pytest
-node, source, line, output = sys.argv[1:]
+node, source, line, output, expected = sys.argv[1:]
 sys.argv = [sys.argv[0]]
 source, line = os.path.realpath(source), int(line)
 sys.path.insert(0, os.getcwd())
 seen = set()
 calls = []
+bad_phases = []
+assertions = []
 def observe(frame, event, arg):
     if event == 'call' and frame.f_code.co_firstlineno == line:
         if os.path.realpath(frame.f_code.co_filename) == source:
@@ -146,15 +148,40 @@ class Probe:
             sys.setprofile(old)
     def pytest_runtest_logreport(self, report):
         if report.when == 'call':
-            calls.append((report.nodeid, report.passed and not hasattr(report, 'wasxfail')))
+            calls.append((report.nodeid, report.outcome, hasattr(report, 'wasxfail')))
+        elif not report.passed:
+            bad_phases.append(report.when)
+    def pytest_runtest_makereport(self, item, call):
+        if call.when == 'call' and call.excinfo and call.excinfo.errisinstance(AssertionError):
+            assertions.append(item.nodeid)
 rc = pytest.main(['-q', '-p', 'no:cacheprovider', '--disable-warnings', '-o', 'addopts=', '--', node], plugins=[Probe()])
-if rc or calls != [(node, True)]:
+red = expected == 'failed'
+if rc != int(red) or calls != [(node, expected, False)] or bad_phases or (red and assertions != [node]):
     sys.exit(71)
 if not seen:
     sys.exit(72)
 with open(output, "x", encoding="utf-8") as stream:
-    stream.write("passed")
+    stream.write(expected)
 """
+
+
+def observe(copy, source, line, test, marker, *, expect_failure=False):
+    """Require a single exact call-phase result. A collection error is never a red test."""
+    expected = "failed" if expect_failure else "passed"
+    try:
+        run = subprocess.run([sys.executable, "-I", "-B", "-c", _RUN, test, str(copy / source),
+                              str(line), str(marker), expected],
+                             cwd=copy, timeout=90, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             env=dict(os.environ, PYTEST_ADDOPTS="", PYTHONPATH=""))
+    except subprocess.TimeoutExpired:
+        return "timeout"
+    if (not run.returncode and marker.is_file() and not marker.is_symlink()
+            and marker.stat().st_size == len(expected) and marker.read_bytes() == expected.encode()):
+        return ""
+    if run.returncode == 72:
+        return "symbol_not_called"
+    return "expected_assertion_failure" if expect_failure else "test_not_passed"
 
 
 def verify(book, key, symbol, test, *, trusted=False):
@@ -177,19 +204,7 @@ def verify(book, key, symbol, test, *, trusted=False):
     with tempfile.TemporaryDirectory(prefix="modai-decision-") as tmp:
         copy = isolated_copy(root, Path(tmp), state)
         line, stamps = snapshot(copy, book.profile, symbol, test)
-        marker = Path(tmp) / "result"
-        try:
-            run = subprocess.run([sys.executable, "-I", "-B", "-c", _RUN, test, str(copy / source),
-                                  str(line), str(marker)],
-                                 cwd=copy, timeout=90, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 env=dict(os.environ, PYTEST_ADDOPTS="", PYTHONPATH=""))
-            reason = "symbol_not_called" if run.returncode == 72 else "test_not_passed"
-            if (not run.returncode and marker.is_file() and not marker.is_symlink()
-                    and marker.stat().st_size == 6 and marker.read_bytes() == b"passed"):
-                reason = ""
-        except subprocess.TimeoutExpired:
-            reason = "timeout"
+        reason = observe(copy, source, line, test, Path(tmp) / "result")
         if (git(copy, "status", "--porcelain").strip() or git(root, "status", "--porcelain").strip()
                 or git(copy, "rev-parse", "HEAD").decode().strip() != state["base_commit"]
                 or git(root, "rev-parse", "HEAD").decode().strip() != state["base_commit"]

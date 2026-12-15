@@ -89,6 +89,11 @@ class ModelPhase:
                         # Constrain the fresh reply, never parse the discarded example.
                         gen_kw["response_format"] = inspection_format(schemas)
                 try:
+                    transfer = getattr(self, "transfer", None)
+                    if transfer and not self.coding_tools.mutated_paths and transfer.get("hint_bytes"):
+                        transfer["prompt_count"] = transfer.get("prompt_count", 0) + 1
+                        self.events.emit("transfer_prompt", teacher_run=transfer["run"], sha256=transfer["sha256"],
+                                         bytes=transfer["hint_bytes"])
                     response = self.runtime.generate(prompt, schemas, **gen_kw)
                 except ToolCompatibilityError as exc:
                     if not hasattr(exc, "rejected"):

@@ -105,6 +105,12 @@ class VerificationPhase:
             if priority:
                 options["priority"] = priority
         report = self.verifier.verify(changed, **options)
+        if getattr(self, "transfer", None) and changed and report.verdict == "PASS":
+            from .transfer import validate_candidate
+            transfer_check = validate_candidate(self)
+            report.checks.append(transfer_check)
+            if transfer_check.verdict != "PASS":
+                report.verdict = "FAIL"
         if remembered:
             for item in report.checks:
                 if item.name == "pytest_impact":
