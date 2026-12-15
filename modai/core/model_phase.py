@@ -1,6 +1,9 @@
 """Model transport/recovery phase, independent of tool execution and routing."""
 from __future__ import annotations
+import ast
+from copy import deepcopy
 import re
+import textwrap
 import time
 from typing import Any
 from modai.models.ollama import ToolCompatibilityError
@@ -24,6 +27,30 @@ def inspection_format(schemas):
     return {"anyOf": choices + [{"type": "object", "properties": {}, "additionalProperties": False}]}
 
 
+def targeted_edit_format(schemas, task, source):
+    """A small GGUF can copy a known old line and generate just its replacement."""
+    path, excerpt = source
+    choices = deepcopy([s for s in schemas if s["function"]["name"] in ("read", "edit")])
+    for option in choices:
+        fields = option["function"]["parameters"]["properties"]
+        fields["path"]["enum"] = [path]
+    edits = [s for s in choices if s["function"]["name"] == "edit"]
+    if edits and re.search(r"\breturn (?:expression|statement|line)\b", task, re.I):
+        try:
+            tree = ast.parse(textwrap.dedent(excerpt))
+            returns = [node for node in ast.walk(tree) if isinstance(node, ast.Return)]
+            if len(returns) == 1 and returns[0].lineno == returns[0].end_lineno:
+                old = ast.get_source_segment(textwrap.dedent(excerpt), returns[0])
+                if old and len(old) <= 180 and excerpt.count(old) == 1:
+                    props = edits[0]["function"]["parameters"]["properties"]
+                    props["edits"].update(minItems=1, maxItems=1)
+                    props["edits"]["items"]["properties"]["old"]["enum"] = [old]
+                    choices = edits
+        except (SyntaxError, ValueError, RecursionError):
+            pass
+    return inspection_format(choices) if choices else None
+
+
 class ModelPhase:
     def _request_model(self, schemas: list[dict[str, Any]], turns: int,
                        report: Any, completion_candidate: bool) -> tuple[Any, Any, Any]:
@@ -43,6 +70,12 @@ class ModelPhase:
                 if self._reduced_context_retry and self._runtime_reduced_ctx:
                     gen_kw["_reduced_context"] = True
                 prompt = self._prompt(schemas)
+                if (not recovery and (turns == 1 or getattr(self, "focused_retry", False))
+                        and getattr(self, "narrow_edit", False)
+                        and self.focused_source and str(getattr(self.runtime, "model", "")).startswith("llamacpp:")):
+                    constrained = targeted_edit_format(schemas, self.task, self.focused_source)
+                    if constrained:
+                        gen_kw["response_format"] = constrained
                 live = getattr(self, "live_routing", None)
                 if live and not recovery and schemas and (guidance := live.guidance()):
                     prompt = [*prompt, {"role": "user", "content": guidance}]

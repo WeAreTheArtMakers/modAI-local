@@ -1,11 +1,50 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 
 def estimated_tokens(messages: list[dict[str, Any]]) -> int:
     return max(1, len(json.dumps(messages, ensure_ascii=False)) // 4)
+
+
+def focused_definition(task, payload):
+    """A bounded verbatim excerpt for one explicitly named Python definition."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("content"), str):
+        return ""
+    path = payload.get("path")
+    from .work_plan import FILE
+    if not isinstance(path, str) or not path.endswith(".py") or path not in FILE.findall(task):
+        return ""
+    names = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", task))
+    lines = [re.sub(r"^ *\d+ \| ", "", line) for line in payload["content"].split("\n")]
+    matches = [(i, m) for i, line in enumerate(lines)
+               if (m := re.match(r"^(\s*)(?:async )?def (\w+)\(", line)) and m[2] in names]
+    if len(matches) != 1:
+        return ""
+    index, match = matches[0]
+    block = [lines[index]]
+    for line in lines[index+1:index+25]:
+        if line.strip() and len(line) - len(line.lstrip()) <= len(match[1]):
+            break
+        block.append(line)
+    text = "\n".join(block).rstrip()
+    return text if len(block) > 1 and len(text.encode()) <= 720 else ""
+
+
+def recent_definition(group, objective, changed):
+    if len(group) != 2 or group[-1].get("role") != "tool" or group[-1].get("name") != "read":
+        return None
+    try:
+        data = json.loads(group[-1]["content"])
+        excerpt = focused_definition(objective, data)
+        if not excerpt or data["path"] in changed:
+            return None
+        content = json.dumps(dict(path=data["path"], content=excerpt, truncated=True), ensure_ascii=False)
+        return [group[0], {**group[-1], "content": content}]
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None
 
 
 class ContextManager:
@@ -75,6 +114,14 @@ class ContextManager:
         if recent_error is not None:
             fixed.append({**recent_error, "content": str(recent_error.get("content", ""))[:2400]})
         while groups and estimated_tokens(fixed + [m for g in groups for m in g]) + tool_tokens > self.max_tokens - self.reserve_tokens:
+            if len(groups) == 1 and objective:
+                pair = recent_definition(groups[0], objective[0]["content"], changed_paths)
+                if pair:
+                    # Keep the call ID and untrusted tool role. Never evict policy or user criteria.
+                    candidate = fixed + pair
+                    if estimated_tokens(candidate) + tool_tokens <= self.max_tokens - self.reserve_tokens:
+                        groups[0] = pair
+                        break
             if len(groups) == 1 and groups[0][0].get('role') == 'user':
                 groups[0][0] = {**groups[0][0], 'content': str(groups[0][0].get('content', ''))[:2400]}
                 break

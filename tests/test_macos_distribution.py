@@ -1,4 +1,5 @@
 import hashlib
+from itertools import product
 from contextlib import contextmanager
 from pathlib import Path
 import subprocess
@@ -47,6 +48,17 @@ def test_stable_release_only_and_numeric_versions():
                    dict(assets=[]), dict(assets=[{"name": updates.ASSET}])):
         with pytest.raises(ValueError):
             updates.release({**data, **change})
+
+
+def test_version_preserves_all_components_and_rejects_malformed_input():
+    # A single comparison can miss reversed fields or a hard-coded release.
+    for parts in product((0, 1, 2, 9, 10, 11, 99, 100, 99999), repeat=3):
+        text = ".".join(map(str, parts))
+        assert updates.version(text) == parts
+        assert updates.version(".".join(f"{n:05d}" for n in parts)) == parts
+    for invalid in (None, 1, "", "1.2", "1.2.3.4", "-1.2.3", "100000.0.0", "v1.2.3", "1.2.3-rc", "1.2.3\n"):
+        with pytest.raises(ValueError):
+            updates.version(invalid)
 
 
 def test_notice_caches_and_respects_opt_out(tmp_path, monkeypatch):

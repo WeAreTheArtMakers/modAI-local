@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import difflib
 import hashlib
 import os
@@ -52,6 +53,23 @@ def unnumber_edit(text, old, new):
     return "\n".join(source), "\n".join(stripped)
 
 
+def _outside_return(text, name):
+    """Keep all bytes except one unambiguous Python return statement."""
+    try:
+        functions = [n for n in ast.walk(ast.parse(text))
+                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name]
+        if len(functions) == 1:
+            returns = [n for n in ast.walk(functions[0]) if isinstance(n, ast.Return)]
+            if len(returns) == 1 and returns[0].value is not None:
+                node = returns[0]
+                lines = text.encode("utf-8").split(b"\n")
+                return (lines[:node.lineno - 1], lines[node.lineno - 1][:node.col_offset],
+                        lines[node.end_lineno - 1][node.end_col_offset:], lines[node.end_lineno:])
+    except (SyntaxError, RecursionError, ValueError):
+        pass
+    raise ValueError("Expected a unique Python function and one return expression")
+
+
 class CodingTools:
     def __init__(self, workspace: Path, policy: ToolPolicy, log_dir: Path,
                  max_output_chars: int = 12000, privacy_profile: str = "guarded") -> None:
@@ -62,6 +80,7 @@ class CodingTools:
         self.max_output_chars = max_output_chars
         self.privacy_profile = privacy_profile
         self.mutated_paths: set[str] = set()
+        self.return_scope: tuple[str, str] | None = None
         self.checkpoints: Checkpoints | None = None
         self.protected = None
         self.experience = None
@@ -269,6 +288,12 @@ class CodingTools:
         updated = normalized
         for start, end, replacement in reversed(ordered):
             updated = updated[:start] + replacement + updated[end:]
+        if self.return_scope:
+            filename, function = self.return_scope
+            if (self._relative(target) != filename
+                    or _outside_return(normalized, function) != _outside_return(updated, function)):
+                raise ValueError(f"Change only the return expression of {function} in {filename}. "
+                                 "No extra statements or edits to other lines are allowed.")
         if updated == normalized:
             return {"path": path, "changed": False, "reason": "content is unchanged",
                     "hint": "The edit repeats existing code. Derive a different replacement from the failing "

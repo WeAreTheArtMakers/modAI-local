@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from modai.core.concepts import concepts
+from modai.core import decision_evidence
 from modai.core.conflicts import adjudicate
 from modai.core.graph import project_graph
 from modai.core.work_plan import FILE
@@ -42,6 +43,7 @@ class Decisions:
     def __init__(self, book):
         self.book = book
         with closing(sqlite3.connect(book.path)) as db:
+            decision_evidence.initialize(db)
             db.execute("""CREATE TABLE IF NOT EXISTS revisions(
                 key TEXT, revision INTEGER, text TEXT, paths TEXT, parents TEXT,
                 PRIMARY KEY(key, revision))""")
@@ -102,9 +104,32 @@ class Decisions:
                     dependents=sorted(affected - {key}), files=sorted(files),
                     tests=sorted(f for f in files if test_file(f)), limited=graph["limited"])
 
-    def recall(self, task, workspace):
+    def status(self, key):
         with closing(sqlite3.connect(self.book.path)) as db:
             rows = self.current(db)
+            if key not in rows:
+                raise ValueError("Unknown decision")
+            return decision_evidence.evaluate(db, rows, self.book.project, self.book.profile)[key]
+
+    def for_cloud(self, selection, workspace):
+        key, _, rev = selection.rpartition("@")
+        with closing(sqlite3.connect(self.book.path)) as db:
+            db.execute("BEGIN")
+            rows, checks = self.applicable(db, workspace)
+        if key not in rows or str(rows[key]["revision"]) != rev or checks[key]["status"] != "verified":
+            raise ValueError("Shared decision is missing, changed or not verified")
+        return selection + " " + rows[key]["text"]
+
+    def applicable(self, db, workspace):
+        rows = self.current(db)
+        checks = decision_evidence.evaluate(db, rows, workspace, self.book.profile)
+        active = {k: row for k, row in rows.items()
+                  if checks[k]["status"] in ("verified", "unverified")}
+        return active, checks
+
+    def recall(self, task, workspace, *, evidence=None):
+        with closing(sqlite3.connect(self.book.path)) as db:
+            rows, checks = self.applicable(db, workspace)
         if not rows:
             return []
         targets = set(FILE.findall(task))
@@ -129,12 +154,17 @@ class Decisions:
                 for name in [key, *sorted(closure([key], edges) - {key})]:
                     if name not in ordered:
                         ordered.append(name)
+        if evidence is not None:
+            for k in ordered[:6]:
+                if checks[k]["status"] == "verified":
+                    evidence[k] = {f: checks[k][f] for f in
+                                   ("status", "commit", "revision", "symbol", "test", "input_sha256")}
         return [f"{k}@{rows[k]['revision']} {rows[k]['text']}" for k in ordered[:6]]
 
 
-def distill(book):
+def distill(book, workspace=None):
     """Compute a lossless view over raw notes. Disagreeing assignments need a human."""
-    Decisions(book)
+    ledger = Decisions(book)
     with closing(sqlite3.connect(book.path)) as db:
         notes = db.execute("SELECT scope,note FROM notes ORDER BY rowid DESC")
         unique, values, count = {}, {}, 0
@@ -149,7 +179,7 @@ def distill(book):
         repeated = db.execute("""SELECT failure,remedy,count(*) FROM evidence
              WHERE remedy != '' AND result='tested' GROUP BY failure,remedy
              ORDER BY count(*) DESC, MAX(rowid) DESC LIMIT 12""").fetchall()
-        rules = Decisions.current(db)
+        rules, checks = ledger.applicable(db, workspace or book.project)
         versions = db.execute("SELECT count(*) FROM revisions").fetchone()[0]
     duplicates = count - len(unique)
     conflicts, resolved = [], []
@@ -166,5 +196,6 @@ def distill(book):
                 for key in group:
                     unique.pop(key, None)
     return dict(notes=list(unique.values()), conflicts=conflicts, resolved=resolved, duplicates=duplicates,
-        current=list(rules.values()), superseded=versions-len(rules),
+        current=list(rules.values()), superseded=versions-len(checks),
+        withheld=[k for k in checks if k not in rules],
         remedies=[{"failure": f, "repair": r, "observations": n} for f, r, n in repeated])

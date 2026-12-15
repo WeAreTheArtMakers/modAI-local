@@ -28,6 +28,52 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
+## MODAI 6.2.0 · Developer pilot
+
+**Your models change. Your project remembers.** Neural Memory Engine can now show which commit, Python symbol and pytest case support a project decision. If a relevant input changes, the old statement drops out of decision recall until you verify it again. A successful check means that the selected test passed and called the symbol. It cannot establish every claim in a note.
+
+### Try a tested decision
+
+In a clean checkout of this repository, use the following example. Review the code first. The verification command executes the selected project's pytest code in a separate Git copy with your user permissions.
+
+```bash
+modai --decision releaseOrder "Compare version components numerically." --affects modai/updates.py
+modai --verify-decision releaseOrder --symbol modai/updates.py:version \
+  --decision-test tests/test_macos_distribution.py::test_stable_release_only_and_numeric_versions \
+  --trust-project-commands
+modai --decision-status releaseOrder
+modai --recall-decision "Review modai/updates.py"
+```
+
+The last two commands inspect local records without running tests. The receipt binds the decision revision to the source file, test, static local Python imports, selected config and dependency files, and parent decision revisions. An unrelated documentation edit can leave the receipt valid. A changed file, changed parent, failed test or missing input can withhold it and block dependent decisions. Rerun the verification command after reviewing changes. A decision with no check history stays available locally as an unverified note. The pilot handles one ordinary, non-parameterized pytest function or method per check. Dynamic imports, remote services and installed package versions can change independently.
+
+### Compare memory on and off
+
+Use the same clean starting commit in separate copies. Start with a small trusted repository. Each local Auto Mode task runs in an isolated checkout. The second command suppresses project notes, previous run summaries and long-term memory retrieval for a fresh task. The current task, source code, test evidence and session recovery still work. The setting follows the session on resume. This is a comparison switch, not a data deletion command.
+
+```bash
+modai --auto-mode --allow-write --trust-project-commands --low-memory --no-internet \
+  --model lmstudio:google/gemma-4-e2b --num-ctx 4096 "Fix the failing release comparison in modai/updates.py"
+modai --auto-mode --allow-write --trust-project-commands --low-memory --no-internet \
+  --model lmstudio:google/gemma-4-e2b --num-ctx 4096 --no-project-memory "Fix the failing release comparison in modai/updates.py"
+```
+
+For an existing GGUF, replace `--model lmstudio:google/gemma-4-e2b` with `--gguf "/path/to/model.gguf"`. On small contexts MODAI can retain a short named Python definition with its original tool call. For a targeted offline edit, name the file and function, for example `Use edit to change only the return expression of version(value) in modai/updates.py`. The focused tool set excludes whole-file replacement. The normal test and clean replay gates still apply.
+
+### Share a single reviewed decision
+
+The cloud writer keeps the local archive off by default. If you already configured a cloud API writer and reviewed the decision text for disclosure, opt in with an exact revision, for example `--share-decision releaseOrder@1`. A stale, unverified or superseded revision is rejected. Specify the same selection when resuming. This option controls decision sharing. An authorized cloud writer can still receive its task, source excerpts and tool results. Keep private work offline.
+
+```bash
+modai --auto-mode --cloud-coder --allow-cloud --internet --allow-write \
+  --trust-project-commands --share-decision releaseOrder@1 \
+  "Review the version comparison in modai/updates.py"
+```
+
+**Pilot result on one seeded version-comparison bug.** Six of eight Auto Mode sessions reached clean delivery, one of them after an explicit resume. A seventh patch passed separate replay. Five patches also met the exact edit scope. Gemma added a helper line in both runs. MODAI now checks the surrounding code before writing when a focused local task explicitly asks to `change only the return expression` of a named Python function.
+
+[Read the pilot measurements, interruptions and limits](docs/experiments/decision-pilot.md). These runs cannot establish a general speedup or guarantee unattended overnight completion, error-free code or billion-token recall.
+
 ## MODAI 6.1.1
 
 Try a small local repair before pointing MODAI at your project. From an installed terminal run `modai demo --auto-model` with a local writer available. If you have a GGUF or a specific server model, use the [explicit examples](#first-local-repair). Model selection never authorizes cloud access. A model-backed demo saves its project under `~/.modai/demos/`. Each new demo creates a different folder. If your terminal closes or the Mac restarts, run the following from any directory.
@@ -840,6 +886,18 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.2.0 · Geliştirici pilotu
+
+Neural Memory Engine artık proje kararını belirli bir Git sürümü, Python fonksiyonu ve pytest testi ile ilişkilendiriyor. [Yukarıdaki örneği](#try-a-tested-decision) temiz bir MODAI kopyasında deneyebilirsin. `--verify-decision` güvenilen projenin kodunu ayrı Git kopyasında kendi kullanıcı izinlerinle çalıştırır. Testin geçmesi ve ilgili fonksiyonu çağırması gerekir. `--decision-status releaseOrder` herhangi bir test çalıştırmadan kanıtı gösterir.
+
+- **verified** durumunda seçilen test ve izlenen dosyalar kaydedilen kanıtla uyumludur.
+- **stale**, **failed** veya **blocked** durumunda karar otomatik geri çağrılmaz. Dosyaları inceleyip aynı testi yeniden doğrula.
+- **unverified** henüz sınanmamış yerel nottur. Bulutla paylaşılamaz.
+
+Yerel Auto Mode geçmiş proje bilgisini varsayılan olarak kullanır. Aynı görevin yeni denemesinde `--no-project-memory` ile eski not ve oturum ipuçlarını dışarıda bırakabilirsin. Devam kaydı ve testler korunur. Bulut yazarı için yalnızca paylaşmak istediğin doğrulanmış metnin sürümünü `--share-decision releaseOrder@1` biçiminde belirt. Normal bulut yazarı API yapılandırması ister. Deneylerde kullanılan abonelik istemcileri ayrı bir ölçüm düzenine aittir.
+
+Gece boyunca her görevin tamamlanması, kusursuz kod üretimi ve milyar token ölçeğinde doğru hatırlama bu pilotta kanıtlanmadı. [Deney raporunda](docs/experiments/decision-pilot.md) başarılar ve kesintiler birlikte yer alıyor.
 
 ### Studio 6.1 ve Neural Memory Engine
 

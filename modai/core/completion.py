@@ -55,3 +55,22 @@ def check_twice(harness):
         return None
     harness.events.emit("contract_complete", repetitions=2)
     return report
+
+
+def has_printed_actions(text):
+    """Detect leading, unevaluated model actions for the post-delivery display only."""
+    import json
+
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line in {"```json", "```"}:
+            continue
+        if not line.startswith("{") or len(line) > 8192:
+            return False
+        try:
+            data = json.loads(line)
+        except (ValueError, RecursionError):
+            return False
+        return (isinstance(data, dict) and
+                ({"name", "arguments"} <= data.keys() or {"tool", "args"} <= data.keys()))
+    return False

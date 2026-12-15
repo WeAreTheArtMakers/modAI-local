@@ -413,6 +413,8 @@ class Orchestrator:
         self.advisors = 0
         self.finish_on_pass = False
         self.auto_mode = self.hybrid_auto = False
+        self.no_project_memory = False
+        self.share_decision = None
         self.resume_automatically = self.local_first = self.cloud_review = False
         self.probe_inputs = False
         self.comparison_probes = None
@@ -1207,6 +1209,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if state.get("phase") == "delivery_pending" and state.get("delivery_ticket"):
             raise ValueError(f"Candidate already pinned. Use --recover-delivery {run_dir.name} --trust-project-commands")
         if self.cloud_coder:
+            if state.get("share_decision") != self.share_decision:
+                raise ValueError("Cloud resume requires the same explicit --share-decision KEY@REVISION")
             if (not state.get("cloud_coder") or state.get("engine") != "coding-harness"
                     or not state.get("isolated") or not state.get("cloud_allowed")
                     or state.get("model") != self.settings.model
@@ -1494,6 +1498,23 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             "task_sources": [],
         }
 
+    def _check_cloud_writer(self):
+        # Avoid creating an isolated checkout and scanning project files if
+        # the selected writer cannot even be contacted. Never try other keys.
+        from providers import MissingAPIKey, api_key_for
+        provider = self.settings.cloud_provider
+        try:
+            api_key_for(provider)
+        except MissingAPIKey:
+            raise ValueError(self.t(
+                f"{provider} · missing_api_key · modai --shell içinde /cloud setup ile API anahtarını yapılandırın.",
+                f"{provider} · missing_api_key · Configure the API key with /cloud setup in modai --shell.",
+            )) from None
+
+    def _cloud_writer(self):
+        from modai.models.cloud_coder import CloudCoder
+        return CloudCoder(self.settings)
+
     def _run_harness_task(self, task: str, write_allowed: bool | None, allow_cloud: bool) -> str:
         permission_source = "inferred" if write_allowed is None else "explicit"
         allowed = self._infer_write_allowed(task) if write_allowed is None else bool(write_allowed)
@@ -1502,17 +1523,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if self.cloud_coder and (not allow_cloud or not self.settings.cloud_enabled or not self.settings.internet_enabled or contains_obvious_secret(task)):
             raise ValueError("Cloud writing requires authorization and a task without secrets")
         if self.cloud_coder:
-            # Avoid creating an isolated checkout and scanning project files if
-            # the selected writer cannot even be contacted. Never try other keys.
-            from providers import MissingAPIKey, api_key_for
-            provider = self.settings.cloud_provider
-            try:
-                api_key_for(provider)
-            except MissingAPIKey:
-                raise ValueError(self.t(
-                    f"{provider} · missing_api_key · modai --shell içinde /cloud setup ile API anahtarını yapılandırın.",
-                    f"{provider} · missing_api_key · Configure the API key with /cloud setup in modai --shell.",
-                )) from None
+            self._check_cloud_writer()
         plan = self._model_plan(task, allowed)
         route = TaskRouter().route(task, "orchestra" if plan["review"] else self.settings.harness_mode)
         if get_workspace().resolve() == Path.home().resolve():
@@ -1524,7 +1535,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         run_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
         state = self._new_harness_state(task, allowed, permission_source, allow_cloud and not self.local_first, route)
         state["offline"] = self.local_first or not self.settings.internet_enabled
-        state["long_memory"] = self.settings.long_memory
+        state["share_decision"] = self.share_decision
+        state["no_project_memory"] = self.no_project_memory
+        state["long_memory"] = self.settings.long_memory and not self.no_project_memory
         state["dynamic_load"] = self.settings.dynamic_load
         state["auto_rollback"] = self.settings.auto_rollback
         state["model_plan"] = plan
@@ -1718,7 +1731,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if not self.settings.internet_enabled or state.get("low_memory"):
             state["offline"] = True
             state["cloud_allowed"] = False
-        if self.settings.long_memory:
+        if state.get("no_project_memory"):
+            state["long_memory"] = False
+        elif self.settings.long_memory:
             state["long_memory"] = True
         if self.settings.auto_rollback:
             state["auto_rollback"] = True
@@ -2099,10 +2114,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         state["effective_context"] = context_size
         profile = state.get("model_plan", {}).get("calibration")
         if self.cloud_coder:
-            from modai.models.cloud_coder import CloudCoder
             if not network_enabled or not state.get("cloud_allowed"):
                 raise ValueError("Cloud writer authorization missing")
-            local_runtime = CloudCoder(self.settings)
+            local_runtime = self._cloud_writer()
         else:
             if isinstance(self.client, LlamaCppClient):
                 self.client.low_memory = bool(state.get("low_memory") or profile)
@@ -2196,6 +2210,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if state.get("research"):
             from modai.core.research import brief
             harness.research_brief = brief(state["research"], context_size)
+        harness.focus_local = bool(self.auto_mode and self.low_memory and not self.cloud_coder
+                                   and not state.get("cloud_allowed") and state.get("offline"))
         harness.recover_tools = not self.cloud_coder and bool(self.low_memory or getattr(self, "recover_tools", False))
         if self.auto_mode:
             from modai.orchestration.adaptive import LiveRouting
@@ -2238,7 +2254,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if state.get("auto_rollback") and state.get("write_allowed"):
             harness.coding_tools.checkpoints = Checkpoints(get_workspace(), run_dir, self.settings.privacy_profile)
         if not self.cloud_coder and (not resume or not harness.session.path.exists()):
-            harness.project_memory = project_memory(Path(state["workspace"]), RUNS, self.settings.privacy_profile)
+            harness.project_memory = ("" if state.get("no_project_memory") else
+                                      project_memory(Path(state["workspace"]), RUNS, self.settings.privacy_profile))
             if state.get("fault_sites"):
                 locations = ", ".join(f"{s['path']}:{s['line']}" for s in state["fault_sites"])
                 if state.get("data_flow"):
@@ -2265,12 +2282,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             try:
                 book = Continuity(harness.archive, Path(state["workspace"]), self.settings.privacy_profile)
                 harness.coding_tools.experience = book
-                state["decision_rules"] = Decisions(book).recall(state["task"], get_workspace())
+                state["decision_evidence"] = {}
+                state["decision_rules"] = Decisions(book).recall(state["task"], get_workspace(), evidence=state["decision_evidence"])
                 harness.current_rules = state["decision_rules"]
                 if state.get("last_failure"):
                     harness.coding_tools.repair_examples = state.setdefault("repair_examples", {})
                 if not resume or not harness.session.path.exists():
-                    summary = distill(book)
+                    summary = distill(book, get_workspace())
                     trust = reliability_report(book, state["task"], get_workspace())
                     knowledge = book.knowledge(state["task"], summary, trust)
                     state["related_failures"] = [c["symptom"] for c in trust["clusters"] if c["count"] > 1][:3]
@@ -2283,7 +2301,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                                 knowledge["semantic"] = [h["text"] for h in hits]
                         except (OSError, RuntimeError, ValueError, httpx.HTTPError, KeyError, TypeError) as exc:
                             self.event("warn", f"Semantic search unavailable, using local history: {redact(str(exc))[:160]}")
-                    hints = ["decision · " + r for r in state["decision_rules"][:3]]
+                    hints = []
+                    for rule in state["decision_rules"][:3]:
+                        proof = state["decision_evidence"].get(rule.partition("@")[0], {})
+                        tag = "tested " + proof["commit"][:8] if proof.get("status") == "verified" else "note"
+                        hints.append(f"decision · {rule} [{tag}]")
                     history = Knowledge(harness.archive).query(state["task"], limit=5)
                     if history:
                         hints.append("Historical links (recheck): " + " | ".join(
@@ -2305,6 +2327,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         context_size, harness.project_memory, hints, prior)
             except (ValueError, OSError, sqlite3.Error) as exc:
                 self.event("warn", str(exc))
+        if self.cloud_coder and self.share_decision:
+            source = Path(state["workspace"])
+            profile = self.settings.privacy_profile
+            book = Continuity(LongMemory(source, profile), source, profile)
+            rule = Decisions(book).for_cloud(self.share_decision, get_workspace())
+            if contains_obvious_secret(rule):
+                raise ValueError("Sensitive decisions must stay local")
+            harness.project_memory = "User-selected tested decision (verify against code): " + rule
+            state["shared_decision_bytes"] = len(rule.encode())
         if state.get("test_examples"):
             examples = " | ".join(state["test_examples"])[:360]
             harness.project_memory = "Examples from failing tests (verify): " + examples + "\n" + harness.project_memory
@@ -2532,6 +2563,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     summary += f" · {counts}={distribution['collected']} · {distribution['manifest'][:12]}"
                 self.event("score", "DELIVERY · " + summary)
                 if delivery["verdict"] == "PASS":
+                    from modai.core.completion import has_printed_actions
+                    if state.get("auto_mode") and has_printed_actions(result.final):
+                        state["printed_actions_omitted"] = True
+                        result.final = self.t(
+                            "Temiz kopyada doğrulama geçti. Modelin son metnindeki araç örnekleri çalıştırılmadı. Yamayı inceleyin.",
+                            "Clean replay passed. Printed tool examples were not executed. Review the patch.")
                     state.update(status=result.status, phase="complete", final=result.final)
                 else:
                     failure = delivery.get("error") or ", ".join(c["name"] for c in delivery["checks"]
@@ -4553,6 +4590,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--recover-tools", action="store_true", help="Bozuk araç yanıtında bir kez yeniden üret")
     parser.add_argument("--alternatives", type=int, choices=(2, 3), help="Sırayla izole çözümler üret, yamaları yeniden test et")
     parser.add_argument("--recall-decision", metavar="QUERY", help="İlgili güncel proje kararlarını getir")
+    parser.add_argument("--decision-status", metavar="KEY", help="Inspect test evidence and stale inputs without running code")
+    parser.add_argument("--verify-decision", metavar="KEY", help="Verify a saved decision in a clean Git copy")
+    parser.add_argument("--symbol", metavar="FILE.py:NAME", help="Python function or method exercised by the test")
+    parser.add_argument("--decision-test", metavar="TEST.py::NODE", help="Exact pytest test for the decision")
+    parser.add_argument("--share-decision", metavar="KEY@REVISION", help="Explicitly share one tested decision with the authorized cloud writer")
+    parser.add_argument("--no-project-memory", action="store_true", help="Start Auto Mode without cross-session project hints")
     parser.add_argument("--decision", nargs=2, metavar=("KEY", "TEXT"), help="Sürümlü proje kararı kaydet")
     parser.add_argument("--affects", action="append", metavar="PATH", help="Kararın etkilediği dosya veya klasör")
     parser.add_argument("--depends-on", action="append", metavar="KEY", help="Üst karar")
@@ -4659,6 +4702,22 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     args = parser.parse_args(argv)
     explicit_dynamic = args.dynamic_load
     try:
+        if args.verify_decision is not None or args.decision_status is not None or args.symbol or args.decision_test:
+            verifying = args.verify_decision is not None
+            allowed = {"workspace", "language", "no_color", "no_internet", "decision_status"}
+            if verifying:
+                allowed = (allowed - {"decision_status"}) | {"verify_decision", "symbol", "decision_test", "trust_project_commands"}
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed):
+                raise ValueError("Run --decision-status or --verify-decision separately")
+            if not (args.verify_decision or args.decision_status) or (verifying and not (
+                    args.symbol and args.decision_test and args.trust_project_commands)):
+                raise ValueError("Use --verify-decision KEY --symbol FILE.py:FUNCTION --decision-test FILE.py::TEST --trust-project-commands")
+        if args.share_decision is not None and (not args.cloud_coder or not args.auto_mode
+                or args.no_project_memory or not re.fullmatch(r"[\w.-]{1,64}@[1-9][0-9]{0,8}", args.share_decision)):
+            raise ValueError("Use --share-decision KEY@REVISION with an explicitly authorized cloud Auto Mode writer")
+        if args.no_project_memory and (not args.auto_mode or not args.task or args.resume is not None
+                                       or args.semantic or args.long_memory or args.queue_run or args.enqueue):
+            raise ValueError("Use --no-project-memory on a new --auto-mode task without --long-memory or --semantic")
         if args.task == ["demo"]:
             if args.list_runs:
                 if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items()
@@ -4986,7 +5045,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.advisors = args.advisors or 0
         orchestrator.cloud_coder = args.cloud_coder
         orchestrator.writer_plan = writer_plan
-        if args.cloud_coder:
+        orchestrator.no_project_memory = args.no_project_memory
+        orchestrator.share_decision = args.share_decision
+        if args.cloud_coder or args.no_project_memory:
             settings.long_memory=False
         if args.auto_mode or args.cloud_coder:
             orchestrator.cloud_budget_handler = None
@@ -5114,6 +5175,15 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 finally:
                     slot.close()
             print(json.dumps(summary, ensure_ascii=False, indent=2))
+        elif args.verify_decision or args.decision_status:
+            from modai.core.decision_evidence import verify
+            book = Continuity(LongMemory(get_workspace(), settings.privacy_profile), get_workspace(), settings.privacy_profile)
+            if args.verify_decision:
+                result = verify(book, args.verify_decision, args.symbol, args.decision_test, trusted=args.trust_project_commands)
+            else:
+                result = Decisions(book).status(args.decision_status)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return int(bool(args.verify_decision) and result["status"] != "verified")
         elif args.decision or args.impact or args.recall_decision:
             archive = LongMemory(get_workspace(), settings.privacy_profile)
             graph = Decisions(Continuity(archive, get_workspace(), settings.privacy_profile))
@@ -5261,7 +5331,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 orchestrator.update_notice = notice(DATA_ROOT, settings.language)
             command_shell(orchestrator, ui)
         return 0
-    except (OSError, RuntimeError, ValueError, TimeoutError, json.JSONDecodeError, sqlite3.Error, httpx.HTTPError) as exc:
+    except (OSError, RuntimeError, ValueError, TimeoutError, SyntaxError, subprocess.TimeoutExpired, json.JSONDecodeError, sqlite3.Error, httpx.HTTPError) as exc:
         print(f"HATA: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
