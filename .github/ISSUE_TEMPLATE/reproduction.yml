@@ -1,0 +1,37 @@
+name: Reproduce a MODAI problem
+description: Report an installation, model, Studio, or recovery problem using a minimal example.
+title: "[Reproduction] "
+body:
+  - type: markdown
+    attributes:
+      value: This form is public. Remove credentials, Studio links, local paths and customer code. Only share examples you can publish.
+  - type: input
+    id: version
+    attributes:
+      label: MODAI version, install method and operating system
+      placeholder: 5.11.0, macOS release ZIP, Apple Silicon, 16 GB
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Model, runtime and context size if applicable
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Smallest steps to reproduce
+      description: Include a sanitized command and say whether it occurs in a disposable project.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Expected and observed behavior
+      description: Include the last completed step and whether a saved session survived.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Optional reviewed Studio report
+      description: Review your exported Markdown locally before pasting it here.

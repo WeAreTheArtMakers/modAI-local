@@ -67,16 +67,16 @@ class TaskQueue:
                     return job
             raise ValueError("No matching unfinished task")
 
-    def drain(self, agent, limit):
+    def drain(self, agent, limit, *, wait_minutes=None):
         original_deadline = getattr(agent, "comparison_deadline", None)
         try:
             if getattr(agent, "auto_mode", False):
                 agent.comparison_deadline = time.monotonic() + agent.settings.max_hours * 3600
-            return self._drain(agent, limit)
+            return self._drain(agent, limit, wait_minutes)
         finally:
             agent.comparison_deadline = original_deadline
 
-    def _drain(self, agent, limit):
+    def _drain(self, agent, limit, wait_minutes):
         if not agent.isolate or agent.settings.internet_enabled or agent.settings.cloud_enabled:
             raise ValueError("The queue requires offline isolated execution")
         requested_review = agent.independent
@@ -85,6 +85,13 @@ class TaskQueue:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise ValueError("A queue worker is already active") from exc
+            if wait_minutes is not None:
+                until = min(agent.comparison_deadline, time.monotonic() + wait_minutes * 60)
+                while not any(j["status"] not in {"completed", "aborted"} for j in self.jobs()):
+                    left = until - time.monotonic()
+                    if left <= 0:
+                        return []
+                    time.sleep(min(2, left))
             processed, finished = [], {}
             for job in self.jobs():
                 if len(processed) >= limit:

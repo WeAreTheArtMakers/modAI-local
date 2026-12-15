@@ -37,6 +37,16 @@ footer{padding:0 0 30px;font-size:12px}.empty{margin-top:24px;min-height:180px;p
 details{margin-top:14px}summary{cursor:pointer;color:var(--blue);font-size:14px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace}
 :focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+#compose,#review{margin-top:16px}
+#compose h2,#review h2{margin:0}
+textarea{display:block;width:100%;resize:vertical;min-height:80px;margin:14px 0 8px;padding:12px;background:#0b0f13;border:1px solid #414850;border-radius:7px;font:16px/1.4 system-ui;color:var(--ink)}
+#feedback{display:block;color:var(--blue);overflow-wrap:anywhere}
+#review button{background:transparent;color:var(--ink)}
+#review button[aria-pressed=true]{color:var(--lime);border-color:var(--lime)}
+#patch{border-radius:8px;background:#090d11;max-height:55vh;overflow:auto;margin:15px 0 0;white-space:pre;tab-size:4}
+#patch span{display:block;padding:1px 10px;min-width:100%;width:max-content}
+#patch .good{background:#162c21}#patch .bad{background:#331e23}#patch .info{background:#192836}
+@media(max-width:520px){#patch{font-size:12px}button{min-height:44px}#compose select{width:100%;flex:auto}}
 </style>
 <header><div class="brand"><b class="logo">&gt;_</b> MODAI <span>Studio</span></div><div class="state" role="status" id="connection">Connecting…</div></header>
 <main>
@@ -44,6 +54,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monos
     <div><div id="project" class="eyebrow">Project</div><h1 id="headline">Run control</h1><div id="meta" class="dim"></div></div>
     <div class="options"><select aria-label="Session" id="sessions" hidden></select><button id="action" hidden>Pause</button></div>
   </div>
+  <section id="compose" hidden>
+    <div class="bar"><h2>Task control</h2><select id="target" aria-label="Instruction target"><option value="queue">New queued task</option><option id="guide" value="guide">Paused session</option></select></div>
+    <textarea aria-label="Instruction" id="instruction" maxlength="1000" placeholder="Describe a change or a check. Keep credentials out."></textarea>
+    <div class="bar"><span class="dim" id="policy"></span><button id="send">Add to queue</button></div>
+    <output id="feedback" role="status"></output>
+  </section>
   <section id="handoff" hidden>
     <div class="bar">
       <div><h2>Delivery evidence</h2><strong id="outcome"></strong></div>
@@ -55,6 +71,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monos
       <p class="dim">No project name, paths, prompts or source code. Review measurements before sharing.</p>
       <pre id="report"></pre>
     </details>
+  </section>
+  <section id="review" hidden>
+    <div class="bar"><h2>Code review</h2><div class="options">
+      <button id="compare" aria-expanded="false" aria-controls="patch">Show verified diff</button>
+      <div class="options" id="modes" hidden><button data-mode="diff">Changes</button><button data-mode="old">Before</button><button data-mode="new">After</button></div>
+    </div></div>
+    <pre id="patch" hidden tabindex="0" aria-label="Changed lines"></pre>
   </section>
   <div id="view"></div>
 </main>
@@ -71,9 +94,79 @@ function add(parent,tag,text='',css=''){
   const node=document.createElement(tag);
   node.className=css;node.textContent=text;parent.append(node);return node;
 }
+const auth={Authorization:'Bearer '+token};
+let patch='', opening=0, current='', sending=false, guiding='';
+function clearPatch(){
+  opening++;patch='';el('patch').replaceChildren();el('patch').hidden=el('modes').hidden=true;
+  el('compare').textContent='Show verified diff';el('compare').setAttribute('aria-expanded','false');
+}
+function renderPatch(mode){
+  const pane=el('patch');pane.replaceChildren();
+  for(const btn of el('modes').children)btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode));
+  let hunk=false;
+  const block=document.createDocumentFragment();
+  for(const line of patch.split('\n')){
+    if(line.startsWith('diff --git '))hunk=false;
+    if(line.startsWith('@@ '))hunk=true;
+    const sign=hunk?line[0]:'';
+    if((mode==='old'&&sign==='+')||(mode==='new'&&sign==='-'))continue;
+    add(block,'span',line,sign==='+'?'good':sign==='-'?'bad':!hunk||sign==='@'?'info':'');
+  }
+  pane.append(block);pane.scrollTop=pane.scrollLeft=0;
+}
+for(const btn of el('modes').children)btn.onclick=()=>renderPatch(btn.dataset.mode);
+el('compare').onclick=async()=>{
+  if(!el('patch').hidden){clearPatch();return}
+  const request=++opening;
+  el('patch').hidden=false;el('patch').textContent='Checking saved evidence…';
+  el('compare').textContent='Close';el('compare').setAttribute('aria-expanded','true');
+  try{
+    const res=await fetch('/diff/'+current,{headers:auth});
+    if(!res.ok)throw Error();
+    const body=await res.json();
+    if(request!==opening)return;
+    patch=body.diff;el('modes').hidden=false;renderPatch('diff');
+  }catch{if(request===opening)el('patch').textContent='Preview unavailable. Review the saved patch on the Mac.'}
+};
+function taskMode(){
+  const live=el('target').value==='guide';
+  el('send').textContent=live?'Send & resume':'Add to queue';
+  el('policy').textContent=live?'Applies to the paused local run.':'Needs a local queue worker on the Mac.';
+  el('send').disabled=sending||!el('instruction').value.trim()||el('compose').hidden;
+}
+el('target').onchange=taskMode;el('instruction').oninput=taskMode;
+el('send').onclick=async()=>{
+  const task=el('instruction').value.trim(), live=el('target').value==='guide';
+  if(!task||sending||(live&&!guiding))return;
+  sending=true;taskMode();el('instruction').disabled=true;
+  el('feedback').textContent='Sending…';
+  try{
+    const res=await fetch(live?'/guide/'+guiding:'/queue',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({task})});
+    if(!res.ok){
+      el('feedback').textContent=res.status===409?'Check the paused session or pending queue before retrying.':'Check the project, instruction and link permissions.';
+      return;
+    }
+    el('instruction').value='';
+    el('feedback').textContent=live?'Instruction accepted. Resume requested.':'Queued on Mac · '+(await res.json()).id;
+    await refresh();
+  }catch{el('feedback').textContent='Connection interrupted. Check the Mac before retrying.'}
+  finally{sending=false;el('instruction').disabled=false;taskMode()}
+};
 function draw(data){
   snapshot=data;
   const runs=data.runs, row=runs.find(j=>j.id===selected)||runs[0];
+  const id=row?.id||'';
+  el('review').hidden=!data.features?.diff||row?.evidence.outcome!=='Verified patch';
+  if(id!==current||el('review').hidden)clearPatch();
+  current=id;
+  const canGuide=row?.live?.steerable&&row.live.requested&&row.live.status==='paused';
+  if(guiding&&(!canGuide||guiding!==id)&&el('target').value==='guide'){
+    el('target').value='queue';el('instruction').value='';
+  }
+  guiding=canGuide?id:'';
+  el('compose').hidden=!data.features?.tasks;
+  el('guide').disabled=!guiding;el('guide').hidden=!guiding;el('target').hidden=!guiding;
+  taskMode();
   el('project').textContent='Project / '+data.project;
   session.hidden=runs.length<2;button.hidden=true;
   el('handoff').hidden=!row;
@@ -146,13 +239,14 @@ el('download').onclick=()=>{
 async function refresh(action){
   if(busy||!token){if(!token)el('connection').textContent='Open private link';return}
   busy=true;button.disabled=true;
-  const headers={Authorization:'Bearer '+token};
+  const headers=auth;
   try{
     if(action&&!(await fetch(action,{method:'POST',headers})).ok)throw Error();
     const response=await fetch('/overview',{headers});if(!response.ok)throw Error();
     draw(await response.json());el('connection').textContent='● Connected';el('connection').className='state';
   }catch{el('connection').textContent='Disconnected';button.hidden=true;session.hidden=true;
-    el('handoff').hidden=true;view.replaceChildren();active=null;
+    clearPatch();el('review').hidden=el('compose').hidden=el('handoff').hidden=true;
+    view.replaceChildren();active=null;
     el('headline').textContent='Waiting for Studio';el('meta').textContent='Reconnect to see current evidence.'}
   finally{busy=false;button.disabled=false}
 }

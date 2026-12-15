@@ -1,6 +1,6 @@
 # MODAI Studio 6.0 development preview
 
-This feature is under development on top of 5.10.0. The version number and macOS release are unchanged. The Python CLI and Studio share a read-only projection of a saved session.
+The 5.11.0 package includes this preview. Studio 6.0 is still in development. The Python CLI and Studio share a read-only projection of a saved session.
 
 ## From a stopped task to a decision
 
@@ -19,6 +19,39 @@ Open `modai studio` in the original project directory. Use the private link prin
 The green result requires a stopped, completed isolated run, passing recorded checks, matching run and delivery base commits, a passing test integrity check and a matching SHA-256 of the exported patch. Recorded failures, timeouts and unresolved cloud responses take precedence. Where applicable the saved evidence must include pytest, acceptance, a reproduced review case and approval of the matching patch by the cloud reviewer. Missing or inconsistent evidence cannot promote the patch.
 
 The display describes the saved run. It does not recheck the current Git HEAD or prove that the tests cover every requirement. Treat local session records as trusted input from your own installation. File hashes check consistency, not authorship.
+
+## Compare a verified patch
+
+Run `modai studio --studio-diff` in the original project folder. Choose a **Verified patch**, then **Show verified diff**. Switch between **Changes**, **Before** and **After**. The view shows changed hunks and nearby lines. It never applies a patch. Neither the overview nor the exported report includes the code.
+
+Only open the link on a trusted device. Everyone with this link can request eligible saved diffs in the project. Studio checks the recorded SHA-256 again and refuses binary, oversized (over 128 KiB), nonstandard or sensitive patches. Some filenames, renames and quoted paths require review on the Mac. Secret detection is best effort. Keep code sharing off for sensitive projects.
+
+## Private phone control
+
+Leave the Mac awake and Studio running. By default `modai studio` binds to loopback. For a phone on the same trusted private network, use the Mac's private IPv4 address and a certificate valid for that IP and trusted by the phone. Replace these example values. Keep the private key on the Mac outside the project.
+
+```bash
+modai studio --panel-host 192.168.1.20 --panel-cert "$HOME/certs/studio.pem" \
+  --panel-key "$HOME/certs/studio-key.pem" --studio-tasks
+```
+
+Open the full private link including the fragment on your phone. Never publish it or forward the port. Stop on a certificate warning. There is no hosted relay. Closing Studio with Ctrl+C revokes that link. It does not cancel a worker or remove queued tasks.
+
+- All Studio links allow monitoring and cooperative pause and resume at the next model turn. The clock keeps running. Active tests and inference finish their current step first.
+- With `--studio-tasks`, select a live offline, isolated local Auto Mode run. Choose **Pause**, wait for **Paused**, select **Paused session**, type guidance and press **Send & resume**. This only submits guidance to the coding agent. A cloud writer or cloud grant cannot receive it.
+- **Add to queue** saves a new task at the current Git HEAD. Use the project root with a committed revision. The link does not authorize direct shell commands or change permissions. A task can influence model edits and test execution, so treat the link as sensitive. Use only trusted projects.
+- Optional `--studio-diff` is independent of task input. Omit both flags for monitoring and pause/resume only.
+
+Review `modai --queue` on the Mac. To run the first unfinished job or wait for one for up to 15 minutes, start one worker in another terminal in the same folder. Choose your own local model. Waiting counts toward the overall hour. The worker exits after one job. Any earlier unfinished job takes priority.
+
+```bash
+modai --queue
+modai --queue-run 1 --queue-wait 15 --auto-mode --no-internet \
+  --model lmstudio:google/gemma-4-e2b --low-memory --num-ctx 4096 \
+  --allow-write --trust-project-commands --max-hours 1
+```
+
+Offline settings restrict MODAI services. Project commands still run on your Mac and can have side effects. A Git copy is not an operating system sandbox. Review the queue again if HEAD changes or the phone loses its connection.
 
 ## Take a report to a review
 

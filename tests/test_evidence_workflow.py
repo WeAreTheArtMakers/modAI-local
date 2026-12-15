@@ -281,3 +281,36 @@ def test_dependency_replays_parent_and_exports_cumulative_patch(repo):
     assert "billing.py" in patch.read_text() and "size.py" in patch.read_text()
     git(repo,"apply","--check",str(patch))
     assert not git(repo,"status","--porcelain")
+
+
+def test_bounded_auto_worker_waits_without_calling_model(repo, monkeypatch):
+    from modai.orchestration import task_queue
+    from types import SimpleNamespace
+
+    queue = TaskQueue(repo, "guarded", orchestrator.RUNS)
+    worker = agent(repo, [])
+    worker.auto_mode = True
+    worker.settings.max_hours = 0.01
+    clock = [0]
+    monkeypatch.setattr(task_queue, "time", SimpleNamespace(
+        monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds)))
+    assert queue.drain(worker, 1, wait_minutes=1) == []
+    assert clock == [36]
+    for args in [["--queue-wait", "5"], ["--studio-tasks"], ["--studio-diff"], ["demo", "--internet"]]:
+        assert orchestrator.main(args) != 0
+
+
+def test_demo_is_a_disposable_local_project(repo, monkeypatch):
+    from modai.orchestration import demo
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(repo.parent))
+    calls = []
+    args = orchestrator.build_parser().parse_args(["demo", "--model", "lmstudio:test", "--workspace", str(repo)])
+    demo.run_demo(args, calls.append)
+    opts = orchestrator.build_parser().parse_args(calls[0])
+    assert opts.auto_mode and opts.no_internet and opts.low_memory
+    assert opts.model == "lmstudio:test" and opts.acceptance == "prices.py:total"
+    assert Path(opts.workspace) != repo and (Path(opts.workspace) / "prices.py").exists()
+    assert not (repo / "prices.py").exists()
+    assert not git(repo, "status", "--short")

@@ -1825,7 +1825,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self.turn_control = None
                 if self.auto_mode:
                     from modai.orchestration.panel import Control
-                    self.turn_control = Control(run_dir, source)
+                    self.turn_control = Control(run_dir, source, steerable=bool(
+                        state.get("isolated") and state.get("offline") and not self.cloud_coder
+                        and not self.settings.internet_enabled and not state.get("cloud_allowed")
+                        and not state.get("opinion_grant") and not state.get("research")
+                    ))
                 try:
                     answer = self._execute_attempt(run_dir, state, resume, slot)
                 finally:
@@ -4264,6 +4268,7 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
                 if orchestrator.settings.cloud_enabled else tx("kapalı (yerel varsayılan)", "off (local default)")
             ),
         ]
+        footer.append(tx("BAŞLA", "START") + "  modai --list-models · modai demo · modai studio")
         if getattr(orchestrator, "update_notice", ""):
             footer.insert(0, orchestrator.update_notice)
         choice = dashboard.choose(tx("ANA MERKEZ", "COMMAND CENTER"), options, footer=footer)
@@ -4471,6 +4476,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--recover-delivery", metavar="RUN_ID", help="Verify a saved candidate again without inference")
     parser.add_argument("--panel", "--studio", action="store_true", help="Start MODAI Studio (also: modai studio)")
     parser.add_argument("--studio-report", metavar="RUN_ID", help="Print a reduced Markdown evidence report for this project, without running commands or models")
+    parser.add_argument("--studio-diff", action="store_true", help="Allow read-only verified patch previews for this Studio link")
+    parser.add_argument("--studio-tasks", action="store_true", help="Allow this Studio link to queue tasks and steer paused local runs")
     parser.add_argument("--panel-host", default="127.0.0.1")
     parser.add_argument("--panel-port", type=int, default=8765)
     parser.add_argument("--panel-cert")
@@ -4483,6 +4490,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--maintain-memory",action="store_true",help="Geçmişi koru, tekrarları ve eski sürümleri aramadan çıkar")
     queue.add_argument("--enqueue", action="store_true", help="Görevi proje kuyruğuna kaydet")
     queue.add_argument("--queue", action="store_true", help="Kalıcı görev kuyruğunu göster")
+    parser.add_argument("--queue-wait", type=int, metavar="MINUTES", help="Wait up to 1–120 minutes for a single local Auto Mode job")
     queue.add_argument("--queue-run", type=int, metavar="N", help="Sıradaki en fazla N görevi ayrı Git kopyalarında çalıştır")
     queue.add_argument("--queue-skip", metavar="ID", help="Kuyruktaki görevi atla, dosyaları koru")
     parser.add_argument("--trust-memory", nargs="?", const="", metavar="QUERY", help="Bellek güvenilirliği ve test kanıtları")
@@ -4610,6 +4618,12 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     args = parser.parse_args(argv)
     explicit_dynamic = args.dynamic_load
     try:
+        if args.task == ["demo"]:
+            allowed = {"task", "workspace", "language", "model", "gguf", "no_internet"}
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed):
+                raise ValueError("Run modai demo with a local --model or --gguf")
+            from modai.orchestration.demo import run_demo
+            return run_demo(args, main)
         if args.check_logins:
             if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items()
                    if k not in {"check_logins", "workspace", "language", "no_color"}):
@@ -4644,6 +4658,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             args.model = gguf_id(args.gguf or args.model)
         if args.task == ["studio"]:
             args.panel, args.task = True, []
+        if (args.studio_diff or args.studio_tasks) and not args.panel:
+            raise ValueError("Use --studio-diff or --studio-tasks with modai studio")
+        if args.queue_wait is not None and not (1 <= args.queue_wait <= 120 and args.queue_run == 1
+                and args.auto_mode and args.no_internet and args.trust_project_commands):
+            raise ValueError("Use --queue-wait 1–120 with --queue-run 1 --auto-mode --no-internet --allow-write --trust-project-commands")
         if args.overnight:
             args.auto_mode = True
             if not (args.model or args.cloud_coder or args.resume is not None):
@@ -4953,7 +4972,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             return 0 if report.get("recovered") else 1
         if args.panel:
             from modai.orchestration.panel import serve
-            serve(RUNS.resolve(), get_workspace().resolve(), args)
+            serve(RUNS.resolve(), get_workspace().resolve(), args, settings.privacy_profile)
             return 0
         if args.resources:
             from modai.orchestration.telemetry import sample
@@ -5003,7 +5022,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 data = queue.add(task, dict(target=args.acceptance, oracle=args.oracle, finish=args.finish_on_pass,
                                            counterexamples=args.counterexamples, independent=args.independent_review), after=args.after)
             elif args.queue_run is not None:
-                data = queue.drain(orchestrator, args.queue_run)
+                data = queue.drain(orchestrator, args.queue_run, wait_minutes=args.queue_wait)
                 print(json.dumps(data, ensure_ascii=False, indent=2))
                 return int(any(job["status"] != "completed" for job in data))
             elif args.queue_skip:

@@ -1,0 +1,26 @@
+name: Local model field report
+description: Share a reproducible local coding result, including attempts that did not finish.
+title: "[Model] "
+body:
+  - type: markdown
+    attributes:
+      value: Use a disposable example. Keep customer information, private links and tokens out of public reports.
+  - type: input
+    id: setup
+    attributes:
+      label: MODAI version, CPU, RAM, OS and model runtime
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model, quantization and context size
+    validations:
+      required: true
+  - type: textarea
+    id: trial
+    attributes:
+      label: Reproduction steps, expected result and observed outcome
+      description: Include the number of attempts, wall time and clean replay result if known.
+    validations:
+      required: true

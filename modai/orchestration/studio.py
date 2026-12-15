@@ -1,4 +1,4 @@
-"""Project-only, bounded projection of saved evidence. No transcript or source endpoint."""
+"""Project-only, bounded projection of saved evidence. Source requires explicit, separate review permission."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def summary(state, root):
     )
 
 
-def read_run(runs, root, name, live=None):
+def read_run(runs, root, name, live=None, *, include_diff=False):
     if not RUN_ID.fullmatch(name):
         raise ValueError("Expected a MODAI session ID")
     folder = runs / name
@@ -92,6 +92,9 @@ def read_run(runs, root, name, live=None):
         if not live and row["status"] == "running":
             row["status"] = "inactive"
         row["evidence"] = evidence(folder, state, bool(live))
+        if include_diff:
+            from .studio_review import preview
+            row["diff"] = preview(folder, root, state, row)
         row["report"] = report(row)
         return dict(id=name, live=live, **row)
     except (AttributeError, IndexError, ValueError, OSError, TypeError, KeyError, RecursionError):

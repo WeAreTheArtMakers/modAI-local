@@ -28,6 +28,21 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
+## What's in 5.11.0
+
+Auto Mode now uses task-specific calibration, live tool behaviour and verified project results when choosing eligible writers. It can pause under sustained Mac load. Run `modai --check-logins` to inspect native client sign-in status. This check does not grant cloud access. [Studio 6 preview](docs/STUDIO_6.md) adds optional verified diff review and private LAN task control.
+
+Try a disposable exercise with Git, llama.cpp's `llama-server` and your own local model. Replace the path before running.
+
+```bash
+modai --list-models
+modai demo --gguf "$HOME/Models/coder.gguf"
+```
+
+With a running local model server, use `modai demo --model lmstudio:google/gemma-4-e2b` or your local Ollama model ID. `modai demo` alone prepares an example without running a model. Each invocation makes a fresh temporary Git project with a discount bug. The model variant authorizes local edits and tests in an isolated copy with a 4,096-token context and an explicit sum check. The terminal prints a Studio command for the demo project. Review the saved diff before reusing the approach on real code.
+
+[Report a reproducible problem](https://github.com/WeAreTheArtMakers/modAI-local/issues/new/choose) · [Share a local model result](https://github.com/WeAreTheArtMakers/modAI-local/discussions) · [Copyright © 2026 Baran Güleşen](COPYRIGHT)
+
 ## Install MODAI on macOS
 
 [Download MODAI for Mac](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/modai-macos.zip) · [Releases and SHA-256 checksums](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest) · [Türkçe kurulum](#macos-için-hızlı-kurulum)
@@ -47,7 +62,7 @@ modai
 
 The installer runs under your macOS account. It downloads a checked copy of uv, Python 3.12, locked packages and ripgrep. It leaves your model library alone. For local use, start LM Studio or Ollama, or provide a GGUF with llama.cpp installed. Git is needed for isolated tasks. Install Apple command line tools with `xcode-select --install` if Git is missing. For browser checks, install Chromium once with `"$HOME/.local/share/modai/current/.venv/bin/python" -m playwright install chromium`.
 
-**Compatibility.** Tested on an Apple Silicon Mac. The Intel download path is included and awaits hardware testing. The shell installer has no Apple signature or notarization. If Finder blocks the command, inspect the release and use the Terminal method. A network connection is needed for installation. The installer refuses to replace a different command at `~/.local/bin/modai`. If you use a source checkout, keep updating that checkout with Git or move its launcher aside before switching. Set `MODAI_NO_PROFILE=1` in the installer environment to manage PATH yourself.
+**Compatibility.** Tested on an Apple Silicon Mac. The Intel download path is included and awaits hardware testing. The shell installer has no Apple signature or notarization. If macOS warns you, stop and verify the official release and SHA-256. See [Apple’s guidance](https://support.apple.com/en-us/102445). [Sentinel](https://github.com/alienator88/Sentinel) is an optional third-party utility. It cannot verify the publisher. Keep system protections enabled. A network connection is needed for installation. The installer refuses to replace a different command at `~/.local/bin/modai`. If you use a source checkout, keep updating that checkout with Git or move its launcher aside before switching. Set `MODAI_NO_PROFILE=1` in the installer environment to manage PATH yourself.
 
 ### Update MODAI
 
@@ -109,7 +124,9 @@ Only the named writers compete. Insufficient evidence selects the first listed w
 
 ## Studio 6.0 development preview
 
-The stable 5.10.0 release already includes the Studio panel. The evidence summary and Markdown export below require the development checkout. From your project folder, choose a saved session in `modai studio`. Check its discovery progress, delivery time, and patch fingerprint, then preview and save the report. For the same report in a terminal, replace `RUN_ID` with the session ID.
+The 5.11.0 package includes the preview. Run `modai studio --studio-diff` for a read-only **Changes / Before / After** view of verified patch hunks. The default view omits source code. [Private phone control](docs/STUDIO_6.md#private-phone-control) requires a trusted LAN and TLS. Enable `--studio-tasks` separately for new queued instructions or to guide a paused offline Auto Mode session.
+
+From your project folder, choose a saved session in `modai studio`. Check its discovery progress, delivery time, and patch fingerprint, then preview and save the report. For the same report in a terminal, replace `RUN_ID` with the session ID.
 
 ```bash
 modai --studio-report RUN_ID > modai-evidence.md
@@ -768,7 +785,9 @@ Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrolle
 
 ### Studio 6.0 geliştirme önizlemesi
 
-Proje klasöründe `modai studio` ile bir oturum seç. Taranan test sayısını, temiz doğrulamanın süredeki payını ve yama eşleşmesini incele. **Preview Markdown report** ile raporu gözden geçir, **Save report** ile kaydet. Aynı özeti terminalde `modai --studio-report RUN_ID` ile alabilirsin. Komut, kayıtlı kanıtları okur. Testleri veya modeli yeniden çalıştırmaz. Rapor dışa aktarımı geliştirme dalındadır. [Kapsam ve sınırlamalar](docs/STUDIO_6.md)
+Proje klasöründe `modai studio` ile bir oturum seç. Taranan test sayısını, temiz doğrulamanın süredeki payını ve yama eşleşmesini incele. **Preview Markdown report** ile raporu gözden geçir, **Save report** ile kaydet. Aynı özeti terminalde `modai --studio-report RUN_ID` ile alabilirsin. Komut, kayıtlı kanıtları okur. Testleri veya modeli yeniden çalıştırmaz. 5.11.0 paketi rapor dışa aktarımını ve Studio 6 önizlemesini içerir. `modai studio --studio-diff` doğrulanmış yamanın değişen bölümlerini önce ve sonra gösterir. Kaynak görünümü varsayılan olarak kapalıdır.
+
+Telefon desteği için Mac açık ve aynı güvenilir yerel ağda olmalı. TLS ve kişisel bağlantı gerekir. `--studio-tasks` izniyle sıraya yeni iş ekleyebilir veya duraklatılmış, çevrimdışı ve yalıtılmış yerel Auto Mode oturumuna talimat gönderebilirsin. İşleri başlatma yetkisi Mac’te kalır. `modai demo --model lmstudio:google/gemma-4-e2b` ayrı bir Git örneğinde indirim hatasını dener. `modai --check-logins` yerel istemcilerin oturum durumunu kontrol eder. [Kapsam ve sınırlamalar](docs/STUDIO_6.md)
 
 ### 5.10.0 ile dosyalar arası proje belleği
 
@@ -877,6 +896,8 @@ Terminalde proje dizinine geçip `modai` yaz. [Yerel kalibrasyon](#yerel-modeli-
 
 ### macOS için hızlı kurulum
 
+Paket imzasızdır. Uyarı alırsan resmî sürümü ve SHA-256 değerini kontrol et. [Apple’ın açıklamasını](https://support.apple.com/tr-tr/102445) incele. İhtiyaç duyarsan [Sentinel](https://github.com/alienator88/Sentinel) bağımsız bir yardımcı araçtır. Yayıncıyı doğrulamaz. Sistem korumalarını açık tut.
+
 [Mac paketini indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/modai-macos.zip) · [Sürümler ve SHA-256 özetleri](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest)
 
 ZIP dosyasını açıp **Install MODAI.command** dosyasını çalıştır. Terminal üzerinden de kurabilirsin. Bu komut yayımlanan betiği çalıştırır. İstersen önce `install.sh` dosyasını indirip incele.
@@ -889,7 +910,7 @@ Yeni bir Terminal penceresi aç, projenin klasörüne gir ve `modai` yaz. Aynı 
 
 Kurulum kendi kullanıcı hesabında yapılır. İnternetten uv, Python 3.12, sürümleri sabitlenmiş bağımlılıklar ve ripgrep indirilir. Mevcut modellerin korunur. Yerel çalışma için LM Studio veya Ollama sunucusunu başlat ya da llama.cpp ile GGUF kullan. Yalıtılmış işler için Git gerekir. Eksikse `xcode-select --install` çalıştır. Tarayıcı kontrolleri için bir kez `"$HOME/.local/share/modai/current/.venv/bin/python" -m playwright install chromium` komutunu kullan.
 
-Apple Silicon üzerinde denendi. Intel için indirme yolu var ancak gerçek Intel Mac üzerinde sınanmadı. Kurucu Apple imzası ve noter onayı taşımıyor. Finder çalıştırmayı engellerse paketi inceleyip Terminal yöntemini kullan. Kurucu `~/.local/bin/modai` konumundaki farklı bir kurulumu değiştirmez. Kaynaktan çalışıyorsan Git ile güncellemeye devam edebilir veya geçişten önce eski komut bağlantını başka bir konuma taşıyabilirsin.
+Apple Silicon üzerinde denendi. Intel için indirme yolu var ancak gerçek Intel Mac üzerinde sınanmadı. Kurucu Apple imzası ve noter onayı taşımıyor. Kurucu `~/.local/bin/modai` konumundaki farklı bir kurulumu değiştirmez. Kaynaktan çalışıyorsan Git ile güncellemeye devam edebilir veya geçişten önce eski komut bağlantını başka bir konuma taşıyabilirsin.
 
 ```bash
 modai --version

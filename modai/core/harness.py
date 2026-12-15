@@ -625,7 +625,9 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         confirmation_used = False
         for turns in range(1, self.max_turns + 1):
             if self.control:
-                self.control.boundary(turns, self.deadline, lambda: self.session.aborted)
+                guidance = self.control.boundary(turns, self.deadline, lambda: self.session.aborted)
+                if isinstance(guidance, str) and guidance:
+                    self.session.steer(guidance)
             self._sync_skills()
             if self.deadline is not None and time.monotonic() >= self.deadline:
                 return self._result("paused", "Time budget reached. Resume from the saved session.", report, turns)

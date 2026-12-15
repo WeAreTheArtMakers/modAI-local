@@ -136,3 +136,54 @@ def test_studio_is_authenticated_project_only_and_omits_raw_data(tmp_path):
         http.shutdown()
         http.server_close()
         worker.join(3)
+
+
+@pytest.mark.parametrize("enabled,steerable", [(False, True), (True, False), (True, True)])
+def test_guidance_requires_explicit_link_and_paused_local_run(tmp_path, enabled, steerable):
+    root = tmp_path.resolve()
+    folder = root / "job"
+    folder.mkdir()
+    control = Control(folder, root, steerable=steerable)
+    http, link = server(root, root, port=0, accept_tasks=enabled)
+    url, token = link.split("#")
+    thread = threading.Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    result = []
+    try:
+        with httpx.Client(base_url=url, trust_env=False) as client:
+            action = "/guide/job"
+            task = {"task": "Check discounts"}
+            assert client.post(action, json=task).status_code == 403
+            client.headers["Authorization"] = "Bearer " + token
+            assert client.post(action, json=task).status_code == 404
+            client.headers["Origin"] = url
+            assert client.get("/diff/job").status_code == 404
+            assert client.post(action, json=task).status_code == (409 if enabled else 404)
+            if enabled:
+                for body in [{"task": " "}, {"task": "a" * 1001}, {"task": "password=abc"},
+                             {"task": "Run", "args": ["--allow-cloud"]}, {"task": 123}]:
+                    assert client.post("/queue", json=body).status_code == 400
+            else:
+                assert client.post("/queue", json=task).status_code == 404
+            assert client.post("/pause/job").status_code == 204
+            waiter = threading.Thread(target=lambda: result.append(control.boundary(1, time.monotonic() + 8)))
+            waiter.start()
+            for _ in range(80):
+                if client.get("/jobs").json()[0]["status"] == "paused":
+                    break
+                time.sleep(.02)
+            if enabled and steerable:
+                assert client.post(action, json=task).status_code == 202
+                assert client.post(action, json=task).status_code == 409
+            else:
+                assert client.post(action, json=task).status_code == (409 if enabled else 404)
+                client.post("/resume/job")
+            waiter.join(3)
+            assert result == [task["task"] if enabled and steerable else None]
+            assert not control.guide.exists()
+            assert task["task"] not in client.get("/jobs").text
+    finally:
+        control.close()
+        http.shutdown()
+        http.server_close()
+        thread.join(2)

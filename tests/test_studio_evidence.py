@@ -249,3 +249,96 @@ def test_studio_export_and_session_switch_on_mobile(saved):
         http.shutdown()
         http.server_close()
         worker.join(2)
+
+
+def verified_text(state, save, name="private.py", replacement="return 2"):
+    patch = f"diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1 +1 @@\n-return 1\n+{replacement}\n"
+    Path(state["patch"]).write_bytes(patch.encode())
+    state["delivery"]["sha256"] = hashlib.sha256(patch.encode()).hexdigest()
+    state["changed_paths"] = [name]
+    save()
+    return patch
+
+
+def test_preview_checks_hash_workspace_live_status_and_text(saved):
+    runs, root, state, save = saved
+    patch = verified_text(state, save)
+    assert "return 2" not in json.dumps(overview(runs, root, []))
+    assert read_run(runs, root, ID, include_diff=True)["diff"] == patch
+    for other, live in [(root.parent, None), (root, {"id": ID})]:
+        with pytest.raises(ValueError):
+            read_run(runs, other, ID, live, include_diff=True)
+    Path(state["patch"]).write_bytes(b"replacement")
+    with pytest.raises(ValueError):
+        read_run(runs, root, ID, include_diff=True)
+    for name, replacement in [(".env", "foo"), ("private.py", "api_key = sensitive"),
+                              ("private.py", "x" * 132000), ("secret.json", "value")]:
+        verified_text(state, save, name, replacement)
+        with pytest.raises(ValueError):
+            read_run(runs, root, ID, include_diff=True)
+
+
+def test_mobile_review_and_queue(saved, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from modai.orchestration.durable import git
+    from modai.orchestration.task_queue import TaskQueue
+
+    runs, root, state, save = saved
+    monkeypatch.setattr(Path, "home", lambda: root.parent)
+    verified_text(state, save, replacement="return '<b>new</b>'")
+    git(root, "init", "-q")
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "initial")
+    http, link = server(runs, root, port=0, show_diff=True, accept_tasks=True)
+    worker = threading.Thread(target=http.serve_forever, daemon=True)
+    worker.start()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport=dict(width=390, height=844))
+            page.set_default_timeout(12000)
+            page.goto(link)
+            page.click("#compare")
+            page.wait_for_selector("#patch .good")
+            assert not page.locator("#patch b").count()
+            assert "return 1" in page.inner_text("#patch")
+            page.click('[data-mode="new"]')
+            assert "return 1" not in page.inner_text("#patch")
+            page.click('[data-mode="old"]')
+            assert "return 1" in page.inner_text("#patch") and "new" not in page.inner_text("#patch")
+            for width in [320, 390, 768, 1440]:
+                page.set_viewport_size({"width": width, "height": 844})
+                assert page.evaluate("document.documentElement.scrollWidth") <= width
+            page.fill("#instruction", "Check rounding")
+            page.click("#send")
+            page.locator("#feedback").filter(has_text="Queued on Mac").wait_for()
+            assert [j["task"] for j in TaskQueue(root, "guarded", runs).jobs()] == ["Check rounding"]
+            page.click("#compare")
+            assert not page.inner_text("#patch")
+            from modai.orchestration.panel import Control
+            import time
+            control = Control(runs / ID, root, steerable=True)
+            result = []
+            try:
+                page.goto("about:blank")
+                page.goto(link)
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.wait_for_selector("#action")
+                with page.expect_response("**/pause/" + ID) as pause:
+                    page.click("#action")
+                assert pause.value.status == 204 and control.request.exists()
+                waiter = threading.Thread(target=lambda: result.append(control.boundary(3, time.monotonic()+16)))
+                waiter.start()
+                page.wait_for_selector("#target")
+                page.select_option("#target", "guide")
+                page.fill("#instruction", "Include negative values")
+                page.click("#send")
+                page.locator("#feedback").filter(has_text="Instruction accepted").wait_for()
+                waiter.join(3)
+                assert result == ["Include negative values"]
+            finally:
+                control.close()
+            browser.close()
+    finally:
+        http.shutdown()
+        http.server_close()
+        worker.join(2)

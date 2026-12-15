@@ -8,6 +8,7 @@ import re
 import secrets
 import ssl
 import time
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -15,11 +16,13 @@ from modai.security import secure_atomic_text
 
 
 class Control:
-    def __init__(self, folder, workspace):
+    def __init__(self, folder, workspace, *, steerable=False):
+        self.steerable = steerable
         self.folder = folder
         self.workspace = str(workspace)
         self.key = secrets.token_hex(16)
         self.request = folder / ("pause-" + self.key)
+        self.guide = folder / ("guide-" + self.key)
         self.lock = os.open(
             folder / "live.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
         )
@@ -38,6 +41,7 @@ class Control:
                     workspace=self.workspace,
                     key=self.key,
                     turn=turn,
+                    steerable=self.steerable,
                     status=status,
                     updated=int(time.time()),
                 )
@@ -54,10 +58,18 @@ class Control:
             ):
                 time.sleep(0.25)
         self.update(turn, "running")
+        if self.steerable and self.guide.exists() and not self.request.exists():
+            from .studio_review import instruction
+            try:
+                with os.fdopen(os.open(self.guide, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+                    return instruction(stream.read(4001).decode())
+            finally:
+                self.guide.unlink(missing_ok=True)
 
     def close(self):
         try:
             self.request.unlink(missing_ok=True)
+            self.guide.unlink(missing_ok=True)
             (self.folder / "live.json").unlink(missing_ok=True)
         finally:
             os.close(self.lock)
@@ -88,6 +100,7 @@ def jobs(runs, workspace):
                         updated=meta["updated"],
                         status=meta["status"],
                         requested=request.exists(),
+                        steerable=meta.get("steerable") is True,
                     ),
                     request,
                 )
@@ -95,7 +108,8 @@ def jobs(runs, workspace):
             continue
 
 
-def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None):
+def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None, *,
+           show_diff=False, accept_tasks=False, profile="guarded"):
     ip = ipaddress.IPv4Address(host)
     local = any(
         ip in ipaddress.ip_network(net)
@@ -111,6 +125,7 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None):
     if cert:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
+    actions = threading.Lock()
     token = secrets.token_urlsafe(32)
     page = Path(__file__).with_name("panel.html").read_bytes()
 
@@ -151,17 +166,63 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None):
             if self.command == "GET" and self.path == "/overview":
                 from .studio import overview
                 data = overview(runs, workspace, [job for job, _ in current])
+                data["features"] = {"diff": show_diff, "tasks": accept_tasks}
                 return self.reply(200, json.dumps(data).encode())
+            if show_diff and self.command == "GET" and self.path.startswith("/diff/"):
+                from .studio import read_run
+                name = self.path.removeprefix("/diff/")
+                live = next((j for j, _ in current if j["id"] == name), None)
+                try:
+                    patch = read_run(runs, workspace, name, live, include_diff=True)["diff"]
+                except ValueError:
+                    return self.reply(404)
+                return self.reply(200, json.dumps({"diff": patch}).encode())
             if self.command == "GET" and self.path == "/jobs":
                 return self.reply(200, json.dumps([job for job, _ in current]).encode())
             if self.command == "POST" and self.headers.get("Origin") == url:
-                for job, request in current:
-                    if self.path == "/pause/" + job["id"]:
-                        secure_atomic_text(request, "pause")
-                        return self.reply(204)
-                    if self.path == "/resume/" + job["id"]:
-                        request.unlink(missing_ok=True)
-                        return self.reply(204)
+                try:
+                    text = None
+                    if accept_tasks and (self.path == "/queue" or self.path.startswith("/guide/")):
+                        from .studio_review import instruction
+                        n = int(self.headers.get("Content-Length", "0"))
+                        if not 1 <= n <= 8192 or self.headers.get_content_type() != "application/json":
+                            return self.reply(400)
+                        body = json.loads(self.rfile.read(n))
+                        if not isinstance(body, dict) or set(body) != {"task"}:
+                            return self.reply(400)
+                        text = instruction(body["task"])
+                    with actions:
+                        return self.change(text)
+                except (ValueError, RecursionError, TypeError, KeyError):
+                    return self.reply(400)
+                except (RuntimeError, OSError):
+                    return self.reply(409)
+            self.reply(404)
+
+        def change(self, text):
+            if text and self.path == "/queue":
+                from .task_queue import TaskQueue
+                queue = TaskQueue(workspace, profile, runs)
+                pending = [j for j in queue.jobs() if j["status"] == "pending"]
+                if len(pending) >= 10 or any(j["task"] == text for j in pending):
+                    return self.reply(409)
+                job = queue.add(text, {})
+                return self.reply(201, json.dumps({"id": job["id"]}).encode())
+            for job, request in jobs(runs, workspace):
+                guide = request.with_name(request.name.replace("pause-", "guide-", 1))
+                if self.path == "/pause/" + job["id"] and not guide.exists():
+                    secure_atomic_text(request, "pause")
+                    return self.reply(204)
+                if self.path == "/resume/" + job["id"]:
+                    request.unlink(missing_ok=True)
+                    return self.reply(204)
+                if text and self.path == "/guide/" + job["id"]:
+                    if (not job["steerable"] or job["status"] != "paused"
+                            or not job["requested"] or guide.exists()):
+                        return self.reply(409)
+                    secure_atomic_text(guide, text)
+                    request.unlink()
+                    return self.reply(202)
             self.reply(404)
 
         do_POST = do_GET
@@ -172,7 +233,7 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None):
     return http, url + "#" + token
 
 
-def serve(runs, workspace, args):
+def serve(runs, workspace, args, profile="guarded"):
     http, link = server(
         runs,
         workspace,
@@ -180,8 +241,13 @@ def serve(runs, workspace, args):
         args.panel_port,
         args.panel_cert,
         args.panel_key,
+        show_diff=args.studio_diff,
+        accept_tasks=args.studio_tasks,
+        profile=profile,
     )
     with http:
+        if args.studio_diff or args.studio_tasks:
+            print(f"Link permissions · verified code {args.studio_diff} · task input {args.studio_tasks}")
         print("MODAI · Private session link · Ctrl+C to close\n" + link, flush=True)
         try:
             http.serve_forever()
