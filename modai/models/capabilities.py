@@ -28,12 +28,14 @@ def capabilities(workspace, runs):
 
 
 def observations(workspace, runs, category, lang, targets, oracle=None, *, cloud=False,
-                 experience=None):
+                 experience=None, staged=False):
     """One bounded read. Time and quality must refer to the same scope and writer."""
     paths = {Path(p) for p in targets}
     folders = {p.parent for p in paths if p.parent != Path(".")}
     groups = defaultdict(lambda: defaultdict(list))
     for state, changes in tested_runs(workspace, runs, cloud=cloud):
+        if ("staged" in state) != staged:
+            continue
         plan = state["model_plan"]
         model = state["model"]
         if (plan.get("category") != category or model.startswith("cloud:") != cloud

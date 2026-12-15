@@ -128,10 +128,12 @@ class LongMemory:
         limit = min(4096, max(0, tokens * 4))
         # Avoid ranking the whole archive for generic words ("test", "fix")
         # when the current stage already has a matching verified decision.
-        hits = self.recall(" ".join(names), current, limit=16) if names else []
-        if any(hit["via"] == "revision" for hit in hits):
+        hits = []
+        if names:
             with closing(sqlite3.connect(self.path)) as db:
-                extra = engine.anchors(db, query, 4)
+                hits = engine.anchors(db, " ".join(names), 16)
+                extra = engine.anchors(db, query, 4) if hits else []
+        if hits:
             seen = {(h["run"], h["offset"]) for h in hits}
             hits += [h for h in extra if (h["run"], h["offset"]) not in seen]
         else:

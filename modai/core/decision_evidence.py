@@ -124,8 +124,10 @@ def snapshot(root, profile, symbol, test):
 # Run only in the temporary checkout. A skipped test or an unrelated passing test
 # cannot establish a receipt. Require a call to the selected definition in the test body.
 _RUN = """
-import os, sys, pytest
-node, source, line, output, expected = sys.argv[1:]
+import ast, json, os, sys, pytest
+node, source, line, output, expected, payload = sys.argv[1:]
+replay = json.loads(payload)
+definitions = {}
 sys.argv = [sys.argv[0]]
 source, line = os.path.realpath(source), int(line)
 sys.path.insert(0, os.getcwd())
@@ -137,6 +139,10 @@ def observe(frame, event, arg):
     if event == 'call' and frame.f_code.co_firstlineno == line:
         if os.path.realpath(frame.f_code.co_filename) == source:
             seen.add(True)
+            if replay:
+                fn = frame.f_globals.get(frame.f_code.co_name)
+                if getattr(fn, "__code__", None) is frame.f_code:
+                    definitions[id(fn)] = fn
 class Probe:
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_call(self, item):
@@ -160,18 +166,30 @@ if rc != int(red) or calls != [(node, expected, False)] or bad_phases or (red an
     sys.exit(71)
 if not seen:
     sys.exit(72)
+if replay:
+    # Run generated data cases in reverse order after pytest teardown, without
+    # executing any model-supplied tests, snippets or additional imports.
+    if len(definitions) != 1:
+        sys.exit(73)
+    fn = next(iter(definitions.values()))
+    for args, kind, expected_value in reversed(replay):
+        result = fn(*[ast.literal_eval(a) for a in args])
+        if kind == "truth":
+            result = bool(result)
+        if not (result == ast.literal_eval(expected_value)):
+            sys.exit(73)
 with open(output, "x", encoding="utf-8") as stream:
     stream.write(expected)
 """
 
 
-def observe(copy, source, line, test, marker, *, expect_failure=False):
+def observe(copy, source, line, test, marker, *, expect_failure=False, replay=(), timeout=90):
     """Require a single exact call-phase result. A collection error is never a red test."""
     expected = "failed" if expect_failure else "passed"
     try:
         run = subprocess.run([sys.executable, "-I", "-B", "-c", _RUN, test, str(copy / source),
-                              str(line), str(marker), expected],
-                             cwd=copy, timeout=90, stdin=subprocess.DEVNULL,
+                              str(line), str(marker), expected, json.dumps(replay)],
+                             cwd=copy, timeout=timeout, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              env=dict(os.environ, PYTEST_ADDOPTS="", PYTHONPATH=""))
     except subprocess.TimeoutExpired:

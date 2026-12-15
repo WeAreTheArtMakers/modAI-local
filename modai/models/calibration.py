@@ -219,6 +219,8 @@ def candidates(report, rows, snapshot, cap, available, *, guided=False, excluded
                 excluded.add(name)
             continue
         if busy or not fits(size, snapshot):
+            if excluded is not None:
+                excluded.add(name)
             continue
         choices.append(
             {

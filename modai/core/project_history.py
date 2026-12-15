@@ -42,7 +42,7 @@ def history(workspace: Path, runs: Path):
         yield state
 
 
-def _entries(workspace: Path, runs: Path):
+def _entries(workspace: Path, runs: Path, *, include_paused=False):
     key = str(workspace.resolve())
     for directory in sorted(runs.glob("*"), reverse=True)[:250]:
         path = directory / "state.json"
@@ -61,8 +61,9 @@ def _entries(workspace: Path, runs: Path):
             _WORKSPACES[stamp] = hash(state["workspace"])
             if (state["workspace"] == key
                     and state.get("engine") == "coding-harness"
-                    and state.get("status") in ("completed", "needs_attention")
-                    and isinstance(state.get("verification"), dict)):
+                    and ((state.get("status") in ("completed", "needs_attention")
+                          and isinstance(state.get("verification"), dict))
+                         or (include_paused and state.get("status") == "paused"))):
                 yield directory, state
         except (OSError, ValueError, RecursionError):
             continue

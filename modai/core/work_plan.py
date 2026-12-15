@@ -133,7 +133,7 @@ def evidence(plan, changed, report, impact=None):
         if not target:
             step["evidence"] = {"status": "unconfirmed"}
             continue
-        related = [c for c in checks if c["name"] == "acceptance" and
+        related = [c for c in checks if c["name"] in {"acceptance", "stage_test"} and
                    (c.get("details") or {}).get("target", "").rpartition(":")[0] == target]
         status = "unconfirmed"
         if related:

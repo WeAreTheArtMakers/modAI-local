@@ -28,9 +28,34 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
-## MODAI 6.4.0 · Long tasks on small models
+## MODAI 6.5.0 · Repair related Python files in dependency order
 
-[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.4.0) · [Experiment and limitations](docs/experiments/stage-memory.md)
+[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.5.0) · [Reproduce the two-file repair and memory tests](docs/experiments/staged-repair.md)
+
+**Start with two failing tests in a trusted, clean Git repository.** Put one action and one `file.py:function` on each line. This example assumes `price` calls `amount` and both functions need repairs. Replace the paths and requirements with your own. Run `modai --calibrate` first for measured local routing, or replace `--auto-model` with `--gguf /path/to/model.gguf`.
+
+```bash
+modai --auto-mode --staged --auto-model --low-memory --num-ctx 4096 \
+  --allow-write --trust-project-commands --no-internet --resume-automatically \
+  "Fix app.py:price to double the amount
+Fix core.py:amount to increment the input"
+```
+
+MODAI starts with the prerequisite. It observes a failing pytest assertion that calls the target, tries a model edit in a disposable copy and rechecks earlier stages. For direct literal examples, it also generates data cases and repeats them in reverse order. If a stage stalls, the isolated copy retains the accepted changes. Inspect the run, then resume with the original project, trust settings and model. Omit `--staged` on resume. The saved run already specifies the workflow.
+
+```bash
+modai --inspect-run RUN_ID
+modai --auto-mode --allow-write --trust-project-commands --no-internet \
+  --low-memory --num-ctx 4096 --resume RUN_ID
+```
+
+**Pilot boundaries.** This opt-in path supports 2–12 distinct Python files with short top-level functions, a single one-line return and directly relevant tests. Use ordinary Auto Mode for cycles, larger refactors, cloud writers or tasks that need exploration. Project tests and proposed code run with your user permissions. Git copies isolate tracked edits but do not sandbox execution. Review the exported patch before applying it.
+
+**Model selection.** When several calibrated writers fit, `--auto-model` considers their size relative to physical memory, current memory pressure, calibration swap growth and recent pauses in this project. It prefers demonstrated quality within a risk tier. See `hardware_ranking` in `modai --explain-model "Fix app.py and core.py"` or the run inspection when comparable profiles exist. Explicit model choices remain pinned.
+
+**Neural Memory Engine.** A matching file decision can now bypass full-text ranking. In a synthetic archive split across three project histories, the expected revision ranked first for 185 of 185 exact-key queries across 10,000,770 tokens. The experiment measured retrieval, including interrupted appends and conflicting revisions. The model context stayed at 4,096 tokens in the separate coding trials.
+
+### Long tasks on small models
 
 **Start by checking the plan.** Name the files you intend to change. The planner follows local Python and JavaScript/TypeScript imports through intermediate files. It puts prerequisites first and groups cycles into the same stage. You can inspect the plan without loading a model.
 
@@ -951,7 +976,24 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### MODAI 6.4.0 · Küçük modellerle uzun görevler
+### MODAI 6.5.0 · Birbirine bağlı Python dosyalarını düzeltme
+
+Temiz ve güvendiğin bir Git deposunda her satıra bir dosya, fonksiyon ve beklenen davranışı yaz. Örnekte `price` fonksiyonu `amount` fonksiyonunu çağırıyor. İkisinin de başarısız olan ayrı pytest kontrolleri var. Dosya adlarını kendi projene göre değiştir.
+
+```bash
+modai --auto-mode --staged --auto-model --low-memory --num-ctx 4096 \
+  --allow-write --trust-project-commands --no-internet --resume-automatically \
+  "Düzelt app.py:price tutarın iki katını döndürsün
+Düzelt core.py:amount girdiyi bir artırarak döndürsün"
+```
+
+MODAI önce bağımlılığı düzeltir, ardından her aday yamada önceki adımların testlerini de çalıştırır. Doğrudan örneklerden üretilen kabul kontrollerini ters sırayla tekrarlar. Kesilen çalışmayı `modai --inspect-run RUN_ID` ile incele. Aynı model ve izinlerle görevin yerine `--resume RUN_ID` yaz ve `--staged` seçeneğini çıkar. Kaydedilen dosyalar ve test sonuçları tekrar kontrol edilir. Teslimden önce yama temiz kopyada sınanır.
+
+Pilot akış 2–12 ayrı Python dosyasındaki kısa, tek satırlık `return` içeren üst düzey fonksiyonlar içindir. Proje testleri ve aday kod kullanıcı izinlerinle çalışır. Bulut modelleri veya daha kapsamlı değişiklikler için standart Auto Mode kullan. `--calibrate` ile ölçülen yerel modeller arasında seçim yaparken bellek baskısı ve geçmiş duraklamalar da değerlendirilir. Elle seçilen model korunur.
+
+[İki dosyalı deney, bellek ölçümleri ve sınırlar](docs/experiments/staged-repair.md)
+
+### Küçük modellerle uzun görevler
 
 `modai --plan "modai/updates.py ve modai/__init__.py dosyalarını güncelle"` ile bağımlılık sırasını model yüklemeden incele. Auto Mode değişen girdileri yeniden denetler. İlgili testleri önerir ve son doğrulamayı korur. `--transfer-from auto` ile öğrenilen ifade, modelden düzenleme istenmeden önce ayrı bir kopyada sınanır.
 
