@@ -40,6 +40,8 @@ This read-only command lists up to ten recent saved demos with a Studio command.
 
 In a 4,096-token local cart exercise on a 16 GiB M1 Pro, the 6.1.1 candidate resumed a Qwen2.5-Coder 1.5B session, discarded a displayed tool example and requested a new schema-constrained call from llama.cpp. The patch passed two tests and six acceptance checks, then clean replay. The successful attempt took 81.83 s including 2.16 s of clean verification. Gemma 4 E2B also passed after preloading and a quiet interval. On macOS, low-memory Auto Mode now checks for stable memory after it loads an LM Studio model. See the measurement notes for earlier interruptions, preload time and code review findings.
 
+Studio keeps desktop actions on the Mac. In 6.1.1, a paired phone that sends a standard JSON note to the desktop-only endpoint receives a 404 response reliably, even when the request body arrives separately. No note is saved.
+
 [**Watch the 1:06 phone walkthrough**](https://wearetheartmakers.github.io/modAI-local/#mobile) · [Türkçe altyazılı izle](https://wearetheartmakers.github.io/modAI-local/tr.html#mobile) · [6.1 measurements and limitations](docs/experiments/neural-memory.md)
 
 ### Neural Memory Engine

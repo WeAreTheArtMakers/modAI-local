@@ -187,3 +187,30 @@ def test_guidance_requires_explicit_link_and_paused_local_run(tmp_path, enabled,
         http.shutdown()
         http.server_close()
         thread.join(2)
+
+
+def test_panel_consumes_bounded_post_before_replying_to_unavailable_action(tmp_path):
+    """An unread POST body can reset the TLS connection before the 404 arrives."""
+    from io import BytesIO
+
+    http, link = server(tmp_path, tmp_path, port=0)
+    url, token = link.split("#")
+
+    def request(headers, payload):
+        raw = (f"POST /desktop/note HTTP/1.1\r\nHost: {url.split('://')[1]}\r\n"
+               f"Authorization: Bearer {token}\r\nOrigin: {url}\r\n"
+               f"Content-Type: application/json\r\n{headers}\r\n\r\n").encode()
+        handler = http.RequestHandlerClass.__new__(http.RequestHandlerClass)
+        handler.rfile = BytesIO(raw + payload)
+        handler.wfile = BytesIO()
+        handler.handle_one_request()
+        return int(handler.wfile.getvalue().split()[1]), handler.rfile.tell() - len(raw)
+
+    try:
+        assert request("Content-Length: 2", b"{}") == (404, 2)
+        assert request("Content-Length: 3", b"{}") == (400, 2)
+        assert request("Content-Length: 8193", b"{}") == (400, 0)
+        assert request("Content-Length: 2\r\nContent-Length: 1", b"{}") == (400, 0)
+        assert request("Transfer-Encoding: chunked", b"0\r\n\r\n") == (400, 0)
+    finally:
+        http.server_close()

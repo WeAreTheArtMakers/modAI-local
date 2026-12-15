@@ -160,11 +160,25 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None, *,
         def send_json(self, data):
             return self.reply(200, json.dumps(data).encode())
 
-        def body(self):
-            n = int(self.headers.get("Content-Length", "0"))
-            if not 1 <= n <= 8192 or self.headers.get_content_type() != "application/json":
+        def read_post(self):
+            # Even an unavailable action must consume its bounded body before
+            # closing TLS, or a late packet can reset the connection on reply.
+            lengths = self.headers.get_all("Content-Length", ["0"])
+            if ("Transfer-Encoding" in self.headers or len(lengths) != 1
+                    or not re.fullmatch(r"[0-9]{1,10}", lengths[0])):
                 raise ValueError
-            body = json.loads(self.rfile.read(n))
+            n = int(lengths[0])
+            if n > 8192:
+                raise ValueError
+            payload = self.rfile.read(n)
+            if len(payload) != n:
+                raise ValueError
+            return payload
+
+        def body(self, payload):
+            if not payload or self.headers.get_content_type() != "application/json":
+                raise ValueError
+            body = json.loads(payload)
             if not isinstance(body, dict):
                 raise ValueError
             return body
@@ -216,8 +230,9 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None, *,
                 return self.reply(200, json.dumps([job for job, _ in current]).encode())
             if self.command == "POST" and self.headers.get("Origin") == url:
                 try:
+                    payload = self.read_post()
                     if desktop and self.path.startswith("/desktop/"):
-                        return self.send_json(desktop.action(self.path, self.body(), bool(current)))
+                        return self.send_json(desktop.action(self.path, self.body(payload), bool(current)))
                     if pairing and not phone:
                         if self.path == "/invite":
                             return self.send_json({"qr": [list(row) for row in pairing.issue().matrix_iter()]})
@@ -228,7 +243,7 @@ def server(runs, workspace, host="127.0.0.1", port=8765, cert=None, key=None, *,
                     text = None
                     if accept_tasks and (self.path == "/queue" or self.path.startswith("/guide/")):
                         from .studio_review import instruction
-                        body = self.body()
+                        body = self.body(payload)
                         if set(body) != {"task"}:
                             return self.reply(400)
                         text = instruction(body["task"])
