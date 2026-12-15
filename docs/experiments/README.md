@@ -1,5 +1,7 @@
 # MODAI Local · 12–15 Aralık 2026 deney raporu
 
+[MODAI 6.7.0 · Boltons ve Inflection projelerinde doğrulanmış çözüm aktarımı](project-replay.md)
+
 [MODAI 6.6.0 · Dosya ve fonksiyon adı vermeden yerel görev keşfi](task-discovery.md)
 
 [Gerçek kayıtlarla otomatik seçim, sistem yükü ve üyelik oturumlarını kontrol etme](native-sessions.md)

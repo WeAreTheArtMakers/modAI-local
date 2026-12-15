@@ -53,13 +53,15 @@ def unnumber_edit(text, old, new):
     return "\n".join(source), "\n".join(stripped)
 
 
-def _outside_return(text, name):
+def _outside_return(text, name, line=None):
     """Keep all bytes except one unambiguous Python return statement."""
     try:
         functions = [n for n in ast.walk(ast.parse(text))
                      if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name]
         if len(functions) == 1:
             returns = [n for n in ast.walk(functions[0]) if isinstance(n, ast.Return)]
+            if line is not None:
+                returns = [n for n in returns if n.lineno == n.end_lineno == line]
             if len(returns) == 1 and returns[0].value is not None:
                 node = returns[0]
                 lines = text.encode("utf-8").split(b"\n")
@@ -80,7 +82,7 @@ class CodingTools:
         self.max_output_chars = max_output_chars
         self.privacy_profile = privacy_profile
         self.mutated_paths: set[str] = set()
-        self.return_scope: tuple[str, str] | None = None
+        self.return_scope: tuple[str, str] | tuple[str, str, int] | None = None
         self.checkpoints: Checkpoints | None = None
         self.protected = None
         self.experience = None
@@ -289,9 +291,9 @@ class CodingTools:
         for start, end, replacement in reversed(ordered):
             updated = updated[:start] + replacement + updated[end:]
         if self.return_scope:
-            filename, function = self.return_scope
+            filename, function, *line = self.return_scope
             if (self._relative(target) != filename
-                    or _outside_return(normalized, function) != _outside_return(updated, function)):
+                    or _outside_return(normalized, function, *line) != _outside_return(updated, function, *line)):
                 raise ValueError(f"Change only the return expression of {function} in {filename}. "
                                  "No extra statements or edits to other lines are allowed.")
         if updated == normalized:

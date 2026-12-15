@@ -51,6 +51,27 @@ def _binding(call):
         return ast.unparse(call.func)
 
 
+def _variants(fn):
+    """Only expand plain, literal Boolean pytest cases with predictable node IDs."""
+    if not fn.decorator_list:
+        yield "", None, None
+        return
+    if len(fn.decorator_list) != 1:
+        return
+    dec = fn.decorator_list[0]
+    if (not isinstance(dec, ast.Call) or ast.unparse(dec.func) != "pytest.mark.parametrize"
+            or dec.keywords or len(dec.args) != 2):
+        return
+    key, values = dec.args
+    if (isinstance(key, ast.Constant) and isinstance(key.value, str)
+            and [a.arg for a in fn.args.args] == [key.value]
+            and isinstance(values, (ast.List, ast.Tuple)) and len(values.elts) == 2
+            and all(isinstance(v, ast.Constant) and type(v.value) is bool for v in values.elts)
+            and values.elts[0].value != values.elts[1].value):
+        for value in values.elts:
+            yield f"[{value.value}]", key.value, value.value
+
+
 def _sites(body):
     """Only one directly imported function may account for a given assertion."""
     imports = {}
@@ -63,7 +84,7 @@ def _sites(body):
                 if alias.asname or "." not in alias.name:
                     imports.setdefault(alias.asname or alias.name, []).append((alias.name, None))
     for fn in body:
-        if not isinstance(fn, ast.FunctionDef) or not fn.name.startswith("test_") or fn.decorator_list:
+        if not isinstance(fn, ast.FunctionDef) or not fn.name.startswith("test_"):
             continue
         for stmt in fn.body:
             if not isinstance(stmt, ast.Assert):
@@ -72,6 +93,11 @@ def _sites(body):
             if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
                 expr = expr.operand
             if isinstance(expr, ast.Compare) and len(expr.ops) == 1:
+                if (isinstance(expr.ops[0], ast.Eq) and isinstance(expr.comparators[0], ast.Call)
+                        and isinstance(expr.left, ast.Constant)):
+                    stmt = copy.deepcopy(stmt)
+                    expr = stmt.test
+                    expr.left, expr.comparators[0] = expr.comparators[0], expr.left
                 expr = expr.left
             if not isinstance(expr, ast.Call) or sum(isinstance(n, ast.Call) for n in ast.walk(stmt.test)) != 1:
                 continue
@@ -83,9 +109,22 @@ def _sites(body):
             if len(choices) != 1:
                 continue
             module, name = choices[0]
-            if bool(attr) == bool(name):
+            if attr and name:
+                module, name = module + "." + name, attr
+            if not name and not attr:
                 continue
-            yield fn, stmt, module, name or attr, binding
+            for suffix, param, value in _variants(fn):
+                site = stmt
+                if param:
+                    if any(isinstance(n, ast.Name) and n.id == param and isinstance(n.ctx, ast.Store)
+                           for n in ast.walk(fn)):
+                        continue
+                    site = copy.deepcopy(stmt)
+                    for child in ast.walk(site.test):
+                        if isinstance(child, ast.Call):
+                            child.args = [ast.Constant(value) if isinstance(a, ast.Name)
+                                          and a.id == param else a for a in child.args]
+                yield fn, site, module, name or attr, binding, suffix
 
 
 def example(stmt, name):
@@ -125,12 +164,13 @@ def shortlist(root, profile, baseline, task):
             body = ast.parse(path.read_bytes()).body
         except (ValueError, SyntaxError, RecursionError):
             continue
-        for fn, stmt, module, name, binding in _sites(body):
-            node = f"{test}::{fn.name}"
+        for fn, stmt, module, name, binding, suffix in _sites(body):
+            node = f"{test}::{fn.name}{suffix}"
             if len(node) > 320 or redact(node) != node:
                 continue
-            source = module.replace(".", "/") + ".py"
-            matches = [rel for rel in (source, "src/" + source)
+            base = module.replace(".", "/")
+            matches = [rel for rel in (base + ".py", "src/" + base + ".py",
+                                       base + "/__init__.py", "src/" + base + "/__init__.py")
                        if (root / rel).is_file() and (root / rel).resolve() == root / rel
                        and rel not in baseline and not sensitive_path(root / rel, root, profile)]
             if len(matches) != 1:
@@ -139,6 +179,9 @@ def shortlist(root, profile, baseline, task):
             literals = {word for n in ast.walk(stmt.test) if isinstance(n, ast.Constant)
                         and isinstance(n.value, str) for word in _terms(n.value)}
             overlap = len(words & query) + 2 * len(literals & query)
+            if not broad and not overlap:
+                # Match abbreviations such as a keyword prefix in a test assertion.
+                overlap = int(any(q[:n] in words for q in query for n in range(3, min(len(q), 12))))
             if not overlap and not broad:
                 continue
             if not example(stmt, name):
@@ -146,14 +189,15 @@ def shortlist(root, profile, baseline, task):
             target = f"{matches[0]}:{name}"
             if target not in eligible:
                 try:
-                    _source(root, target, profile)
-                    eligible[target] = True
+                    eligible[target] = _source(root, target, profile, preview=True)
                 except (ValueError, SyntaxError, OSError, RecursionError):
                     eligible[target] = False
             if not eligible[target]:
                 continue
             candidate = dict(target=target, test=node, start=stmt.lineno,
                              end=stmt.end_lineno, binding=binding, overlap=overlap)
+            if type(eligible[target]) is int:
+                candidate["fault"] = eligible[target]
             groups.setdefault(node, []).append(candidate)
     ordered = sorted(groups, key=lambda key: (-max(c["overlap"] for c in groups[key]), key))
     return {key: groups[key] for key in ordered[:LIMIT]}, len(ordered)
@@ -216,7 +260,7 @@ def discover(h, state, save):
         for node, sites in candidates.items():
             if node not in failures:
                 continue
-            line, calls = failures[node]
+            line, calls, fault = failures[node]
             matches = [s for s in sites if s["start"] <= line <= s["end"]]
             if len(matches) != 1:
                 continue
@@ -226,9 +270,11 @@ def discover(h, state, save):
             if target in witnesses:
                 continue
             try:
-                _source(source, target, profile)
+                _source(source, target, profile, line=site.get("fault"))
                 definition, _ = snapshot(source, profile, target, node)
             except (SyntaxError, ValueError, OSError):
+                continue
+            if fault != ([file, name, definition, site["fault"]] if "fault" in site else None):
                 continue
             if any(site["start"] <= loc <= site["end"] and (path, fn, pos) == (file, name, definition)
                    for loc, path, fn, pos in calls):

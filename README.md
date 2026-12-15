@@ -28,9 +28,27 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
-## MODAI 6.6.0 · Describe a failure without naming files
+## MODAI 6.7.0 · Neural Memory Engine learns from delivered repairs
 
-[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.6.0) · [Reproduce the Gemma and Qwen trials](docs/experiments/task-discovery.md)
+[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.7.0) · [Reproduce the Boltons and Inflection experiments](docs/experiments/project-replay.md)
+
+**If a regression returns, MODAI can try the last verified correction before spending another model token.** Run Auto Mode in a clean, trusted Git project with a reproducible Python test. Describe the symptom in the language of your tests.
+
+```bash
+modai --auto-mode --discover --auto-model --low-memory --num-ctx 4096 \
+  --allow-write --trust-project-commands --no-internet --resume-automatically \
+  "Respect a custom separator when joining arguments. Keep quoted items and the default spacing intact."
+```
+
+After a successful clean delivery, the local index records fingerprints and a run reference for eligible edits. When another model is selected in the same workspace, MODAI checks the failing test again, matches the source, local imports, protected inputs and preceding repairs, then reconstructs a candidate from the current code. It checks the old receipt and patch digest and **reruns the tests**. A missing receipt, changed inputs or conflicting fixes block reuse. A rejected candidate leaves both model attempts available.
+
+Use `modai --inspect-run RUN_ID` to check `experience_replay`. A `trial_passed` entry means the candidate passed its stage. Check `delivery.verdict` for the final result. Add `--no-project-memory` to a new task for an independent run. A replay may use zero inference tokens even when a model is selected.
+
+Only a bounded set of edits can be reconstructed, including text methods, Boolean connectors, separators and guarded first-element slices. Project memory stays local and separate by workspace and privacy profile. Make a copy of any patch you need before deleting run history. The controller requires the original evidence to reuse a repair.
+
+## Describe a failure without naming files
+
+[Earlier two-file experiment](docs/experiments/task-discovery.md)
 
 **Try this in a clean Git project whose code and tests you trust.** Describe the behavior in the vocabulary of the tests. For example, in a project that tracks the age of a change, run
 
@@ -44,7 +62,7 @@ For a broader search use `"Fix all failing tests"`. MODAI ranks eligible pytest 
 
 Inspect the selected checks, observed targets, rejected attempts and delivery result with `modai --inspect-run RUN_ID`. To continue, keep the same model and permissions, remove `--discover` and replace the prompt with `--resume RUN_ID`. The harness rechecks earlier work and tests the combined patch in a fresh copy before export. Review the patch before applying it.
 
-**Scope of this pilot** · Local solo Auto Mode, 1–12 Python files, one short top-level function with a single-line return per file. It needs direct assertions with literal inputs and a supported import. Project commands and candidate code execute with your user permissions. Git isolation protects your working tree but provides no system sandbox. Use ordinary Auto Mode for cloud writers, refactoring or bugs without a reproducible test.
+**Scope of this pilot** · Local solo Auto Mode, 1–12 Python files, one short top-level function with a single-line return per file. It supports direct literal assertions, including named arguments and simple Boolean parametrization. For a direct index error the traceback must identify a single eligible branch. Project commands and candidate code execute with your user permissions. Git isolation protects your working tree but provides no system sandbox. Use ordinary Auto Mode for cloud writers, refactoring or bugs without a reproducible test.
 
 ## Repair named Python functions in dependency order
 
@@ -994,7 +1012,17 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### MODAI 6.6.0 · Dosya adı vermeden hata keşfi
+### MODAI 6.7.0 · Doğrulanmış proje deneyimini yeniden kullanma
+
+Aynı hata geri geldiğinde Neural Memory Engine daha önce teslim edilen düzeltmeyi yeni bir model çağrısından önce sınayabilir. Örneğin Boltons deneyinde Qwen’in ürettiği düzeltme Gemma seçili ikinci çalışmada yeniden oluşturuldu. Yeni model çağrısı gerekmedi ve 471 test yeniden geçti.
+
+Aşağıdaki `--discover` akışında bellek varsayılan olarak açıktır. Aynı proje klasöründe model değiştirebilirsin. Eşleştirme başarısız teste, kaynak dosyanın ve bağımlılıkların içeriğine, önceki adımlara ve doğrulanmış teslim kaydına bağlıdır. Kayıt kaybolursa, girdiler değişirse veya çözümler çelişirse bellekten yama alınmaz.
+
+`modai --inspect-run RUN_ID` çıktısında `experience_replay` alanını incele. `trial_passed` yalnızca o adımın testlerinin geçtiğini gösterir. Sonuç için `delivery.verdict` alanına bak. Bağımsız bir karşılaştırma için yeni göreve `--no-project-memory` ekle. Bu sürümde projeler arasında otomatik aktarım yoktur.
+
+[İki açık kaynak deposunda ölçümler ve deney yöntemi](docs/experiments/project-replay.md)
+
+### Dosya adı vermeden hata keşfi
 
 Güvendiğin, kaydedilmemiş değişiklik içermeyen bir Git deposunda çalıştır. Testlerde geçen ifadelerle sorunu tarif edebilir veya genel tarama yapabilirsin.
 
@@ -1008,7 +1036,7 @@ MODAI en fazla 16 uygun pytest kontrolünü geçici bir Git kopyasında çalış
 
 `modai --inspect-run RUN_ID` ile bulunan hedefleri ve reddedilen denemeleri incele. Kaldığın yerden devam etmek için aynı model ve izinlerle `--discover` seçeneğini çıkarıp görev metni yerine `--resume RUN_ID` yaz. Önceki adımlar yeniden kontrol edilir. Birleşik yama temiz kopyada doğrulanır.
 
-Pilot, doğrudan ve sabit girdilerle sınanan kısa Python fonksiyonlarını destekler. Dosya başına tek üst düzey fonksiyon, tek satırlık dönüş ifadesi ve en fazla 12 dosya gerekir. Testler ve önerilen kod kendi kullanıcı izinlerinle çalışır. Bulut modelleri ve kapsamlı değişiklikler için standart Auto Mode kullan.
+Pilot, doğrudan ve sabit girdilerle sınanan kısa Python fonksiyonlarını destekler. Dosya başına tek üst düzey fonksiyon, tek satırlık düzenleme ve en fazla 12 dosya gerekir. Desteklenen örnekler arasında adlandırılmış argümanlar, basit mantıksal parametreler ve hata satırı belirlenebilen ilk öğe erişimleri var. Testler ve önerilen kod kendi kullanıcı izinlerinle çalışır. Bulut modelleri ve kapsamlı değişiklikler için standart Auto Mode kullan.
 
 [Gemma ve Qwen ile deneyler, süreler ve sınırlar](docs/experiments/task-discovery.md)
 

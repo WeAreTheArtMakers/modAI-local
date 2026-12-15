@@ -39,7 +39,7 @@ def _file(root, name, profile):
 
 def _inputs(root, profile, symbol, test):
     source, _, qual = symbol.partition(":")
-    node = test.split("::")
+    node = re.sub(r"\[(True|False)\]$", "", test).split("::")
     if (not source.endswith(".py") or not re.fullmatch(r"\w+(?:\.\w+)*", qual)
             or not 2 <= len(node) <= 3 or not node[0].endswith(".py")
             or node[0].startswith(("-", "@")) or not node[-1].startswith("test")
@@ -125,7 +125,7 @@ def snapshot(root, profile, symbol, test):
 # cannot establish a receipt. Require a call to the selected definition in the test body.
 _RUN = """
 import ast, json, os, sys, pytest
-node, source, line, output, expected, payload = sys.argv[1:]
+node, source, line, output, expected, payload, fault = sys.argv[1:]
 replay = json.loads(payload)
 definitions = {}
 sys.argv = [sys.argv[0]]
@@ -158,7 +158,17 @@ class Probe:
         elif not report.passed:
             bad_phases.append(report.when)
     def pytest_runtest_makereport(self, item, call):
-        if call.when == 'call' and call.excinfo and call.excinfo.errisinstance(AssertionError):
+        if call.when != 'call' or not call.excinfo:
+            return
+        if fault and call.excinfo.errisinstance(IndexError):
+            tb = call.excinfo.value.__traceback__
+            while tb.tb_next:
+                tb = tb.tb_next
+            code = tb.tb_frame.f_code
+            if (tb.tb_lineno == int(fault) and code.co_firstlineno == line
+                    and os.path.realpath(code.co_filename) == source):
+                assertions.append(item.nodeid)
+        elif not fault and call.excinfo.errisinstance(AssertionError):
             assertions.append(item.nodeid)
 rc = pytest.main(['-q', '-p', 'no:cacheprovider', '--disable-warnings', '--rootdir=.', '--confcutdir=.',
                   '-o', 'addopts=', '--', node], plugins=[Probe()])
@@ -173,8 +183,9 @@ if replay:
     if len(definitions) != 1:
         sys.exit(73)
     fn = next(iter(definitions.values()))
-    for args, kind, expected_value in reversed(replay):
-        result = fn(*[ast.literal_eval(a) for a in args])
+    for args, kind, expected_value, *extra in reversed(replay):
+        kwargs = {k: ast.literal_eval(v) for k, v in extra[0].items()} if extra else {}
+        result = fn(*[ast.literal_eval(a) for a in args], **kwargs)
         if kind == "truth":
             result = bool(result)
         if not (result == ast.literal_eval(expected_value)):
@@ -184,12 +195,12 @@ with open(output, "x", encoding="utf-8") as stream:
 """
 
 
-def observe(copy, source, line, test, marker, *, expect_failure=False, replay=(), timeout=90):
+def observe(copy, source, line, test, marker, *, expect_failure=False, replay=(), timeout=90, fault=None):
     """Require a single exact call-phase result. A collection error is never a red test."""
     expected = "failed" if expect_failure else "passed"
     try:
         run = subprocess.run([sys.executable, "-I", "-B", "-c", _RUN, test, str(copy / source),
-                              str(line), str(marker), expected, json.dumps(replay)],
+                              str(line), str(marker), expected, json.dumps(replay), str(fault or "")],
                              cwd=copy, timeout=timeout, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              env=dict(os.environ, PYTEST_ADDOPTS="", PYTHONPATH=""))

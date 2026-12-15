@@ -1294,6 +1294,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         data = event.data
         material_change = False
         activity = state.setdefault("activity", {})
+        if event.kind == "model_started" and "discovery" in state and data.get("prompt_estimate"):
+            state["discovery"]["prompt_estimate"] = data["prompt_estimate"]
         if event.kind in {"model_started", "tool_started", "verification_finished", "context_usage",
                           "memory_recall", "repair_started", "visual_review_started", "harness_started"}:
             activity["event"] = event.kind
@@ -1374,6 +1376,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             args = data.get('arguments', {})
             target = args.get('path') or ' '.join(str(x) for x in args.get('argv', [])[:8])
             self.event("tool", f"Kod Virtüözü: {data.get('name')} · {str(target)[:120]}")
+        elif event.kind == "experience_replayed":
+            self.event("score", "REPLAY · " + data["target"] + " · " + self.t("Aşama testi geçti", "Stage checks passed"))
         elif event.kind == "targets_discovered":
             self.event("score", "DISCOVER · " + " → ".join(data["targets"]))
         elif event.kind == "tool_finished":
@@ -5408,6 +5412,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 'review_retries': state.get('review_retries', []),
                 'adaptive_routing': state.get('adaptive_routing'),
                 'discovery': state.get('discovery'),
+                'experience_replay': state.get('experience_replay'),
                 'staged': state.get('staged'), 'hardware_ranking': state.get('model_plan', {}).get('hardware_ranking'),
                 'review_progress': state.get('review_progress'),
                 'review_evidence': state.get('review_evidence', []),

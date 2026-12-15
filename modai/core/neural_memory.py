@@ -126,5 +126,9 @@ def promote(source, run_dir, state, profile):
             or not _test_verdict(delivery, True) or delivery.get("error")
             or delivery.get("pytest_timed_out") or not _delivered(state, run_dir)):
         return False
-    LongMemory(source, profile).sync(run_dir, verified=True)
+    archive = LongMemory(source, profile)
+    archive.sync(run_dir, verified=True)
+    if "discovery" in state:
+        from .repair_experience import remember
+        remember(archive, run_dir, state)
     return True

@@ -620,7 +620,13 @@ def recover_pressure(state, settings, pinned, deadline, probe, *, clock=time.mon
     start = clock()
     end = min(deadline, start + 48)
     quiet = 0
-    recovery.update(action="paused", samples=0)
+    discovery = state.get("discovery") or {}
+    # After a burst, avoid reloading a local writer on a single short lull.
+    compact = (same and state.get("low_memory") and len(discovery.get("witnesses", {})) == 1
+               and state.get("model", "").startswith("llamacpp:") and size > 2048 and size <= 4096
+               and 0 < discovery.get("prompt_estimate", 0) <= 768)
+    required = 5 if compact else 3
+    recovery.update(action="paused", samples=0, required_quiet=required)
     for _ in range(12):
         if clock() >= end or time.time() >= state.get("expires_at", float("inf")) or host_overload():
             break
@@ -633,11 +639,11 @@ def recover_pressure(state, settings, pinned, deadline, probe, *, clock=time.mon
                    and rate is not None and rate < 128)
         quiet = quiet + 1 if healthy else 0
         recovery.update(samples=recovery["samples"] + 1, quiet=quiet, free_percent=snap.free_percent)
-        if quiet >= 3:
+        if quiet >= required:
             break
         sleep(min(3, max(0, end - clock())))
     recovery["wait_seconds"] = round(clock() - start, 3)
-    if quiet < 3 or clock() >= end:
+    if quiet < required or clock() >= end:
         return False
     proposal = {**state, "model_plan": deepcopy(plan)}
     if switch:
@@ -647,6 +653,9 @@ def recover_pressure(state, settings, pinned, deadline, probe, *, clock=time.mon
             (row for row in fresh if row["model"] in names and row["role"] == "writer"),
             key=lambda row: row["bytes"])
     reduced = reduce_pressure(proposal, not switch)
+    if not reduced and compact:
+        proposal["context_cap"] = 2048
+        reduced = True
     profile = proposal["model_plan"].get("calibration") or {}
     if (not reduced and not same or not fits(profile.get("bytes", 0), snap)
             or clock() >= end or time.time() >= state.get("expires_at", float("inf"))):
@@ -657,6 +666,8 @@ def recover_pressure(state, settings, pinned, deadline, probe, *, clock=time.mon
         recovery["action"] = "smaller_writer"
     elif reduced:
         recovery["action"] = "lower_context"
+        if compact:
+            recovery["retried_same"] = True
     else:
         recovery.update(action="same_writer", retried_same=True)
     state["context_cap"] = proposal.get("context_cap", size) if reduced else size

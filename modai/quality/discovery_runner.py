@@ -45,13 +45,22 @@ def main():
             if call.when != "call" or item.nodeid not in nodes:
                 return
             failure = call.excinfo
-            if not failure or not failure.errisinstance(AssertionError):
+            if not failure:
                 return
             frame = failure.value.__traceback__
-            while frame.tb_next:
+            while frame and frame.tb_frame.f_code is not item.obj.__code__:
                 frame = frame.tb_next
-            if frame.tb_frame.f_code is item.obj.__code__:
-                results[item.nodeid] = [frame.tb_lineno, sorted(self.calls)]
+            if frame is None:
+                return
+            inner = frame.tb_next
+            if not inner and failure.errisinstance(AssertionError):
+                results[item.nodeid] = [frame.tb_lineno, sorted(self.calls), None]
+            elif inner and not inner.tb_next and failure.errisinstance(IndexError):
+                code = inner.tb_frame.f_code
+                path = Path(code.co_filename)
+                if path.is_relative_to(root):
+                    results[item.nodeid] = [frame.tb_lineno, sorted(self.calls),
+                        [str(path.relative_to(root)), code.co_name, code.co_firstlineno, inner.tb_lineno]]
 
         def pytest_runtest_logreport(self, report):
             if (report.when == "call" and (not report.failed or hasattr(report, "wasxfail"))) or (
