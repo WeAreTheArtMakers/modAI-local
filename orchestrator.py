@@ -2136,7 +2136,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     active_gguf.start(context_size, bool(model_runtime.options.get("think")))
             elif slot:
                 def prepare():
+                    previous = getattr(slot, "owned", None)
                     slot.activate(model_runtime.client, model_runtime.model, context_size)
+                    if (self.auto_mode and state.get("low_memory") and sys.platform == "darwin"
+                            and self.resource_probe is mac_resource_snapshot
+                            and getattr(slot, "owned", None) and slot.owned != previous):
+                        from modai.orchestration.scheduler import settle_loaded_model
+                        self.event("detail", "LM Studio · checking memory after model load")
+                        state["load_settle_seconds"] = settle_loaded_model(
+                            self.deadline, lambda: schedule._cancelled)
             elif self.ollama_slot and model_runtime is local_runtime:
                 def prepare():
                     self.ollama_slot.prepare()

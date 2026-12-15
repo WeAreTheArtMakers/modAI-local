@@ -71,7 +71,14 @@ Starting in 6.1.1, a demo with a model stores its Git project in `~/.modai/demos
 | Gemma 4 E2B MLX 8-bit, LM Studio | 6.0, new fixture | 35.18 s | Paused under swap pressure |
 | Same Gemma session | 6.0, resume | 43.02 s | Read twice, paused under swap pressure |
 | Same Gemma session | 6.1.1 candidate, resume | 26.67 s | Paused at 11,936 swap-out pages/s, no patch |
+| Same Gemma session | 6.1.1 candidate, preloaded model | 17.93 s | Verified patch, clean delivery 0.91 s |
 
 The Qwen session consumed 10,725 local tokens across attempts. Its three wall times total 132.08 s, excluding waits. A model initially printed a fenced function example. The 6.1.1 llama.cpp retry uses one fresh schema-constrained generation. The example is discarded and a second invalid call still stops. The successful call changed `sum(items[:1])` to `sum(items)`, leaving no trailing newline. Two pytest checks and six acceptance cases passed twice and independent replay passed. A subsequent `--memory-trace prices` returned three excerpts from that verified session. A single successful sample cannot establish an overall repair rate or isolate a causal effect from host load and generation variance.
 
-Gemma's additional attempts consumed 5,115 recorded local tokens. No Gemma patch was exported. Its final pause remained recoverable. The same guards stayed enabled throughout. Results for these multi-turn local runs and the constrained cloud samples above have different scopes.
+With LM Studio already serving Gemma at 4,096 tokens, the resumed session reached 7,526 recorded local tokens. The 17.93 s attempt excludes 13.08 s of preloading and about 17 s of stability sampling. The model was unloaded after the trial. The successful experimental sequence informed a final change in 6.1.1. On macOS, low-memory Auto Mode now checks for three quiet samples after its own fresh LM Studio load and pauses if pressure persists. Existing loaded instances do not pay this wait. Inference guards stay active.
+
+Both patches were also applied to separate clean copies. Each passed 1,000 extra integer lists with seed 61, lengths 0 to 40 and values between minus and plus 100 million, without mutating the inputs. The numeric checks missed a quality difference. Qwen used a one-line fix. Gemma introduced an unrequested dictionary case, a redundant branch and trailing whitespace. Human review still matters.
+
+In a separate cold-start check of the packaged candidate, the Mac showed three quiet readings before launch. Swap activity reached 4,644 pages/s after load. MODAI paused in 23.58 s with zero model tokens, an unchanged checkout and a recoverable session. Automatic loading can still pause on a busy machine. This trial tests the guard and does not count as a successful repair.
+
+Results for these multi-turn local runs and the constrained cloud samples above have different scopes.

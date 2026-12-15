@@ -92,6 +92,43 @@ def mac_resource_snapshot(*, sample_swap=False) -> ResourceSnapshot:
                             if free is not None else "unavailable", swap_used, swapouts)
 
 
+def settle_loaded_model(deadline, cancelled, *, probe=mac_resource_snapshot,
+                        clock=time.monotonic, sleep=time.sleep):
+    """Separate an owned cold LM Studio load from generation on a small Mac."""
+    from .telemetry import host_overload
+
+    start = clock()
+    end = min(start + 32, deadline if deadline is not None else float("inf"))
+    quiet = 0
+    for attempt in range(6):
+        if cancelled():
+            raise InferencePaused("local inference was cancelled")
+        if clock() >= end:
+            break
+        if reason := host_overload():
+            raise InferencePaused(reason)
+        snapshot = probe(sample_swap=True)
+        rate = snapshot.swapout_pages_per_second
+        if reason := memory_pressure(snapshot):
+            raise InferencePaused(reason)
+        if cancelled():
+            raise InferencePaused("local inference was cancelled")
+        if clock() >= end:
+            break
+        if rate is None:
+            # Keep the ordinary scheduler and in-flight checks on unsupported hosts.
+            if not attempt:
+                return None
+            quiet = 0
+        else:
+            quiet = quiet + 1 if rate < 128 else 0
+        if quiet == 3:
+            return round(clock() - start, 3)
+        if attempt < 5:
+            sleep(min(5, max(0, end - clock())))
+    raise InferencePaused("memory pressure: no stable window after loading LM Studio")
+
+
 def effective_context(requested: int, profile: str, snapshot: ResourceSnapshot) -> tuple[int, str | None]:
     """Conservative token-context target, not an estimate of KV-cache bytes."""
     if profile == "fast":

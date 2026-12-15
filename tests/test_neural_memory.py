@@ -162,3 +162,33 @@ def test_demo_refuses_redirected_storage(tmp_path, monkeypatch):
     (tmp_path / ".modai").symlink_to(tmp_path)
     with pytest.raises(ValueError, match="symlink"):
         demo.demo_directory()
+
+
+def test_cold_load_wait_resets_after_busy_sample_and_respects_deadline(monkeypatch):
+    monkeypatch.setattr(telemetry, "host_overload", lambda: None)
+    rates = iter([0, 512, 0, 0, 0])
+    now = [0.0]
+
+    def sample(*, sample_swap):
+        assert sample_swap
+        return scheduler.ResourceSnapshot(free_percent=38, swapout_pages_per_second=next(rates))
+
+    def advance(seconds):
+        now[0] += seconds
+
+    def settle(deadline, probe=sample, cancelled=lambda: False):
+        return scheduler.settle_loaded_model(
+            deadline, cancelled, probe=probe, clock=lambda: now[0], sleep=advance)
+
+    assert settle(60) == 20
+    with pytest.raises(scheduler.InferencePaused, match="cancelled"):
+        settle(60, cancelled=lambda: True)
+    with pytest.raises(scheduler.InferencePaused, match="stable window"):
+        settle(20)
+    assert settle(60, Mock(return_value=scheduler.ResourceSnapshot())) is None
+    severe = scheduler.ResourceSnapshot(free_percent=32, swapout_pages_per_second=5000)
+    with pytest.raises(scheduler.InferencePaused, match="swap pressure"):
+        settle(60, Mock(return_value=severe))
+    monkeypatch.setattr(telemetry, "host_overload", lambda: "system pressure")
+    with pytest.raises(scheduler.InferencePaused, match="system pressure"):
+        settle(60)
