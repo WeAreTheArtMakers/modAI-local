@@ -8,7 +8,6 @@ from contextlib import closing
 from pathlib import Path
 
 from modai.core.concepts import concepts
-from modai.core import decision_evidence
 from modai.core.conflicts import adjudicate
 from modai.core.graph import project_graph
 from modai.core.work_plan import FILE
@@ -41,9 +40,12 @@ def test_file(name):
 
 class Decisions:
     def __init__(self, book):
+        # Standalone scoring snapshots use closure() without the test runner.
+        from modai.core.decision_evidence import initialize
+
         self.book = book
         with closing(sqlite3.connect(book.path)) as db:
-            decision_evidence.initialize(db)
+            initialize(db)
             db.execute("""CREATE TABLE IF NOT EXISTS revisions(
                 key TEXT, revision INTEGER, text TEXT, paths TEXT, parents TEXT,
                 PRIMARY KEY(key, revision))""")
@@ -106,10 +108,10 @@ class Decisions:
 
     def status(self, key):
         with closing(sqlite3.connect(self.book.path)) as db:
-            rows = self.current(db)
-            if key not in rows:
+            _, checks = self.applicable(db, self.book.project)
+            if key not in checks:
                 raise ValueError("Unknown decision")
-            return decision_evidence.evaluate(db, rows, self.book.project, self.book.profile)[key]
+            return checks[key]
 
     def for_cloud(self, selection, workspace):
         key, _, rev = selection.rpartition("@")
@@ -121,8 +123,10 @@ class Decisions:
         return selection + " " + rows[key]["text"]
 
     def applicable(self, db, workspace):
+        from modai.core.decision_evidence import evaluate
+
         rows = self.current(db)
-        checks = decision_evidence.evaluate(db, rows, workspace, self.book.profile)
+        checks = evaluate(db, rows, workspace, self.book.profile)
         active = {k: row for k, row in rows.items()
                   if checks[k]["status"] in ("verified", "unverified")}
         return active, checks
