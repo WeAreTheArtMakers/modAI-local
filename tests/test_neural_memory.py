@@ -104,6 +104,7 @@ def test_high_swap_before_model_load_even_with_high_free_memory(monkeypatch):
 
 def test_demo_resume_hint_and_auto_selection(tmp_path, monkeypatch):
     import orchestrator
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(demo.tempfile, "tempdir", str(tmp_path))
     calls = []
     parse = orchestrator.build_parser().parse_args
@@ -119,3 +120,45 @@ def test_demo_resume_hint_and_auto_selection(tmp_path, monkeypatch):
     assert not demo.resume_hint(dict(state, workspace=str(tmp_path)), "run-123")
     with pytest.raises(ValueError):
         demo.run_demo(parse(["demo", "--auto-model", "--model", "foo"]), calls.append)
+
+
+def test_demo_survives_temp_cleanup_and_lists_only_valid_local_projects(tmp_path, monkeypatch, capsys):
+    import orchestrator
+    import tempfile
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    runs = tmp_path / "runs"
+    monkeypatch.setattr(orchestrator, "RUNS", runs)
+    calls = []
+    parse = orchestrator.build_parser().parse_args
+    with tempfile.TemporaryDirectory(dir=tmp_path) as scratch:
+        monkeypatch.setattr(tempfile, "tempdir", scratch)
+        demo.run_demo(parse(["demo", "--model", "lmstudio:google/gemma-4-e2b"]), calls.append)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    opts = parse(calls[0])
+    project = Path(opts.workspace)
+    assert project.parent == tmp_path.resolve() / ".modai" / "demos"
+    assert (project / "prices.py").is_file() and (project / ".git").is_dir()
+    assert not (project.stat().st_mode & 0o077)
+    state = dict(task=demo.TASK, engine="coding-harness", auto_mode=True, isolated=True, offline=True,
+                 low_memory=True, finish_on_pass=True, workspace=str(project), model=opts.model)
+    for number, changes in enumerate([{"status": "running"}, {"status": "completed"},
+                                      {"status": "paused", "cloud_coder": True},
+                                      {"status": "running", "task": "private information"},
+                                      {"status": "paused", "workspace": str(tmp_path / "missing")}]):
+        folder = runs / f"20261215-111111-{number:06d}"
+        folder.mkdir(parents=True)
+        (folder / "state.json").write_text(json.dumps({**state, **changes}))
+    capsys.readouterr()
+    assert orchestrator.main(["demo", "--list-runs"]) == 0
+    output = capsys.readouterr().out
+    assert output.count("--resume") == 1 and output.count("modai studio") == 2
+    assert "--resume 20261215-111111-000000" in output and "private information" not in output
+    assert orchestrator.main(["demo", "--list-runs", "--allow-write"]) != 0
+
+
+def test_demo_refuses_redirected_storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    (tmp_path / ".modai").symlink_to(tmp_path)
+    with pytest.raises(ValueError, match="symlink"):
+        demo.demo_directory()

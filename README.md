@@ -28,9 +28,15 @@ The eight chapters cover macOS installation, local models, Auto Mode, Studio, pa
 
 [![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
-## MODAI 6.1.0
+## MODAI 6.1.1
 
-Try a small local repair before pointing MODAI at your project. From an installed terminal run `modai demo --auto-model` with a local writer available. If you have a GGUF or a specific server model, use the [explicit examples](#first-local-repair). Model selection never authorizes cloud access. A paused demo prints a reusable command for the same temporary workspace when it is still available. Keep that folder. A fresh demo starts a different project.
+Try a small local repair before pointing MODAI at your project. From an installed terminal run `modai demo --auto-model` with a local writer available. If you have a GGUF or a specific server model, use the [explicit examples](#first-local-repair). Model selection never authorizes cloud access. A model-backed demo saves its project under `~/.modai/demos/`. Each new demo creates a different folder. If your terminal closes or the Mac restarts, run the following from any directory.
+
+```bash
+modai demo --list-runs
+```
+
+This read-only command lists up to ten recent saved demos with a Studio command. For an unfinished demo, check that the old process has stopped and the folder is still trusted, then run the printed continuation command. The terminal needs the same user and MODAI installation data. A managed upgrade keeps these records. Avoid putting HOME or the data directory in temporary storage. Earlier temporary projects can only be listed while the original files are present.
 
 [**Watch the 1:06 phone walkthrough**](https://wearetheartmakers.github.io/modAI-local/#mobile) · [Türkçe altyazılı izle](https://wearetheartmakers.github.io/modAI-local/tr.html#mobile) · [6.1 measurements and limitations](docs/experiments/neural-memory.md)
 
@@ -87,7 +93,7 @@ modai --list-models
 modai demo --gguf "$HOME/Models/coder.gguf"
 ```
 
-With a running local model server, use `modai demo --model lmstudio:google/gemma-4-e2b` or your local Ollama model ID. `modai demo` alone prepares an example without running a model. Each invocation makes a fresh temporary Git project with a discount bug. The model variant authorizes local edits and tests in an isolated copy with a 4,096-token context and an explicit sum check. The terminal prints a Studio command for the demo project. Review the saved diff before reusing the approach on real code.
+With a running local model server, use `modai demo --model lmstudio:google/gemma-4-e2b` or your local Ollama model ID. `modai demo` alone prepares an example without running a model. Each invocation makes a fresh Git project with a discount bug. The preparation-only example uses a temporary directory. The model variant authorizes local edits and tests in an isolated copy with a 4,096-token context and an explicit sum check. The terminal prints a Studio command for the demo project. Review the saved diff before reusing the approach on real code.
 
 [Report a reproducible problem](https://github.com/WeAreTheArtMakers/modAI-local/issues/new/choose) · [Share a local model result](https://github.com/WeAreTheArtMakers/modAI-local/discussions) · [Copyright © 2026 Baran Güleşen](COPYRIGHT)
 
@@ -833,7 +839,7 @@ Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrolle
 
 ### Studio 6.1 ve Neural Memory Engine
 
-`modai demo --auto-model` yüklü bir yerel modelle geçici bir Git projesinde küçük bir onarım dener. Duraklama sonrasında terminalin verdiği devam komutunu kullan ve geçici klasörü koru. `modai --memory-trace "cart"` aynı proje ve gizlilik profilindeki oturum kayıtlarını tarar. Sürüm eşleşmelerini, kaynağı ve elenen kayıt sayılarını gösterir. `modai --memory` ise açıkça kaydettiğin proje notlarını gösterir. Arşiv disktedir. Modelin bağlam sınırı korunur.
+`modai demo --auto-model` yüklü bir yerel modelle ayrı bir Git projesinde küçük bir onarım dener. Modelle başlattığın örnek proje `~/.modai/demos/` altında saklanır. Terminal kapandıysa veya Mac yeniden başladıysa `modai demo --list-runs` ile kayıtlı demoları listele. Önceki sürecin durduğunu ve klasöre hâlâ güvendiğini doğruladıktan sonra ekranda gösterilen devam komutunu kullan. `modai --memory-trace "cart"` aynı proje ve gizlilik profilindeki oturum kayıtlarını tarar. Sürüm eşleşmelerini, kaynağı ve elenen kayıt sayılarını gösterir. `modai --memory` ise açıkça kaydettiğin proje notlarını gösterir. Arşiv disktedir. Modelin bağlam sınırı korunur.
 
 [Telefonla takip ve yönlendirme videosu](https://wearetheartmakers.github.io/modAI-local/tr.html#mobile) İngilizce anlatım ve Türkçe altyazı içerir. Örnek oturumdaki QR kodu eşleştirme yapmaz.
 

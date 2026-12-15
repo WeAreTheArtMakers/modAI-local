@@ -4652,6 +4652,12 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     try:
         if args.task == ["demo"]:
+            if args.list_runs:
+                if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items()
+                       if k not in {"task", "workspace", "language", "list_runs", "no_color", "no_internet"}):
+                    raise ValueError("Use modai demo --list-runs on its own")
+                from modai.orchestration.demo import list_demos
+                return list_demos(RUNS)
             allowed = {"task", "workspace", "language", "model", "gguf", "no_internet", "auto_model"}
             if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed):
                 raise ValueError("Run modai demo with a local --model or --gguf")
