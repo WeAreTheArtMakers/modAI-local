@@ -187,3 +187,38 @@ def test_connection_timeout_does_not_spend_tool_retry_or_nest_messages(tmp_path)
         for req in runtime.requests
         for m in req["messages"]
     )
+
+
+@pytest.mark.parametrize("second_invalid", [False, True])
+def test_llamacpp_displayed_example_is_discarded_before_constrained_retry(tmp_path, second_invalid):
+    from modai.models.ollama import OllamaRuntime
+
+    requests = []
+    example = '{"name":"write","arguments":{"path":"discard.txt","content":"do not run"}}'
+    replacement = '{"tool":"write","args":{"path":"notes.txt","content":"ok"}}'
+
+    class Local:
+        def chat(self, **kwargs):
+            requests.append(kwargs)
+            result = ["```json\n" + example + "\n```", example if second_invalid else replacement, "Done."]
+            return {"message": {"content": result[len(requests)-1]}, "done": True}
+
+    harness = CodingHarness(
+        runtime=OllamaRuntime(Local(), "llamacpp:local.gguf", stream=False),
+        workspace=tmp_path,
+        run_dir=tmp_path / ".run",
+        task="Create notes.txt",
+        max_auto_skills=0,
+    )
+    harness.recover_tools = True
+    harness.live_routing = type("Live", (), {"mode": "active", "guidance": lambda self: ""})()
+    result = harness.run()
+    assert requests[0]["tools"] and not requests[1].get("tools")
+    assert "anyOf" in requests[1]["format"]
+    assert "discard.txt" not in str(requests[1]["messages"])
+    assert not (tmp_path / "discard.txt").exists()
+    if second_invalid:
+        assert len(requests) == 2 and result.status == "needs_attention"
+        assert not (tmp_path / "notes.txt").exists()
+    else:
+        assert (tmp_path / "notes.txt").read_text() == "ok"

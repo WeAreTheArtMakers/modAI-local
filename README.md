@@ -38,6 +38,8 @@ modai demo --list-runs
 
 This read-only command lists up to ten recent saved demos with a Studio command. For an unfinished demo, check that the old process has stopped and the folder is still trusted, then run the printed continuation command. The terminal needs the same user and MODAI installation data. A managed upgrade keeps these records. Avoid putting HOME or the data directory in temporary storage. Earlier temporary projects can only be listed while the original files are present.
 
+In a 4,096-token local cart exercise on a 16 GiB M1 Pro, the 6.1.1 candidate resumed a Qwen2.5-Coder 1.5B session, discarded a displayed tool example and requested a new schema-constrained call from llama.cpp. The patch passed two tests and six acceptance checks, then clean replay. The successful attempt took 81.83 s including 2.16 s of clean verification. Earlier attempts and the separate Gemma results are in the measurement notes.
+
 [**Watch the 1:06 phone walkthrough**](https://wearetheartmakers.github.io/modAI-local/#mobile) · [Türkçe altyazılı izle](https://wearetheartmakers.github.io/modAI-local/tr.html#mobile) · [6.1 measurements and limitations](docs/experiments/neural-memory.md)
 
 ### Neural Memory Engine

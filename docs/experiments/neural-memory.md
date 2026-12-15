@@ -56,3 +56,22 @@ In the separate fixed two-function test (`python -m scripts.benchmark_cloud --al
 [Claude Code](https://code.claude.com/docs/en/memory) documents project instructions and auto memory. [Codex](https://developers.openai.com/codex/memories/) supports local client memories and [repository guidance](https://developers.openai.com/codex/guides/agents-md/). [OpenCode](https://opencode.ai/docs/instructions/) also reads project instructions and [offers compaction controls](https://opencode.ai/docs/config/). Memory alone is a weak reason to switch.
 
 Consider MODAI when you want to bring your own local writer, work inside a small native context, inspect which project evidence was retrieved and review a separately replayed patch before applying it. Try the [phone walkthrough](https://wearetheartmakers.github.io/modAI-local/#mobile) for LAN monitoring. It uses the actual panel with simulated data and a non-pairing QR. A trusted certificate and an awake Mac are required for your own phone.
+
+## 6.1.1 restart and tool recovery
+
+A host restart removed the earlier temporary test home and both demo workspaces. Their original sessions could not be restored. The tests below start with **new** copies of the same fixture, using a persistent test home. They do not count the lost attempts as successful. The managed 6.0 installation took 12.29 s with a different background load. The `modai --update` path from 6.0 to 6.1.0 took 3.30 s with cached dependencies. Both state files and both transcript files retained their SHA-256 digests, as did their contents after the candidate installation. An explicit project note also survived.
+
+Starting in 6.1.1, a demo with a model stores its Git project in `~/.modai/demos/`. Use `modai demo --list-runs` to locate the saved workspace and see the commands. It never starts a run on its own. Keep your user home and MODAI data on persistent storage. A new install cannot recreate deleted sessions.
+
+| Local model | Version and stage | Wall time | Outcome |
+| --- | --- | ---: | --- |
+| Qwen2.5-Coder 1.5B Q4_K_M, CPU | 6.0, new fixture | 5.51 s | Paused under swap pressure |
+| Same Qwen session | 6.0, resume | 44.74 s | Invalid tool output discarded, no edit |
+| Same Qwen session | 6.1.1 candidate, resume | 81.83 s | Verified patch, clean delivery 2.16 s |
+| Gemma 4 E2B MLX 8-bit, LM Studio | 6.0, new fixture | 35.18 s | Paused under swap pressure |
+| Same Gemma session | 6.0, resume | 43.02 s | Read twice, paused under swap pressure |
+| Same Gemma session | 6.1.1 candidate, resume | 26.67 s | Paused at 11,936 swap-out pages/s, no patch |
+
+The Qwen session consumed 10,725 local tokens across attempts. Its three wall times total 132.08 s, excluding waits. A model initially printed a fenced function example. The 6.1.1 llama.cpp retry uses one fresh schema-constrained generation. The example is discarded and a second invalid call still stops. The successful call changed `sum(items[:1])` to `sum(items)`, leaving no trailing newline. Two pytest checks and six acceptance cases passed twice and independent replay passed. A subsequent `--memory-trace prices` returned three excerpts from that verified session. A single successful sample cannot establish an overall repair rate or isolate a causal effect from host load and generation variance.
+
+Gemma's additional attempts consumed 5,115 recorded local tokens. No Gemma patch was exported. Its final pause remained recoverable. The same guards stayed enabled throughout. Results for these multi-turn local runs and the constrained cloud samples above have different scopes.

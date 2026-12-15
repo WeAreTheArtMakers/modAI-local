@@ -249,7 +249,10 @@ class OllamaRuntime:
             think = False
         if tools:
             self._check_native_capability()
-            if not self.supports_native_tools:
+            if (not self.supports_native_tools or
+                    (self.model.startswith("llamacpp:") and response_format is not None)):
+                # llama.cpp cannot reliably mix native functions with a JSON grammar.
+                # Use the same schema-checked single-call path for a constrained retry.
                 return self._compatibility(messages, tools, options, think, on_text, response_format)
         kwargs: dict[str, Any] = {
             "model": self.model,

@@ -50,7 +50,10 @@ class ModelPhase:
                 if recovery:
                     prompt = [*prompt, {"role": "user", "content": recovery}]
                     gen_kw.update(think_override=False, stream_override=False)
-                    if inspect_only:
+                    if inspect_only or (invalid_tool and schemas and
+                                        str(getattr(self.runtime, "model", "")).startswith("llamacpp:")):
+                        # A small GGUF may print a sample tool call as Markdown.
+                        # Constrain the fresh reply, never parse the discarded example.
                         gen_kw["response_format"] = inspection_format(schemas)
                 try:
                     response = self.runtime.generate(prompt, schemas, **gen_kw)
