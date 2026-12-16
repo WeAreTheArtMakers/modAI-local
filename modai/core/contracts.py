@@ -19,10 +19,75 @@ class ArtifactContract:
     files: list[str] = field(default_factory=list)
     static_site: bool = False
     browser_quality: bool = False
+    # Files the task only reads ("README.md dosyasını oku ve index.html oluştur").
+    # They are evidence for the deliverable, never the deliverable itself.
+    sources: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, object]:
         return {"files": self.files, "static_site": self.static_site,
-                "browser_quality": self.browser_quality}
+                "browser_quality": self.browser_quality, "sources": self.sources}
+
+
+_POSSESSIVE = re.compile(r"(?:[ıiuü]n[ıiuü]|s[ıiuü]n[ıiuü]|ler[ıi]n[ıi]|lar[ıi]n[ıi])$", re.I)
+_SOURCE_TYPES = re.compile(r"\.(?:md|txt|json|ya?ml|toml|csv|svg|png|jpe?g|webp|ico)$", re.I)
+_CLAUSE = re.compile(r"[.;:!?\n]|,\s|\s(?:ve|and|then|sonra|ardından)\s", re.I)
+_READ_AFTER = re.compile(
+    r"^(?:'?\w{0,4}\s+)?(?:dosyas[ıi]n[ıi]|dosyas[ıi]ndaki|içeriğini|metnini|bilgilerini|file|content)?\s*"
+    r"(?:\w+\s+){0,2}?(?:oku(?:yarak|yup|n)?|incele(?:yerek|yip)?|baz\s+al|temel\s+al|kaynak\s+(?:olarak|al)|"
+    r"göre|kullanarak|referans)\b", re.I)
+_READ_BEFORE = re.compile(
+    r"\b(?:read|reading|inspect|study|review|summari[sz]e|based\s+on|according\s+to|using|from|"
+    r"described\s+in|in\s+the)\s+(?:the\s+)?(?:file\s+)?$", re.I)
+_WRITE = re.compile(
+    r"\b(?:güncelle|düzenle|değiştir|düzelt|ekle|oluştur|yeniden\s+yaz|yaz(?:ın|)\b|sil|"
+    r"update|edit|modify|fix|change|append|rewrite|create|write|replace|add|overwrite|rename|delete)\w*", re.I)
+_PRONOUN_WRITE = re.compile(
+    r"\b(?:update|edit|modify|fix|change|rewrite|overwrite|improve)\s+(?:it|them|this|that)\b|"
+    r"\b(?:onu|bunu|onları|ayrıca\s+onu)\s+(?:da\s+)?(?:güncelle|düzenle|değiştir|düzelt|iyileştir)", re.I)
+
+
+def source_files(task: str) -> list[str]:
+    """Return files mentioned only as reading material within their own clause.
+
+    Conservative by design: any nearby write verb, or a pronoun that could refer
+    back to the file ("read README.md, then update it"), keeps it a target.
+    """
+    if _PRONOUN_WRITE.search(task):
+        return []
+    matches = list(FILE.finditer(task))
+    reading: set[str] = set()
+    writing: set[str] = set()
+    for index, match in enumerate(matches):
+        path = match.group(1).lstrip("./")
+        if not _SOURCE_TYPES.search(path):
+            # Code the task asks to inspect is usually the code it must change.
+            continue
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(task)
+        after = task[match.end():end]
+        cut = _CLAUSE.search(after)
+        if cut:
+            # "README.md'yi oku ve güncelle" / "... and fix its typos": a verb
+            # opening the next clause, or a possessive object, still refers to
+            # this file. In "read README.md, then create index.html" or "... ve
+            # notes.txt oluştur" the verb has its own object.
+            words = after[cut.end():].split()
+            refers_back = bool(words) and (
+                bool(_WRITE.match(words[0]))
+                or ((words[0].casefold() in {"its", "their"} or _POSSESSIVE.search(words[0]))
+                    and bool(_WRITE.search(" ".join(words[:3])))))
+            if refers_back:
+                writing.add(path)
+                continue
+            after = after[:cut.start()]
+        start = matches[index - 1].end() if index else 0
+        before = task[start:match.start()]
+        clauses = list(_CLAUSE.finditer(before))
+        before = before[clauses[-1].end():] if clauses else before
+        if _WRITE.search(after) or _WRITE.search(before):
+            writing.add(path)
+        elif _READ_AFTER.search(after.strip()) or _READ_BEFORE.search(before):
+            reading.add(path)
+    return sorted(reading - writing)
 
 
 @dataclass(slots=True)
@@ -119,10 +184,12 @@ def acceptance_contract(task: str, workspace: Path | None = None) -> AcceptanceC
 
 def infer_contract(task: str, workspace: Path | None = None) -> ArtifactContract:
     folded = task.casefold()
-    files = sorted({match.group(1).lstrip("./") for match in FILE.finditer(task)})
+    sources = source_files(task)
+    files = sorted({match.group(1).lstrip("./") for match in FILE.finditer(task)} - set(sources))
     static = any(marker in folded for marker in (
-        "landing page", "landpage", "website", "web sitesi", "web sayfas", "static site",
-        "statik site", "responsive", "index.html",
+        "landing page", "landpage", "website", "web site", "web sitesi", "websitesi", "web sayfas",
+        "internet sitesi", "internet sayfas", "tanıtım sitesi", "tanıtım sayfas", "html sayfa",
+        "static site", "statik site", "responsive", "index.html",
     ))
     if static and not any(path.endswith((".html", ".htm")) for path in files):
         files.insert(0, "index.html")
@@ -133,4 +200,4 @@ def infer_contract(task: str, workspace: Path | None = None) -> ArtifactContract
             static = True
             if "index.html" not in files:
                 files.insert(0, "index.html")
-    return ArtifactContract(files, static, static)
+    return ArtifactContract(files, static, static, [path for path in sources if path not in files])

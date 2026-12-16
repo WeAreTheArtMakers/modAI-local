@@ -73,6 +73,18 @@ def _argument_issues(value: Any, schema: dict[str, Any], prefix: str = "") -> tu
     return ([], [] if valid else [prefix.rstrip(".")])
 
 
+def _runs_pytest(argv: Any) -> bool:
+    if not isinstance(argv, list) or not argv or not all(isinstance(item, str) for item in argv):
+        return False
+    program = Path(argv[0]).name
+    return program in {"pytest", "py.test"} or (program.startswith("python") and argv[1:3] == ["-m", "pytest"])
+
+
+def _test_file(path: Any) -> bool:
+    name = Path(str(path or "")).name
+    return name.endswith(".py") and (name.startswith("test") or name.endswith("_test.py") or name == "conftest.py")
+
+
 class ToolRegistry:
     def __init__(self, tools: CodingTools, delegate: Any | None = None,
                  evidence: SharedEvidenceCache | None = None,
@@ -85,6 +97,7 @@ class ToolRegistry:
         self.max_write_chars = max_write_chars
         self.load_skill = load_skill
         self.verify = None
+        self._no_tests = False  # pytest exited 5 ("no tests collected") earlier in this session
 
     def schemas(self, allowed_names: set[str] | None = None) -> list[dict[str, Any]]:
         """Return tool schemas filtered by policy.
@@ -282,13 +295,17 @@ class ToolRegistry:
             result = self.delegate(**arguments)
             return result
         if name == "web_search":
+            from modai import egress
             from tools.web import search_web
-            result = {"content": search_web(**arguments)}
+            with egress.purpose("web research"):
+                result = {"content": search_web(**arguments)}
             self.evidence.put(cache_key, result)
             return result
         if name == "fetch_url":
+            from modai import egress
             from tools.web import fetch_url
-            result = {"content": fetch_url(**arguments)}
+            with egress.purpose("web research"):
+                result = {"content": fetch_url(**arguments)}
             self.evidence.put(cache_key, result)
             return result
         if name == "git":
@@ -303,6 +320,12 @@ class ToolRegistry:
             elif isinstance(arguments.get("argv"), str):
                 # model passed {"argv": "ls -la"} as a string
                 arguments = {"argv": arguments["argv"].split(), "timeout": arguments.get("timeout")}
+            if self._no_tests and _runs_pytest(arguments.get("argv")):
+                # Evidence, not a guess: this project already answered "no tests". Small models
+                # otherwise rerun the same pytest until the no-progress limit ends the task.
+                return {"error": "NO_TESTS_COLLECTED: pytest already found no tests in this project. "
+                                 "Do not run pytest again; continue the objective or use verify.",
+                        "error_code": "NO_TESTS_COLLECTED", "retryable": False}
         method = getattr(self.tools, name, None)
         if not callable(method):
             raise KeyError(f"unknown tool: {name}")
@@ -343,6 +366,13 @@ class ToolRegistry:
                     "instruction": "No edit applied. Copy old exactly from current_text, including indentation."}
         if cache_key:
             self.evidence.put(cache_key, result)
+        if (name == "bash" and isinstance(result, dict) and result.get("exit_code") == 5
+                and _runs_pytest(arguments.get("argv"))):
+            self._no_tests = True
+            result = {**result, "error_code": "NO_TESTS_COLLECTED",
+                      "instruction": "pytest found no tests here. Do not run pytest again in this task."}
+        elif name in {"write", "append", "edit"} and _test_file(arguments.get("path")):
+            self._no_tests = False  # a new test file is new evidence
         return result
 
     @staticmethod

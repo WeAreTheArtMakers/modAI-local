@@ -10,7 +10,10 @@ class SkillPhase:
             body, version = self.skills.load(name, reference)
             key = name + (':' + reference if reference else '')
             if self.active_skills.get(key) == version:
-                return {'skill': key, 'already_active': True}
+                # Small models repeat this call; say what to do instead of echoing state.
+                return {'skill': key, 'already_active': True,
+                        'next': 'The skill guidance is already in context. Do not call load_skill again; '
+                                'continue the task with the next concrete tool call.'}
             if len(body) // 4 > self.context.max_tokens // 3:
                 raise ValueError('skill exceeds one-third of context; split references')
             existing_tokens = sum(len(m['content']) // 4 for k, m in self.skill_messages.items() if k != key)

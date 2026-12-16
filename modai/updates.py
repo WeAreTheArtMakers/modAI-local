@@ -42,7 +42,10 @@ def release(data):
 
 
 def latest(timeout=8):
-    response = httpx.get(API, headers={"Accept": "application/vnd.github+json"}, timeout=timeout, trust_env=False)
+    from modai import egress
+    with egress.purpose("update check"):
+        response = httpx.get(API, headers={"Accept": "application/vnd.github+json"}, timeout=timeout,
+                             trust_env=False)
     response.raise_for_status()
     return release(response.json())
 

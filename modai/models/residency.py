@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fcntl
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,11 +12,31 @@ from modai.models.lmstudio import LMStudioClient, PREFIX
 from modai.orchestration.scheduler import InferencePaused
 
 
+def lms_binary():
+    # GUI and managed installations often start without ~/.lmstudio/bin on PATH.
+    bundled = Path.home() / ".lmstudio" / "bin" / "lms"
+    return shutil.which("lms") or (str(bundled) if bundled.is_file() and os.access(bundled, os.X_OK) else None)
+
+
+def start_lmstudio(host):
+    """Only start a loopback server on explicit user request."""
+    if host.rstrip("/") not in {"http://127.0.0.1:1234", "http://localhost:1234"}:
+        raise ValueError("Start LM Studio manually for a custom address.")
+    binary = lms_binary()
+    if not binary:
+        raise ValueError("LM Studio → Developer → Start Server (127.0.0.1:1234)")
+    try:
+        subprocess.run([binary, "server", "start", "--bind", "127.0.0.1", "--port", "1234"],
+                       timeout=25, check=True, stdin=subprocess.DEVNULL, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("LM Studio → Developer → Start Server (127.0.0.1:1234)") from exc
+
+
 class ModelSlot:
     def __init__(self, host, timeout, event):
         if host.rstrip("/") not in ("http://127.0.0.1:1234", "http://localhost:1234"):
             raise ValueError("Dynamic loading requires the local LM Studio CLI and default port 1234")
-        self.cli = shutil.which("lms")
+        self.cli = lms_binary()
         if not self.cli:
             raise ValueError("Dynamic loading requires lms on PATH")
         self.event = event

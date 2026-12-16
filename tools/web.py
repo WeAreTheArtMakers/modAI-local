@@ -49,7 +49,8 @@ def _download(url: str, max_bytes: int) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def search_web(query: str, max_results: int = 6) -> str:
+def search_results(query: str, max_results: int = 6) -> list[dict[str, str]]:
+    """Ranked results as title/url/snippet records, for callers that cite them by number."""
     if not query.strip():
         raise ValueError("Arama sorgusu boş olamaz")
     limit = max(1, min(int(max_results), 10))
@@ -79,9 +80,13 @@ def search_web(query: str, max_results: int = 6) -> str:
         score = sum(1 for term in terms if term in haystack)
         candidates.append((score, clean_title, url, clean_snippet))
     candidates.sort(key=lambda item: item[0], reverse=True)
+    return [{"title": title, "url": url, "snippet": snippet} for _score, title, url, snippet in candidates[:limit]]
+
+
+def search_web(query: str, max_results: int = 6) -> str:
     results = [
-        f"{index}. {title}\nURL: {url}\n{snippet}"
-        for index, (_score, title, url, snippet) in enumerate(candidates[:limit], 1)
+        f"{index}. {item['title']}\nURL: {item['url']}\n{item['snippet']}"
+        for index, item in enumerate(search_results(query, max_results), 1)
     ]
     return "\n\n".join(results) or "Arama sonucu bulunamadı."
 
@@ -93,3 +98,13 @@ def fetch_url(url: str, max_chars: int = 20000) -> str:
     text = re.sub(r"(?is)<style.*?</style>", " ", text)
     text = re.sub(r"<[^>]+>", " ", text)
     return html.unescape(re.sub(r"\s+", " ", text)).strip()[:max_chars]
+
+
+def page_text(url: str, max_bytes: int = 1_500_000) -> str:
+    """Readable text of a whole page, without scripts, styles and navigation chrome."""
+    text = _download(url, max_bytes)
+    text = re.sub(r"(?is)<(script|style|noscript|svg|nav|header|footer|form)\b.*?</\1>", " ", text)
+    text = re.sub(r"(?i)<(?:br|/p|/div|/li|/h[1-6]|/tr)\b[^>]*>", "\n", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    return "\n".join(line for line in (" ".join(raw.split()) for raw in text.splitlines()) if line)

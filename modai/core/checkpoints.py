@@ -30,10 +30,10 @@ def replace_bytes(path: Path, data: bytes, mode: int) -> None:
 
 
 class Checkpoints:
-    def __init__(self, workspace: Path, run_dir: Path, profile: str):
+    def __init__(self, workspace: Path, run_dir: Path, profile: str, folder: str = "checkpoints"):
         self.root = workspace.resolve()
         self.profile = profile
-        self.folder = run_dir / "checkpoints"
+        self.folder = run_dir / folder
         self.folder.mkdir(mode=0o700, exist_ok=True)
         self.manifest = self.folder / "pending.json"
         self.data = (json.loads(self.manifest.read_text(encoding="utf-8")) if self.manifest.exists()
@@ -152,3 +152,77 @@ class Checkpoints:
         if self.data.pop("group", None):
             self._save()
         return restored
+
+
+class UndoConflict(ValueError):
+    """Files changed after the run. Nothing was restored."""
+
+    def __init__(self, paths):
+        super().__init__("changed after the run: " + ", ".join(paths))
+        self.paths = paths
+
+
+class UndoJournal(Checkpoints):
+    """Every file a run writes, restorable to its state before the run, in any folder.
+
+    Unlike the rollback journal it is never reset by a passing check and it never
+    blocks a write: a file a command changed mid-run keeps its pre-run original.
+    Undo is all or nothing and stops before touching anything when a file changed
+    after the run, so a later edit by the user is never overwritten.
+    """
+
+    def __init__(self, workspace: Path, run_dir: Path, profile: str):
+        super().__init__(workspace, run_dir, profile, folder="undo")
+
+    def before_write(self, target: Path, data: bytes):
+        name = str(target.relative_to(self.root))
+        pending = self.data["pending"]
+        if name in pending:
+            pending[name]["after"] = digest(data)
+            self._save()
+            return
+        path = self._path(name)
+        if path.exists() and path.stat().st_size > 8_000_000:
+            self.data.setdefault("skipped", []).append(name)  # too large to keep a private copy
+            self._save()
+            return
+        super().before_write(target, data)
+
+    def changes(self):
+        """[(path, created|modified, state)] with state ours, restored or changed."""
+        rows = []
+        for name, record in sorted(self.data["pending"].items()):
+            path = self.root / name
+            current = digest(path.read_bytes()) if path.is_file() else None
+            state = ("ours" if current == record["after"] else
+                     "restored" if current == record["before"] else "changed")
+            rows.append((name, "created" if record["before"] is None else "modified", state))
+        return rows
+
+    def undo(self):
+        rows = self.changes()
+        conflicts = [name for name, _kind, state in rows if state == "changed"]
+        if conflicts:
+            raise UndoConflict(conflicts)
+        for name, kind, state in rows:
+            record = self.data["pending"][name]
+            if state == "ours" and kind == "modified":
+                backup = self.folder / record["before"]
+                if backup.is_symlink() or not backup.is_file() or digest(backup.read_bytes()) != record["before"]:
+                    raise ValueError(f"Undo copy is missing or damaged: {name}")
+        done = []
+        for name, kind, state in rows:
+            if state != "ours":
+                continue
+            path, record = self._path(name), self.data["pending"][name]
+            if digest(path.read_bytes()) != record["after"]:
+                raise UndoConflict([name])
+            if kind == "created":
+                path.unlink()
+            else:
+                replace_bytes(path, (self.folder / record["before"]).read_bytes(), record["mode"])
+            done.append((name, kind))
+        self.data["undone"] = sorted(self.data.pop("pending"))
+        self.data["pending"] = {}
+        self._save()
+        return done

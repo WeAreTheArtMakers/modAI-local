@@ -15,12 +15,12 @@ Option = tuple[str, str | list[str]]
 TEXT = {
     "tr": {
         "subtitle": "YEREL AJAN ORKESTRASYONU",
-        "choose_hint": "↑ ↓ ile seç · Enter ile aç · q ile geri",
+        "choose_hint": "↑ ↓ seç · Enter aç · Esc veya q geri",
         "directory": "ÇALIŞMA KLASÖRÜ",
         "use_directory": "✓ Bu klasörü kullan",
         "parent": ".. Üst klasör",
         "directory_hint": "← geri · →/Enter aç",
-        "continue": "Devam etmek için Enter",
+        "continue": "Enter / Esc ile geri dön",
         "task_title": "GÖREV PROMPTU",
         "task_help": "Promptu yazın; ok tuşlarıyla silmeden düzenleyebilirsiniz",
         "pasted": "Yapıştırılan metin",
@@ -29,12 +29,12 @@ TEXT = {
     },
     "en": {
         "subtitle": "LOCAL AGENT ORCHESTRATION",
-        "choose_hint": "↑ ↓ select · Enter open · q back",
+        "choose_hint": "↑ ↓ select · Enter open · Esc or q back",
         "directory": "WORKING DIRECTORY",
         "use_directory": "✓ Use this directory",
         "parent": ".. Parent directory",
         "directory_hint": "← back · →/Enter open",
-        "continue": "Press Enter to continue",
+        "continue": "Enter / Esc to go back",
         "task_title": "TASK PROMPT",
         "task_help": "Type the prompt; use arrow keys to edit without deleting text",
         "pasted": "Pasted text",
@@ -80,12 +80,12 @@ def read_key() -> str:
         # cbreak disables canonical input and echo without disabling terminal
         # output processing. Full raw mode also disables ONLCR on macOS, which
         # can make subsequent lines drift diagonally across the screen.
-        tty.setcbreak(descriptor)
+        tty.setcbreak(descriptor, termios.TCSANOW)
         sequence = _read_terminal(descriptor, 1)
         if sequence == b"\x1b":
             # macOS terminals may send arrows as CSI (ESC [ A) or SS3 (ESC O A),
             # and the bytes can arrive separately. Gather the full sequence first.
-            while len(sequence) < 16 and select.select([descriptor], [], [], 0.25)[0]:
+            while len(sequence) < 16 and select.select([descriptor], [], [], 0.08)[0]:
                 sequence += _read_terminal(descriptor, 1)
                 if sequence[-1:] in {b"A", b"B", b"C", b"D", b"~"}:
                     break
@@ -119,6 +119,10 @@ def read_editor_event(descriptor: int) -> tuple[str, str]:
     first = _read_terminal(descriptor, 1)
     if first == b"\x03":
         raise KeyboardInterrupt
+    if first == b"\x04":
+        raise EOFError
+    if first == b"\t":
+        return "tab", ""
     if first in {b"\r", b"\n"}:
         return "enter", ""
     if first in {b"\x7f", b"\x08"}:
@@ -159,6 +163,23 @@ def read_editor_event(descriptor: int) -> tuple[str, str]:
     while len(value) < needed and select.select([descriptor], [], [], 0.08)[0]:
         value += _read_terminal(descriptor, needed - len(value))
     return "text", _safe_pasted_text(value)
+
+
+def command_matches(value: str, commands: Sequence[tuple[str, str]]) -> list[tuple[str, str]]:
+    if not value.startswith("/"):
+        return []
+    prefix = value.casefold()
+    return [(usage, detail) for usage, detail in commands if usage.casefold().startswith(prefix)]
+
+
+def completion(usage: str) -> str:
+    """Insert the command without the help text's argument placeholders."""
+    name, _, args = usage.partition(" ")
+    if name.startswith("/skill:"):
+        return "/skill:"
+    if name == "/cloud":
+        return usage
+    return name + (" " if args else "")
 
 
 class Dashboard:
@@ -320,27 +341,53 @@ class Dashboard:
         frame.extend("  " + line for line in lines)
         frame.extend(("", self.paint("  " + self.t("continue"), "DIM")))
         self._draw(frame)
-        while self.key_reader() != "enter":
+        self.wait_back()
+
+    def wait_back(self) -> None:
+        while self.key_reader() not in {"enter", "escape", "q", "left"}:
             pass
 
-    def edit_task(self, event_reader: Callable[[], tuple[str, str]] | None = None) -> str | None:
+    def pause(self) -> None:
+        # Keep the answer in the main terminal, including its scrollback.
+        print(self.paint("\n  " + self.t("continue"), "DIM"), flush=True)
+        self.wait_back()
+
+    def edit_task(self, event_reader: Callable[[], tuple[str, str]] | None = None, *,
+                  prompt: str = "", commands: Sequence[tuple[str, str]] = (),
+                  secret: bool = False) -> str | None:
         if event_reader is None and not interactive_terminal():
-            value = input("task › ").strip()
+            value = input(prompt or "task › ").strip()
             return value or None
         value = ""
         cursor = 0
         pasted_count = 0
+        selected = 0
+        history = self.prompt_history if not prompt or commands else []
         history_index = len(self.prompt_history)
+        draft = ""
         descriptor = sys.stdin.fileno() if event_reader is None else -1
         previous = termios.tcgetattr(descriptor) if descriptor >= 0 else None
         if descriptor >= 0:
-            tty.setcbreak(descriptor)
+            tty.setcbreak(descriptor, termios.TCSANOW)
             sys.stdout.write("\033[?2004h")
             sys.stdout.flush()
         try:
             while True:
-                self._draw_editor(value, cursor, pasted_count)
+                matches = command_matches(value, commands) if cursor == len(value) else []
+                if prompt:
+                    self._draw_line(prompt, "" if secret else value, cursor, matches, selected)
+                else:
+                    self._draw_editor(value, cursor, pasted_count)
                 event, text = event_reader() if event_reader is not None else read_editor_event(descriptor)
+                if matches and event in ("history_up", "history_down"):
+                    selected = (selected + (1 if event == "history_down" else -1)) % len(matches)
+                    continue
+                if matches and event in ("tab", "enter"):
+                    candidate = completion(matches[selected][0])
+                    if event == "tab" or value.strip().casefold() != candidate.strip().casefold():
+                        value, cursor, selected = candidate, len(candidate), 0
+                        continue
+                selected = 0
                 if event == "text" and text:
                     value = value[:cursor] + text + value[cursor:]
                     cursor += len(text)
@@ -374,26 +421,57 @@ class Dashboard:
                     value, cursor = value[cursor:], 0
                 elif event == "kill_end":
                     value = value[:cursor]
-                elif event == "history_up" and self.prompt_history:
+                elif event == "history_up" and history:
+                    if history_index == len(history):
+                        draft = value
                     history_index = max(0, history_index - 1)
-                    value = self.prompt_history[history_index]
+                    value = history[history_index]
                     cursor = len(value)
-                elif event == "history_down" and self.prompt_history:
-                    history_index = min(len(self.prompt_history), history_index + 1)
-                    value = self.prompt_history[history_index] if history_index < len(self.prompt_history) else ""
+                elif event == "history_down" and history:
+                    history_index = min(len(history), history_index + 1)
+                    value = history[history_index] if history_index < len(history) else draft
                     cursor = len(value)
                 elif event == "enter":
                     result = value.strip()
-                    if result:
-                        self.prompt_history.append(result)
+                    if result or prompt:
+                        if result and not secret and history is self.prompt_history:
+                            history.append(result)
                         return result
                 elif event == "escape":
+                    if commands and value:
+                        value, cursor = "", 0
+                        continue
                     return None
         finally:
+            if prompt:
+                echo = "" if secret else value.replace("\n", " ↵ ")
+                sys.stdout.write("\r\033[J" + prompt + echo + "\r\n")
             if descriptor >= 0:
                 sys.stdout.write("\033[?2004l")
                 sys.stdout.flush()
                 termios.tcsetattr(descriptor, termios.TCSANOW, previous)
+
+    def _draw_line(self, prompt, value, cursor, matches, selected):
+        width, height = shutil.get_terminal_size((100, 30))
+        width = max(width - 2, 8)
+        prompt = prompt[:max(3, width - 8)]
+        room = width - len(prompt)
+        left = value[:cursor].replace("\n", "↵").replace("\t", " ")[-room:]
+        right = value[cursor:].replace("\n", "↵").replace("\t", " ")[:room-len(left)]
+        lines = [self.paint(prompt, "CYAN", "BOLD") + left + right]
+        if matches:
+            count = max(1, min(height - 4, 6, len(matches)))
+            start = max(0, min(selected - count // 2, len(matches) - count))
+            for i in range(start, start + count):
+                usage, detail = matches[i]
+                row = (" ❯ " if i == selected else "   ") + f"{usage:<21} {detail}"
+                lines.append(self.paint(row[:width], "GREEN" if i == selected else "WHITE"))
+            hint = ("↑↓ seç · Tab tamamla · Enter onayla · Esc temizle" if self.language == "tr"
+                    else "↑↓ select · Tab complete · Enter confirm · Esc clear")
+            lines.append(self.paint(f" {selected+1}/{len(matches)}  {hint}"[:width], "DIM"))
+        back = f"\033[{len(lines)-1}A" if len(lines) > 1 else ""
+        sys.stdout.write("\r\033[J" + "\r\n".join(lines) + back + f"\r\033[{len(prompt)+len(left)}C")
+        sys.stdout.flush()
 
     @staticmethod
     def _word_left(value: str, cursor: int) -> int:

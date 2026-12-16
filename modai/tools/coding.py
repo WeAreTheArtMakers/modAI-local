@@ -84,7 +84,11 @@ class CodingTools:
         self.mutated_paths: set[str] = set()
         self.return_scope: tuple[str, str] | tuple[str, str, int] | None = None
         self.checkpoints: Checkpoints | None = None
+        self.undo: Checkpoints | None = None  # whole-run undo journal, see UndoJournal
         self.protected = None
+        # Reading material named by the task (README.md, data.json …). A small
+        # model must not replace the brief with its own output.
+        self.sources: frozenset[str] = frozenset()
         self.experience = None
         self.repair_examples = None
         self.warm_large_suite = False
@@ -194,8 +198,13 @@ class CodingTools:
     def _atomic_write(self, target: Path, data: bytes) -> None:
         if self.protected is not None and self._relative(target) in self.protected:
             raise PermissionError("Protected test or configuration. Repair the implementation.")
+        if self._relative(target) in self.sources:
+            raise PermissionError(f"{self._relative(target)} is reference material for this task. Keep it "
+                                  "unchanged and write the requested deliverable file instead.")
         if self.checkpoints:
             self.checkpoints.before_write(target, data)
+        if self.undo:
+            self.undo.before_write(target, data)
         example = ""
         if self.repair_examples is not None and target.is_file() and target.stat().st_size <= 64000:
             example = change_example(target.read_text(encoding="utf-8", errors="replace"), data.decode("utf-8", "replace"))

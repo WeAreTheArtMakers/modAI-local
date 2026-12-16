@@ -56,7 +56,7 @@ class ModelPhase:
                        report: Any, completion_candidate: bool) -> tuple[Any, Any, Any]:
         retry = 0
         recovery = None
-        inspect_only = False
+        inspect_only = invalid_tool = False
         recover_tools = getattr(self, "recover_tools", False)
         while True:
             self._model_calls += 1
@@ -84,8 +84,8 @@ class ModelPhase:
                     prompt = [*prompt, {"role": "user", "content": recovery}]
                     gen_kw.update(think_override=False, stream_override=False)
                     if inspect_only or (invalid_tool and schemas and
-                                        str(getattr(self.runtime, "model", "")).startswith("llamacpp:")):
-                        # A small GGUF may print a sample tool call as Markdown.
+                                        str(getattr(self.runtime, "model", "")).startswith(("llamacpp:", "lmstudio:"))):
+                        # Small local models may print a sample tool call as Markdown.
                         # Constrain the fresh reply, never parse the discarded example.
                         gen_kw["response_format"] = inspection_format(schemas)
                 try:

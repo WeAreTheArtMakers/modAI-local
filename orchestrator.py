@@ -18,7 +18,7 @@ import termios
 import tty
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -38,8 +38,12 @@ from review_policy import normalize_review, security_review_needed
 from task_sources import reference_urls, fetch_reference
 from artifact_writer import decode_artifacts
 from modai import __version__ as HARNESS_VERSION
+from modai.interactive import (answer_live, ask_local, ask_project, ensure_model, failed_before_inference,
+                               greeting, lm_status, needs_execution, pending_runs, receipt, render_ledger,
+                               request_intent, resume_greeting, run_changes, run_marks, undo_run)
 from modai.core.harness import CodingHarness
-from modai.core.checkpoints import Checkpoints
+from modai import egress
+from modai.core.checkpoints import Checkpoints, UndoJournal
 from modai.core.knowledge import Knowledge
 from modai.core.context import ContextManager
 from modai.core.session import SessionStore
@@ -235,7 +239,10 @@ class TerminalUI:
             f"persistent coding session · {settings.model} · {settings.harness_mode} mode",
         ), "dim"))
         print(self.style(f"workspace: {get_workspace()}", "dim"))
-        print(self.t("/help komutları · /menu ana sayfa · /exit çıkış\n", "/help commands · /menu home · /exit quit\n"))
+        print(self.t("Görev yazın veya / ile komut seçin · /ask SORU dosyalara erişmez",
+                     "Describe a task or type / for commands · /ask QUESTION has no file access"))
+        print(self.t("Örnek › /ask Python'da liste nedir? · Kadıköy hava durumu · /web SORU · /exit çıkış\n",
+                     "Example › /ask What is a Python list? · weather in London · /web QUESTION · /exit quit\n"))
 
     def event(self, kind: str, message: str) -> None:
         with self._print_lock:
@@ -273,7 +280,12 @@ class TerminalUI:
             return
         if kind == "activity_stop":
             self._stop_activity()
-            print(f"  {self.style('↳', 'dim')} {self.style(message, 'dim')}", flush=True)
+            if message:
+                print(f"  {self.style('↳', 'dim')} {self.style(message, 'dim')}", flush=True)
+            return
+        if kind == "hint":
+            self._stop_activity()
+            print(f"  {self.style('· ' + message, 'dim')}", flush=True)
             return
         self._stop_activity()
         colors = {"ok": "green", "warn": "yellow", "error": "red", "tool": "dim", "debate": "yellow", "score": "cyan"}
@@ -317,11 +329,11 @@ class TerminalUI:
             ))
             return None
         while True:
-            raw = input(self.t(
+            raw = Dashboard(language=self.language).edit_task(prompt=self.t(
                 "Eklenecek token [Enter=1m, 250k/2m veya pause] › ",
                 "Tokens to add [Enter=1m, 250k/2m, or pause] › ",
-            )).strip()
-            if raw.lower() in {"pause", "duraklat", "stop", "q"}:
+            ))
+            if raw is None or raw.lower() in {"pause", "duraklat", "stop", "q"}:
                 return None
             try:
                 return parse_token_amount(raw or "1m")
@@ -1195,6 +1207,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         self._last_harness_status = None
         run_dir = self._resolve_run(identifier)
         state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+        if state.get("engine") == "local-chat":
+            self._last_harness_status = state["status"]
+            return state.get("final", "")
         if self.resume_automatically and (
                 run_dir.parent.resolve() != RUNS.resolve() or run_dir.is_symlink()
                 or (run_dir / "state.json").is_symlink() or state.get("workspace") != str(get_workspace().resolve())
@@ -2303,6 +2318,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             harness.output_ceiling = local_runtime.options["num_predict"]
         if state.get("auto_rollback") and state.get("write_allowed"):
             harness.coding_tools.checkpoints = Checkpoints(get_workspace(), run_dir, self.settings.privacy_profile)
+        if state.get("write_allowed") and not state.get("isolated"):
+            # Every direct run can be undone with /undo, in any folder, Git or not.
+            harness.coding_tools.undo = UndoJournal(get_workspace(), run_dir, self.settings.privacy_profile)
         if not self.cloud_coder and (not resume or not harness.session.path.exists()):
             harness.project_memory = ("" if state.get("no_project_memory") or state.get("transfer_from") else
                                       project_memory(Path(state["workspace"]), RUNS, self.settings.privacy_profile))
@@ -3768,13 +3786,15 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
         return candidate_path.resolve()
 
     @staticmethod
-    def list_runs(limit: int = 20) -> list[dict[str, Any]]:
+    def list_runs(limit: int = 20, *, workspace: Path | None = None) -> list[dict[str, Any]]:
         if not RUNS.exists():
             return []
         results: list[dict[str, Any]] = []
         for state_file in sorted(RUNS.glob("*/state.json"), reverse=True):
             try:
                 state = json.loads(state_file.read_text(encoding="utf-8"))
+                if workspace is not None and state.get("workspace") != str(workspace.resolve()):
+                    continue
                 status = state.get("status", "unknown")
                 phase = state.get("phase", "unknown")
                 if status == "completed" and Orchestrator._has_failed_gate(state):
@@ -3783,6 +3803,8 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
                     "id": state_file.parent.name, "path": str(state_file.parent),
                     "status": status, "phase": phase,
                     "task": str(state.get("task", "")), "workspace": state.get("workspace", ""),
+                    "model": state.get("model", ""), "write_allowed": state.get("write_allowed"),
+                    "connection_failure": failed_before_inference(state),
                     "updated_at": state.get("updated_at", ""),
                 })
             except (OSError, json.JSONDecodeError):
@@ -3876,6 +3898,12 @@ HELP_TR = """Komutlar:
   /help                    Yardım
   /menu                    Ok tuşlu ana sayfaya dön
   /agents                  Uzman ajan kataloğu
+  /ask SORU                Seçili yerel modele sor · araç ve dosya erişimi yok
+  /web SORU                Web'de ara · kaynaklı ve sayıları denetlenmiş yanıt
+  /geri-al [KOŞU_ID]       Görevin yazdığı dosyaları görev öncesine döndür
+  /ağ                      Bu oturumda bilgisayar dışına açılan bağlantılar
+  /settings                Düzenlenebilir sistem durumu ve ayarlar
+  /connect                 LM Studio bağlantısını kontrol et veya başlat
   /models                  Kurulu modeller
   /performance             Projenin başarı, süre ve token özeti
   /remember KARAR          Yerel proje kararı ekle
@@ -3921,6 +3949,12 @@ HELP_EN = """Commands:
   /help                    Help
   /menu                    Return to the arrow-key home screen
   /agents                  Specialist agent catalog
+  /ask QUESTION            Ask the selected local model without tools or files
+  /web QUESTION            Search the web · cited answer with checked numbers
+  /undo [RUN_ID]           Restore the files a run wrote to their state before it
+  /network                 Connections opened beyond this computer this session
+  /settings                Interactive status and settings
+  /connect                 Check or start the local LM Studio server
   /models                  Installed local models
   /performance             Project outcomes, timings and tokens
   /remember DECISION       Save a local project decision
@@ -3964,6 +3998,11 @@ def help_text(language: str) -> str:
     return HELP_EN if language == "en" else HELP_TR
 
 
+def command_hints(language):
+    return [tuple(re.split(r"  +", line.strip(), maxsplit=1))
+            for line in help_text(language).splitlines() if line.strip().startswith("/")]
+
+
 EDITABLE_SETTINGS: dict[str, tuple[type, float, float]] = {
     "max_agents": (int, 1, 256),
     "debate_rounds": (int, 0, 20),
@@ -3991,7 +4030,7 @@ DIRECT_SETTINGS: dict[str, tuple[type, float, float]] = {
 }
 
 
-def set_orchestration_value(orchestrator: Orchestrator, name: str, raw_value: str) -> None:
+def setting_value(name: str, raw_value: str) -> int | float:
     canonical = SETTING_ALIASES.get(name, name)
     if canonical not in DIRECT_SETTINGS:
         visible = ["num_ctx", "temperature", "model_timeout", "model_retries",
@@ -4002,8 +4041,14 @@ def set_orchestration_value(orchestrator: Orchestrator, name: str, raw_value: st
     value = converter(raw_value)
     if not minimum <= value <= maximum:
         raise ValueError(f"{name}: {minimum:g}–{maximum:g} arasında olmalı")
+    return value
+
+
+def set_orchestration_value(orchestrator: Orchestrator, name: str, raw_value: str) -> None:
+    value = setting_value(name, raw_value)
+    canonical = SETTING_ALIASES.get(name, name)
+    replace(orchestrator.settings, **{canonical: value}).validate()
     setattr(orchestrator.settings, canonical, value)
-    orchestrator.settings.validate()
 
 
 def save_model_settings(updates: dict[str, Any]) -> None:
@@ -4012,122 +4057,148 @@ def save_model_settings(updates: dict[str, Any]) -> None:
     secure_atomic_text(DEFAULT_CONFIG, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def edit_model_parameters(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashboard) -> None:
-    dashboard.clear()
-    print(ui.style("\n" + ui.t("MODEL PARAMETRELERİ", "MODEL PARAMETERS"), "bold", "cyan"))
-    print(ui.style(ui.t(
-        "M1 Pro 16 GB için num_ctx=8192 dengeli, 16384 daha geniş fakat daha yavaştır. Boş değer mevcut ayarı korur.\n",
-        "On a 16 GB M1 Pro, num_ctx=8192 is balanced; 16384 is broader but slower. Blank keeps the current value.\n",
-    ), "dim"))
-    original = {
-        "context_size": orchestrator.settings.context_size,
-        "temperature": orchestrator.settings.temperature,
-        "keep_alive": orchestrator.settings.keep_alive,
-        "think": orchestrator.settings.think,
-        "model_timeout_seconds": orchestrator.settings.model_timeout_seconds,
-        "model_retries": orchestrator.settings.model_retries,
-        "model_max_output_tokens": orchestrator.settings.model_max_output_tokens,
-    }
-    try:
-        raw = input(f"num_ctx [{orchestrator.settings.context_size}] (2048–131072) › ").strip()
-        if raw:
-            set_orchestration_value(orchestrator, "num_ctx", raw)
-        raw = input(f"temperature [{orchestrator.settings.temperature:g}] (0–2) › ").strip()
-        if raw:
-            set_orchestration_value(orchestrator, "temperature", raw)
-        raw = input(f"model_timeout [{orchestrator.settings.model_timeout_seconds:g}] seconds (60–3600) › ").strip()
-        if raw:
-            set_orchestration_value(orchestrator, "model_timeout", raw)
-        raw = input(f"model_retries [{orchestrator.settings.model_retries}] (0–5) › ").strip()
-        if raw:
-            set_orchestration_value(orchestrator, "model_retries", raw)
-        raw = input(f"model_max_output [{orchestrator.settings.model_max_output_tokens}] (256–8192) › ").strip()
-        if raw:
-            set_orchestration_value(orchestrator, "model_max_output", raw)
-        if orchestrator.settings.model.startswith(CPP_PREFIX):
-            print(ui.t("GGUF, görev bitince bellekten çıkarılır.", "GGUF is unloaded when the task ends."))
-        elif orchestrator.settings.model.startswith(LM_PREFIX):
-            print(ui.t("Bellekte tutma süresi ve düşünme modu LM Studio üzerinden yönetilir.",
-                       "Set idle TTL and reasoning mode in LM Studio."))
-        else:
-            raw = input(f"keep_alive [{orchestrator.settings.keep_alive}] (e.g. 5m, 30m, -1) › ").strip()
-            if raw:
-                if not re.fullmatch(r"-1|0|\d+(?:\.\d+)?(?:ms|s|m|h)", raw):
-                    raise ValueError("keep_alive example: 5m, 30m, 1h or -1")
-                orchestrator.settings.keep_alive = raw
-            raw = input(f"think [{'on' if orchestrator.settings.think else 'off'}] (on/off) › ").strip().lower()
-            if raw:
-                if raw not in {"on", "off", "true", "false", "1", "0"}:
-                    raise ValueError("think: on or off")
-                orchestrator.settings.think = raw in {"on", "true", "1"}
-        orchestrator.settings.validate()
-        save = input(ui.t("Model seçimini ve parametrelerini config.json içine kaydet? [e/H] › ", "Save the selected model and parameters to config.json? [y/N] › ")).strip().lower()
-        if save in {"e", "evet", "y", "yes"}:
-            save_model_settings({name: getattr(orchestrator.settings, name) for name in ("model", *original)})
-        ui.event("ok", ui.t("Model parametreleri uygulandı", "Model parameters applied"))
-    except (ValueError, KeyboardInterrupt) as exc:
-        for name, value in original.items():
-            setattr(orchestrator.settings, name, value)
-        ui.event("error", str(exc) if str(exc) else ui.t("Değişiklik iptal edildi", "Changes cancelled"))
+SETTING_PRESETS: dict[str, tuple[tuple[Any, str, str], ...]] = {
+    "context_size": ((4096, "hızlı · kısa görevler", "fast · short tasks"),
+                     (8192, "16 GB için dengeli", "balanced for 16 GB"),
+                     (16384, "daha geniş · daha yavaş", "broader · slower"),
+                     (32768, "büyük projeler · 32 GB+", "large projects · 32 GB+"),
+                     (65536, "çok büyük · yüksek bellek", "very large · high memory")),
+    "temperature": ((0.0, "deterministik", "deterministic"), (0.1, "", ""),
+                    (0.25, "kod için önerilen", "recommended for code"), (0.4, "", ""),
+                    (0.7, "yaratıcı metin", "creative text"), (1.0, "", "")),
+    "model_timeout_seconds": ((120.0, "hızlı model", "fast model"), (300.0, "", ""),
+                              (600.0, "önerilen", "recommended"), (1200.0, "yavaş Mac / büyük model", "slow Mac / large model"),
+                              (1800.0, "", "")),
+    "model_retries": ((0, "", ""), (1, "önerilen", "recommended"), (2, "", ""), (3, "", "")),
+    "model_max_output_tokens": ((1024, "", ""), (2048, "önerilen", "recommended"), (4096, "", ""), (8192, "", "")),
+    "max_agents": ((4, "", ""), (8, "", ""), (16, "", ""), (24, "varsayılan", "default"), (48, "", "")),
+    "debate_rounds": ((0, "kapalı", "off"), (1, "", ""), (2, "varsayılan", "default"), (3, "", "")),
+    "repair_rounds": ((1, "", ""), (2, "varsayılan", "default"), (3, "", ""), (5, "", "")),
+    "max_hours": ((1.0, "", ""), (2.0, "", ""), (4.0, "", ""), (8.0, "gece", "overnight"),
+                  (12.0, "varsayılan", "default"), (24.0, "", "")),
+    "max_total_tokens": ((100000, "", ""), (250000, "", ""), (500000, "varsayılan", "default"),
+                         (1000000, "", ""), (2000000, "", "")),
+    "max_tool_rounds": ((4, "", ""), (8, "", ""), (12, "", ""), (20, "", "")),
+    "agent_retries": ((0, "", ""), (1, "", ""), (2, "", ""), (3, "", "")),
+    "max_parallel_agents": ((0, "otomatik", "automatic"), (1, "", ""), (2, "", ""), (4, "", "")),
+    "keep_alive": (("0", "hemen boşalt", "unload at once"), ("5m", "", ""), ("30m", "", ""),
+                   ("1h", "", ""), ("-1", "sürekli bellekte", "keep loaded")),
+}
 
 
-def edit_orchestration_profile(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashboard) -> None:
-    dashboard.clear()
-    print(ui.style("\n" + ui.t("ÖZEL ORKESTRASYON AYARLARI", "CUSTOM ORCHESTRATION SETTINGS"), "bold", "cyan"))
-    print(ui.style(ui.t("Boş bırakırsanız mevcut değer korunur. Ctrl+C iptal eder.\n", "Leave blank to keep the current value. Ctrl+C cancels.\n"), "dim"))
-    original = {name: getattr(orchestrator.settings, name) for name in EDITABLE_SETTINGS}
-    original["execution_mode"] = orchestrator.settings.execution_mode
-    original["harness_mode"] = orchestrator.settings.harness_mode
-    original["orchestra_resource_profile"] = orchestrator.settings.orchestra_resource_profile
-    original["trust_project_commands"] = orchestrator.settings.trust_project_commands
-    try:
-        persisted = False
-        for name, (converter, minimum, maximum) in EDITABLE_SETTINGS.items():
-            current = getattr(orchestrator.settings, name)
-            display_name = "cloud_token_budget" if name == "max_total_tokens" else name
-            raw = input(f"{display_name} [{current}] ({minimum:g}–{maximum:g}) › ").strip()
-            if raw:
-                set_orchestration_value(orchestrator, display_name, raw)
-        raw = input(f"execution_mode [{orchestrator.settings.execution_mode}] (sequential/adaptive/parallel) › ").strip().lower()
-        if raw:
-            if raw not in {"sequential", "adaptive", "parallel"}:
-                raise ValueError("execution_mode: sequential, adaptive or parallel")
-            orchestrator.settings.execution_mode = raw
-        raw = input(f"harness_mode [{orchestrator.settings.harness_mode}] (auto/solo/orchestra) › ").strip().lower()
-        if raw:
-            if raw not in {"auto", "solo", "orchestra"}:
-                raise ValueError("harness_mode: auto, solo or orchestra")
-            orchestrator.settings.harness_mode = raw
-        raw = input(f"orchestra_resource_profile [{orchestrator.settings.orchestra_resource_profile}] (fast/balanced/extended) › ").strip().lower()
-        if raw:
-            if raw not in {"fast", "balanced", "extended"}:
-                raise ValueError("orchestra_resource_profile: fast, balanced or extended")
-            orchestrator.settings.orchestra_resource_profile = raw
-        raw = input(f"trust_project_commands [{'on' if orchestrator.settings.trust_project_commands else 'off'}] (on/off) › ").strip().lower()
-        if raw:
-            if raw not in {"on", "off"}:
-                raise ValueError("trust_project_commands: on or off")
-            orchestrator.settings.trust_project_commands = raw == "on"
-        save = input(ui.t("Bu ayarları config.json içine kalıcı kaydet? [e/H] › ", "Save these settings to config.json? [y/N] › ")).strip().lower()
-        if save in {"e", "evet", "y", "yes"}:
-            data = json.loads(DEFAULT_CONFIG.read_text(encoding="utf-8")) if DEFAULT_CONFIG.exists() else {}
-            data.update({name: getattr(orchestrator.settings, name) for name in EDITABLE_SETTINGS})
-            data["execution_mode"] = orchestrator.settings.execution_mode
-            data["harness_mode"] = orchestrator.settings.harness_mode
-            data["orchestra_resource_profile"] = orchestrator.settings.orchestra_resource_profile
-            data["trust_project_commands"] = orchestrator.settings.trust_project_commands
-            temporary = DEFAULT_CONFIG.with_suffix(".json.tmp")
-            temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            temporary.replace(DEFAULT_CONFIG)
-            persisted = True
-        ui.event("ok", ui.t(
-            "Özel profil kalıcı kaydedildi" if persisted else "Özel profil bu oturum için uygulandı",
-            "Custom profile saved" if persisted else "Custom profile applied for this session",
-        ))
-    except (ValueError, KeyboardInterrupt) as exc:
-        for name, value in original.items():
-            setattr(orchestrator.settings, name, value)
-        ui.event("error", str(exc) if str(exc) else ui.t("Değişiklik iptal edildi", "Changes cancelled"))
+def setting_presets(name: str, current: Any, tx: Callable[[str, str], str]) -> list[tuple[str, str]]:
+    """Common values as a picker, so no setting requires typing a number."""
+    def text(value: Any) -> str:
+        return f"{value:g}" if isinstance(value, float) else str(value)
+    rows = [(text(value), tx(tr, en)) for value, tr, en in SETTING_PRESETS.get(name, ())]
+    if text(current) not in {label for label, _ in rows}:
+        rows.insert(0, (text(current), tx("mevcut", "current")))
+    return [(label, (note + " · " if note else "") + tx("mevcut", "current")) if label == text(current)
+            and note != tx("mevcut", "current") else (label, note) for label, note in rows]
+
+
+def edit_settings(orchestrator, ui, dashboard, *, model: bool) -> None:
+    """Edit a private draft. Only Apply/Save may change the live session."""
+    tx, settings = ui.t, orchestrator.settings
+    draft = replace(settings)
+    choices = {}
+    if model:
+        title = tx("MODEL PARAMETRELERİ", "MODEL PARAMETERS")
+        names = ["context_size", "temperature", "model_timeout_seconds", "model_retries", "model_max_output_tokens"]
+        footer = [tx("16 GB için 8192 dengeli. Etkin bağlamı model de sınırlayabilir.",
+                     "8192 suits 16 GB. The loaded model can also limit context.")]
+        if settings.model.startswith(LM_PREFIX):
+            footer.append(tx("Bellekte tutma ve düşünme ayarları LM Studio'da.", "Set idle TTL and reasoning in LM Studio."))
+        elif not settings.model.startswith(CPP_PREFIX):
+            names.extend(["keep_alive", "think"])
+            choices["think"] = [False, True]
+    else:
+        title = tx("ÖZEL ORKESTRASYON AYARLARI", "CUSTOM ORCHESTRATION SETTINGS")
+        choices = {"execution_mode": ["sequential", "adaptive", "parallel"],
+                   "harness_mode": ["auto", "solo", "orchestra"],
+                   "orchestra_resource_profile": ["fast", "balanced", "extended"],
+                   "trust_project_commands": [False, True]}
+        names = [*EDITABLE_SETTINGS, *choices]
+        footer = []
+    labels = {field: alias for alias, field in SETTING_ALIASES.items()}
+    def display(value):
+        if isinstance(value, bool):
+            return "on" if value else "off"
+        return f"{value:g}" if isinstance(value, float) else str(value)
+
+    selected = 0
+    while True:
+        rows = []
+        for name in names:
+            if name in DIRECT_SETTINGS:
+                _, low, high = DIRECT_SETTINGS[name]
+                hint = f"{low:g}–{high:g}"
+            elif name in choices:
+                hint = " / ".join(map(display, choices[name]))
+            else:
+                hint = "5m, 30m, 1h, 0, -1"
+            label = labels.get(name, name)
+            changed = " *" if getattr(draft, name) != getattr(settings, name) else ""
+            rows.append((f"{label}   {display(getattr(draft, name))}{changed}", hint))
+        rows.extend([(tx("Uygula", "Apply"), tx("Yalnızca bu oturum", "This session only")),
+                     (tx("Uygula ve kaydet", "Apply and save"), "config.json")])
+        try:
+            index = dashboard.choose(title, rows, selected=selected, show_logo=False, footer=[
+                tx("Esc tüm taslağı iptal eder. * değiştirilen değer", "Esc discards the draft. * changed value"), *footer])
+            if index is None:
+                return
+            selected = index
+            if index >= len(names):
+                draft.validate()
+                updates = {name: getattr(draft, name) for name in names}
+                if index > len(names):
+                    save_model_settings({**({"model": settings.model} if model else {}), **updates})
+                for name, value in updates.items():
+                    setattr(settings, name, value)
+                return
+            name = names[index]
+            current = getattr(draft, name)
+            if name in choices:
+                values = choices[name]
+                chosen = dashboard.choose(name, [(display(v), "") for v in values],
+                                          selected=values.index(current), show_logo=False)
+                if chosen is None:
+                    continue
+                value = values[chosen]
+            else:
+                presets = setting_presets(name, current, tx)
+                picked = dashboard.choose(
+                    labels.get(name, name), presets + [(tx("Özel değer yaz…", "Type a custom value…"), rows[index][1])],
+                    selected=next((i for i, (label, _) in enumerate(presets) if label == display(current)), 0),
+                    show_logo=False, subtitle=tx("↑ ↓ seç · Enter uygula · Esc geri", "↑ ↓ select · Enter apply · Esc back"))
+                if picked is None:
+                    continue
+                raw = presets[picked][0] if picked < len(presets) else None
+                if raw is None:
+                    dashboard._draw(["", "  " + title, "", "  " + tx(
+                        "Enter mevcut değeri korur · Esc geri", "Enter keeps current value · Esc back"), ""])
+                    raw = dashboard.edit_task(prompt=f"  {rows[index][0]} ({rows[index][1]}) › ")
+                if not raw:
+                    continue
+                if name == "keep_alive":
+                    if not re.fullmatch(r"-1|0|\d+(?:\.\d+)?(?:ms|s|m|h)", raw):
+                        raise ValueError("keep_alive · 5m, 30m, 1h, 0, -1")
+                    value = raw
+                else:
+                    value = setting_value(name, raw)
+            draft = replace(draft, **{name: value})
+        except KeyboardInterrupt:
+            return
+        except (ValueError, OSError) as exc:
+            dashboard.message(tx("AYAR HATASI", "INVALID SETTING"), [str(exc)])
+
+
+def edit_model_parameters(orchestrator, ui, dashboard):
+    edit_settings(orchestrator, ui, dashboard, model=True)
+
+
+def edit_orchestration_profile(orchestrator, ui, dashboard):
+    edit_settings(orchestrator, ui, dashboard, model=False)
 
 
 def setup_cloud(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashboard | None = None) -> None:
@@ -4146,10 +4217,20 @@ def setup_cloud(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashboard
         provider = input("provider [openai/anthropic/google/groq] › ").strip().lower()
     if provider not in providers:
         raise ValueError("provider openai, anthropic, google veya groq olmalı")
-    model = input(f"{provider} model › ").strip()
+    if dashboard is not None and interactive_terminal():
+        model = dashboard.edit_task(prompt=f"{provider} model · Esc › ")
+        if model is None:
+            return
+    else:
+        model = input(f"{provider} model › ").strip()
     if not model:
         raise ValueError("Bulut modeli boş olamaz")
-    key = getpass.getpass(f"{provider} API key (gizli giriş) › ").strip()
+    if dashboard is not None and interactive_terminal():
+        key = dashboard.edit_task(prompt=f"{provider} API key · Esc › ", secret=True)
+        if not key:
+            return
+    else:
+        key = getpass.getpass(f"{provider} API key (gizli giriş) › ").strip()
     save_api_key(provider, key)
     orchestrator.configure_cloud(provider, model, enabled=True)
     persist_cloud_settings(orchestrator.settings)
@@ -4173,13 +4254,106 @@ def persist_cloud_settings(settings: Settings) -> None:
     temporary.replace(DEFAULT_CONFIG)
 
 
+def interactive_request(agent, ui, dashboard, task="", **options):
+    """Route one request, then print its receipt: what reached the network, which files changed, how to undo."""
+    position, runs = egress.mark(), run_marks(agent)
+    handled = _route_request(agent, ui, dashboard, task, **options)
+    if handled is not False:
+        try:
+            ui.event("hint", receipt(ui, egress.since(position), run_changes(agent, runs)))
+        except (OSError, ValueError) as exc:
+            ui.event("warn", ui.t("Makbuz hazırlanamadı", "Receipt unavailable") + f" · {exc}")
+    return handled
+
+
+def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
+                   allow_cloud=False, write_allowed=None, force_task=False, web=False):
+    """Display one answer in the normal screen, without obscuring it with a menu."""
+    tx = ui.t
+    try:
+        model = agent.settings.model
+        state = None
+        if resume is not None:
+            if not resume:
+                pending = pending_runs(agent)
+                if not pending:
+                    raise ValueError(tx("Bu klasörde bekleyen görev yok.", "No pending tasks in this directory."))
+                resume = pending[0]["id"]
+            folder = agent._resolve_run(resume)
+            state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+            if not agent.explicit_model and state.get("model_plan"):
+                model = state["model"]
+            task = state.get("task", "")
+        intent = "change"
+        if not ask and not force_task and not allow_cloud:
+            if state is None:
+                intent = request_intent(task)
+            elif greeting(task) and failed_before_inference(state):
+                intent = "chat"
+        if web or (intent == "live" and state is None):
+            # Current facts come from named sources; no run, no file access, no guessed numbers.
+            return answer_live(agent, ui, dashboard, task, "web" if web else None)
+        chat = ask or intent == "chat"
+        if chat and state and not agent.explicit_model:
+            model = agent.settings.model
+        needs_model = ((state is None and (chat or not agent.settings.auto_model))
+                       or (state is not None and state.get("status") != "completed" and not state.get("cloud_coder")))
+        if needs_model and not ensure_model(agent, ui, dashboard, model):
+            return False
+        if chat:
+            if state:
+                resume_greeting(agent, ui, folder, state)
+            else:
+                ui.final(ask_local(agent, ui, task).content, "completed")
+                if not ask:
+                    ui.event("hint", tx(
+                        "Genel soru olarak yanıtlandı · dosyalara dokunulmadı · projede çalışmak için "
+                        "görevi açıkça yazın, ör. \"app.py'deki hatayı düzelt\"",
+                        "Answered as a general question · no files touched · to work on the project, "
+                        "state the task, e.g. \"fix the bug in app.py\""))
+            return True
+        if intent == "inspect" and state is None and not needs_execution(task):
+            reply, used = ask_project(agent, ui, task)
+            ui.final(reply.content, "completed")
+            ui.event("hint", tx("Salt okunur yanıt · dosyalar değişmedi · dayanak: ",
+                                "Read-only answer · no files changed · evidence: ")
+                     + (", ".join(used[:6]) or tx("yalnızca proje ağacı", "project tree only")))
+            return True
+        if intent == "inspect" and write_allowed is not False:
+            write_allowed = False
+            ui.event("hint", tx("Salt okunur inceleme · dosyalar değişmez",
+                                "Read-only inspection · files stay unchanged"))
+        if getattr(agent, "terminal_read_only", False):
+            write_allowed = False
+        if state is not None:
+            ui.event("ok", tx("Devam ediliyor", "Resuming") + f" · {folder.name} · " +
+                     (agent.settings.model if agent.explicit_model else model))
+            result = agent.resume(str(folder), write_allowed=write_allowed)
+        else:
+            ui.event("ok", tx("Görev başlıyor", "Starting task") + f" · {agent.settings.model}")
+            result = agent.run_task(task, write_allowed=write_allowed, allow_cloud=allow_cloud)
+        ui.final(result, status=getattr(agent, "_last_harness_status", None))
+    except (OSError, RuntimeError, ValueError, httpx.HTTPError) as exc:
+        ui.event("error", str(exc))
+    except KeyboardInterrupt:
+        print()
+    return True
+
+
 def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bool = False) -> str:
+    editor = Dashboard(ui.color, language=ui.language)
     ui.banner(orchestrator.settings)
     if getattr(orchestrator, "update_notice", ""):
         print(orchestrator.update_notice)
     while True:
         try:
-            task = input(ui.style(ui.t("sen › ", "you › "), "bold", "cyan")).strip()
+            if interactive_terminal():
+                editor.language = ui.language
+                task = editor.edit_task(prompt=ui.t("sen › ", "you › "), commands=command_hints(ui.language))
+                if task is None:
+                    return "menu" if return_to_menu else "exit"
+            else:
+                task = input(ui.t("sen › ", "you › ")).strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return "exit"
@@ -4193,6 +4367,34 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
             return "menu" if return_to_menu else "exit"
         if command == "/help":
             print(help_text(orchestrator.settings.language))
+        elif command == "/ask":
+            if value.strip():
+                interactive_request(orchestrator, ui, editor, value.strip(), ask=True)
+            else:
+                print(ui.t("Örnek › /ask Python nedir?", "Example › /ask What is Python?"))
+        elif command in {"/geri-al", "/undo"}:
+            try:
+                undo_run(orchestrator, ui, editor, value.strip())
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                ui.event("error", str(exc))
+        elif command in {"/ağ", "/network"}:
+            print(render_ledger(ui, egress.session()))
+        elif command == "/web":
+            if value.strip():
+                interactive_request(orchestrator, ui, editor, value.strip(), web=True)
+            else:
+                print(ui.t("Örnek › /web Python'un en son sürümü ne?",
+                           "Example › /web What is the latest Python release?"))
+        elif command == "/connect":
+            try:
+                ensure_model(orchestrator, ui, editor, orchestrator.settings.model, connect=True)
+            except (RuntimeError, ValueError) as exc:
+                ui.event("warn", str(exc))
+        elif command == "/settings" and interactive_terminal():
+            try:
+                system_settings(orchestrator, ui, editor)
+            finally:
+                editor.clear()
         elif command == '/doctor':
             from modai.doctor import diagnose, render
             print(render(diagnose(orchestrator.settings)))
@@ -4211,12 +4413,15 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 orchestrator.forced_skills = list(dict.fromkeys(getattr(orchestrator, 'forced_skills', []) + [name]))[-3:]
                 ui.event('score', f'SKILL {name}')
                 if ':' in command and value.strip():
-                    ui.final(orchestrator.run_task(value.strip()), status=getattr(orchestrator, "_last_harness_status", None))
+                    interactive_request(orchestrator, ui, editor, value.strip(), force_task=True)
             except ValueError as exc:
                 ui.event('error', str(exc))
         elif command == "/clear":
             print("\033[2J\033[H", end="")
-        elif command == "/status":
+        elif command in {"/status", "/settings"}:
+            print(f"MODAI v{VERSION} · /settings · /model · /set · /connect")
+            if orchestrator.settings.model.startswith(LM_PREFIX):
+                print("LM Studio · " + lm_status(orchestrator, ui.t))
             print(json.dumps(orchestrator.settings.as_dict(), ensure_ascii=False, indent=2))
         elif command == "/agents":
             print("\n".join(f"{name:22} {orchestrator.role_title(name)}" for name in ROLES))
@@ -4318,7 +4523,7 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 show_logins(get_workspace(), ui.language)
             elif cloud_command == "setup":
                 try:
-                    setup_cloud(orchestrator, ui)
+                    setup_cloud(orchestrator, ui, editor if interactive_terminal() else None)
                 except (ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
                     ui.event("error", str(exc))
             elif cloud_command == "off":
@@ -4359,39 +4564,23 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
             except ValueError as exc:
                 ui.event("error", str(exc))
         elif command == "/resume":
-            try:
-                ui.final(orchestrator.resume(value.strip() or None), status=getattr(orchestrator, "_last_harness_status", None))
-            except (RuntimeError, ValueError, TimeoutError) as exc:
-                ui.event("error", str(exc))
-            except KeyboardInterrupt:
-                print()
+            interactive_request(orchestrator, ui, editor, resume=value.strip())
         elif command == "/new":
             if not value.strip():
                 ui.event("warn", ui.t("Kullanım: /new GÖREV", "Usage: /new TASK"))
             else:
-                try:
-                    ui.final(orchestrator.run_task(value.strip()), status=getattr(orchestrator, "_last_harness_status", None))
-                except (RuntimeError, ValueError, TimeoutError) as exc:
-                    ui.event("error", str(exc))
+                interactive_request(orchestrator, ui, editor, value.strip())
         elif command == "/hybrid":
             if not orchestrator.settings.cloud_enabled:
                 ui.event("warn", ui.t("Önce /cloud setup çalıştırın", "Run /cloud setup first"))
             elif not value.strip():
                 ui.event("warn", ui.t("Kullanım: /hybrid GÖREV", "Usage: /hybrid TASK"))
             else:
-                try:
-                    ui.final(orchestrator.run_task(value.strip(), allow_cloud=True), status=getattr(orchestrator, "_last_harness_status", None))
-                except (RuntimeError, ValueError, TimeoutError) as exc:
-                    ui.event("error", str(exc))
+                interactive_request(orchestrator, ui, editor, value.strip(), allow_cloud=True)
         elif command.startswith("/"):
             ui.event("warn", ui.t("Bilinmeyen komut; /help yazın", "Unknown command; type /help"))
         else:
-            try:
-                ui.final(orchestrator.run_task(task), status=getattr(orchestrator, "_last_harness_status", None))
-            except (RuntimeError, ValueError, TimeoutError) as exc:
-                ui.event("error", str(exc))
-            except KeyboardInterrupt:
-                print()
+            interactive_request(orchestrator, ui, editor, task)
         print()
 
 
@@ -4402,7 +4591,186 @@ def _print_models(orchestrator: Orchestrator) -> None:
             print("    " + line)
 
 
+def model_menu(orchestrator, ui, dashboard):
+    tx = ui.t
+    cursor = 0
+    while True:
+        try:
+            try:
+                models = orchestrator.model_choices()
+            except RuntimeError:
+                models = []  # Connection and parameter settings must remain reachable.
+            recommended = recommend_model(detect_hardware()).name
+            model_options = []
+            for name, detail in models:
+                if name == orchestrator.settings.model:
+                    detail += " · " + tx("aktif", "active")
+                if name == recommended:
+                    detail += " · " + tx("donanım için önerilen", "recommended for this hardware")
+                scores = score_lines(name, ui.language)
+                if scores:
+                    detail = [detail, *scores]
+                label = Path(name).name if name.startswith(CPP_PREFIX) else name
+                model_options.append((label, detail))
+            model_options.append((
+                tx("Model parametrelerini düzenle", "Edit model parameters"),
+                f"num_ctx {orchestrator.settings.context_size} · temperature {orchestrator.settings.temperature:g}",
+            ))
+            model_options.append((
+                tx("Seçili modeli varsayılan yap", "Save selected model as default"),
+                orchestrator.settings.model,
+            ))
+            settings = orchestrator.settings
+            off = tx("Kapalı", "Off")
+            model_options.extend([
+                (tx("Göreve göre otomatik seçim", "Auto-select by task"), "AUTO" if settings.auto_model else off),
+                (tx("Yedek kodlayıcı", "Fallback coder"), settings.fallback_model or off),
+                (tx("Bağımsız inceleme", "Independent review"), settings.review_model or off),
+                (tx("Proje performansı", "Project performance"), str(get_workspace())),
+                (tx("Dinamik LM Studio yükleme", "Dynamic LM Studio loading"), "ON" if settings.dynamic_load else off),
+                (tx("Uzun süreli bellek", "Long-term memory"), "ON" if settings.long_memory else off),
+                (tx("Başarısız doğrulamada geri al", "Rollback on failed verification"), "ON" if settings.auto_rollback else off),
+            ])
+            model_options.append((tx("LM Studio bağlantısını kontrol et", "Check LM Studio connection"),
+                                  settings.lmstudio_host))
+            model_choice = dashboard.choose(
+                tx("YEREL MODEL", "LOCAL MODEL"),
+                model_options, selected=cursor,
+                show_logo=False,
+            )
+            if model_choice is None:
+                return
+            cursor = model_choice
+            if model_choice == len(model_options) - 1:
+                dashboard.clear()
+                if ensure_model(orchestrator, ui, dashboard, settings.model, connect=True):
+                    dashboard.pause()
+                cursor = 0
+            elif model_choice == len(models):
+                edit_model_parameters(orchestrator, ui, dashboard)
+            elif model_choice == len(models) + 1:
+                save_model_settings({name: getattr(settings, name) for name in
+                                     ("model", "auto_model", "fallback_model", "review_model",
+                                      "dynamic_load", "long_memory", "auto_rollback")})
+                dashboard.message("MODAI", [tx("Varsayılan model kaydedildi.", "Default model saved.")])
+            elif model_choice == len(models) + 2:
+                settings.auto_model = not settings.auto_model
+                orchestrator.explicit_model = False
+            elif model_choice in (len(models) + 3, len(models) + 4):
+                field = "fallback_model" if model_choice == len(models) + 3 else "review_model"
+                selected = dashboard.choose(model_options[model_choice][0],
+                                            [(off, "")] + models, show_logo=False)
+                if selected is not None:
+                    setattr(settings, field, models[selected - 1][0] if selected else "")
+            elif model_choice == len(models) + 5:
+                dashboard.message(model_options[model_choice][0], performance(
+                    get_workspace(), RUNS, orchestrator.resource_probe(), ui.language))
+            elif model_choice >= len(models) + 6:
+                field = ("dynamic_load", "long_memory", "auto_rollback")[model_choice - len(models) - 6]
+                setattr(settings, field, not getattr(settings, field))
+            else:
+                orchestrator.select_model(models[model_choice][0])
+                settings.auto_model = False
+                orchestrator.explicit_model = True
+                return
+        except (OSError, RuntimeError, ValueError) as exc:
+            dashboard.message(tx("MODEL HATASI", "MODEL ERROR"), [str(exc)])
+
+
+def profile_menu(orchestrator, ui, dashboard):
+    tx = ui.t
+    while True:
+        profile_names = list(PROFILES)
+        profile_choice = dashboard.choose(
+            tx("ORKESTRASYON PROFİLİ", "ORCHESTRATION PROFILE"),
+            [
+                (f"{PROFILES[name][0] if ui.language == 'tr' else name.title()} · {PROFILES[name][1]} {tx('ajan', 'agents')}", f"{PROFILES[name][2]} {tx('tartışma', 'debates')} · {PROFILES[name][3]} {tx('düzeltme', 'repairs')} · {PROFILES[name][4]:g} {tx('saat', 'hours')}")
+                for name in profile_names
+            ] + [(tx("Özel ayarları düzenle", "Edit custom settings"), tx("Ajan, tartışma, düzeltme, araç, yeniden deneme ve süre", "Agents, debates, repairs, tools, retries, and duration"))],
+            show_logo=False,
+        )
+        if profile_choice is not None:
+            if profile_choice == len(profile_names):
+                edit_orchestration_profile(orchestrator, ui, dashboard)
+            else:
+                orchestrator.apply_profile(profile_names[profile_choice])
+                return
+        else:
+            return
+
+
+def system_settings(agent, ui, dashboard):
+    tx, settings = ui.t, agent.settings
+    selected = 0
+    while True:
+        enabled = tx("açık", "on")
+        off = tx("kapalı", "off")
+        rows = [
+            (f"Model · {settings.model}", tx("Yerel model seç", "Select local model")),
+            (f"LM Studio · {lm_status(agent, tx)}", settings.lmstudio_host),
+            (f"num_ctx {settings.context_size} · temperature {settings.temperature:g} · {settings.model_timeout_seconds:g}s",
+             tx("Model parametrelerini düzenle", "Edit model parameters")),
+            (tx("Çalışma klasörü", "Workspace") + f" · {get_workspace()}", str(get_workspace())),
+            (tx("Orkestrasyon", "Orchestration") + f" · {settings.harness_mode} · {settings.execution_mode} · {settings.max_hours:g} h",
+             tx("Profil ve özel ayarlar", "Profile and custom settings")),
+            (tx("Ajan sınırı", "Agent limit") + f" {settings.max_agents} · " +
+             tx("tartışma", "debate") + f" {settings.debate_rounds} · " +
+             tx("düzeltme", "repair") + f" {settings.repair_rounds}",
+             tx("Sınırları düzenle", "Edit limits")),
+            (tx("Proje komutları", "Project commands") + " · " +
+             (enabled if settings.trust_project_commands else tx("onay gerekli", "approval required")),
+             "trust_project_commands"),
+            (tx("İnternet araştırması", "Internet research") + " · " + (enabled if settings.internet_enabled else off),
+             tx("Aç / kapat", "Enable / disable")),
+            (tx("Bulut", "Cloud") + " · " + (f"{settings.cloud_provider}/{settings.cloud_model}" if settings.cloud_enabled else off),
+             tx("Sağlayıcı ayarları · görev başına izin", "Provider settings · per-task consent")),
+            (tx("Bulut maliyet koruması", "Cloud cost guard") + f" · {settings.cloud_token_budget:,} token",
+             "cloud_token_budget"),
+        ]
+        idx = dashboard.choose(tx("SİSTEM DURUMU", "SYSTEM STATUS") + f" · MODAI v{VERSION}",
+                               rows, selected=selected, show_logo=False,
+                               footer=[tx("Yerel token sınırı yok", "Unlimited local tokens") +
+                                       f" · {settings.orchestra_resource_profile} · " +
+                                       tx("yerel eşzamanlılık 1", "local concurrency 1")])
+        if idx is None:
+            return
+        selected = idx
+        try:
+            if idx == 0:
+                model_menu(agent, ui, dashboard)
+            elif idx == 1:
+                dashboard.clear()
+                if ensure_model(agent, ui, dashboard, settings.model, connect=True):
+                    dashboard.pause()
+            elif idx == 2:
+                edit_model_parameters(agent, ui, dashboard)
+            elif idx == 3:
+                directory = dashboard.select_directory(get_workspace())
+                if directory:
+                    agent.change_workspace(directory)
+            elif idx == 4:
+                profile_menu(agent, ui, dashboard)
+            elif idx in (5, 6, 9):
+                edit_orchestration_profile(agent, ui, dashboard)
+            elif idx == 7:
+                pick = dashboard.choose(tx("İnternet araştırması", "Internet research"), [(off, ""), (enabled, "")],
+                                        selected=int(settings.internet_enabled), show_logo=False)
+                if pick is not None:
+                    agent.set_internet(bool(pick))
+            elif idx == 8:
+                pick = dashboard.choose(tx("Bulut", "Cloud"), [(off, ""), (tx("Yapılandır", "Setup"), "Keychain")],
+                                        show_logo=False)
+                if pick == 0:
+                    agent.configure_cloud(settings.cloud_provider, settings.cloud_model, enabled=False)
+                    persist_cloud_settings(settings)
+                elif pick == 1:
+                    setup_cloud(agent, ui, dashboard)
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+            dashboard.message(tx("AYAR HATASI", "SETTINGS ERROR"), [str(exc)])
+
+
 def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashboard) -> None:
+    selected = 0
     while True:
         tx = ui.t
         options = [
@@ -4432,170 +4800,53 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
         footer.append(tx("BAŞLA", "START") + "  modai --list-models · modai demo · modai studio")
         if getattr(orchestrator, "update_notice", ""):
             footer.insert(0, orchestrator.update_notice)
-        choice = dashboard.choose(tx("ANA MERKEZ", "COMMAND CENTER"), options, footer=footer)
+        choice = dashboard.choose(tx("ANA MERKEZ", "COMMAND CENTER") + f" · MODAI v{VERSION}", options, selected=selected, footer=footer)
         if choice is None or choice == 9:
             dashboard.clear()
             return
+        selected = choice
         if choice == 0:
             task = dashboard.edit_task()
             if task:
                 dashboard.clear()
-                try:
-                    ui.event("ok", tx(
-                        "Tek-prompt yerel çalışma başladı · yazma yetkisi: açık",
-                        "One-prompt local run started · write permission: enabled",
-                    ))
-                    ui.final(orchestrator.run_task(task, write_allowed=True, allow_cloud=False), status=getattr(orchestrator, "_last_harness_status", None))
-                except (RuntimeError, ValueError, TimeoutError) as exc:
-                    ui.event("error", str(exc))
-                except KeyboardInterrupt:
-                    print()
-                dashboard.message(
-                    tx("OTURUM", "SESSION"),
-                    [tx("Ana menüye dönmek için Enter'a basın.", "Press Enter to return to the main menu.")],
-                )
+                ask, web = task.startswith("/ask "), task.startswith("/web ")
+                if interactive_request(orchestrator, ui, dashboard, task[5:] if ask or web else task,
+                                       ask=ask, web=web, write_allowed=True) and interactive_terminal():
+                    dashboard.pause()
         elif choice == 1:
-            selected = dashboard.select_directory(get_workspace())
-            if selected:
-                orchestrator.change_workspace(selected)
+            directory = dashboard.select_directory(get_workspace())
+            if directory:
+                orchestrator.change_workspace(directory)
         elif choice == 2:
-            runs = [item for item in orchestrator.list_runs() if item["status"] != "completed"]
+            runs = pending_runs(orchestrator)
             if not runs:
-                dashboard.message(tx("DEVAM", "RESUME"), [tx("Devam ettirilebilecek görev bulunamadı.", "No resumable task was found.")])
+                dashboard.message(tx("DEVAM", "RESUME"), [tx("Bu klasörde bekleyen görev yok.", "No pending tasks in this directory.")])
                 continue
+            options = []
+            for item in runs:
+                label = (tx("Bağlantı bekliyor", "Waiting for connection") if item["connection_failure"]
+                         else item["status"])
+                count = f" ×{item['count']}" if item["count"] > 1 else ""
+                permission = tx("yazabilir", "can edit") if item["write_allowed"] else tx("salt okunur", "read-only")
+                options.append((f"{label}{count} · {item['task'][:65]}",
+                                [f"{item['id']} · {item['model']} · {permission}", item["workspace"]]))
             run_choice = dashboard.choose(
-                tx("DEVAM EDİLECEK GÖREV", "TASK TO RESUME"),
-                [(f"{item['status']} · {item['task'][:65]}", f"{item['id']} · {item['phase']}") for item in runs],
-                show_logo=False,
-            )
+                tx("DEVAM EDİLECEK GÖREV", "TASK TO RESUME"), options, show_logo=False,
+                subtitle=tx("↑ ↓ seç · Enter devam et · Esc geri", "↑ ↓ select · Enter resume · Esc back"))
             if run_choice is not None:
                 dashboard.clear()
-                try:
-                    ui.final(orchestrator.resume(runs[run_choice]["id"]), status=getattr(orchestrator, "_last_harness_status", None))
-                except (RuntimeError, ValueError, TimeoutError) as exc:
-                    ui.event("error", str(exc))
-                except KeyboardInterrupt:
-                    print()
-                dashboard.message(
-                    tx("OTURUM", "SESSION"),
-                    [tx("Ana menüye dönmek için Enter'a basın.", "Press Enter to return to the main menu.")],
-                )
+                if interactive_request(orchestrator, ui, dashboard, resume=runs[run_choice]["id"]):
+                    dashboard.pause()
         elif choice == 3:
-            try:
-                models = orchestrator.model_choices()
-                recommended = recommend_model(detect_hardware()).name
-                model_options = []
-                for name, detail in models:
-                    if name == orchestrator.settings.model:
-                        detail += " · " + tx("aktif", "active")
-                    if name == recommended:
-                        detail += " · " + tx("donanım için önerilen", "recommended for this hardware")
-                    scores = score_lines(name, ui.language)
-                    if scores:
-                        detail = [detail, *scores]
-                    label = Path(name).name if name.startswith(CPP_PREFIX) else name
-                    model_options.append((label, detail))
-                model_options.append((
-                    tx("Model parametrelerini düzenle", "Edit model parameters"),
-                    f"num_ctx {orchestrator.settings.context_size} · temperature {orchestrator.settings.temperature:g}",
-                ))
-                model_options.append((
-                    tx("Seçili modeli varsayılan yap", "Save selected model as default"),
-                    orchestrator.settings.model,
-                ))
-                settings = orchestrator.settings
-                off = tx("Kapalı", "Off")
-                model_options.extend([
-                    (tx("Göreve göre otomatik seçim", "Auto-select by task"), "AUTO" if settings.auto_model else off),
-                    (tx("Yedek kodlayıcı", "Fallback coder"), settings.fallback_model or off),
-                    (tx("Bağımsız inceleme", "Independent review"), settings.review_model or off),
-                    (tx("Proje performansı", "Project performance"), str(get_workspace())),
-                    (tx("Dinamik LM Studio yükleme", "Dynamic LM Studio loading"), "ON" if settings.dynamic_load else off),
-                    (tx("Uzun süreli bellek", "Long-term memory"), "ON" if settings.long_memory else off),
-                    (tx("Başarısız doğrulamada geri al", "Rollback on failed verification"), "ON" if settings.auto_rollback else off),
-                ])
-                model_choice = dashboard.choose(
-                    tx("YEREL MODEL", "LOCAL MODEL"),
-                    model_options,
-                    show_logo=False,
-                )
-                if model_choice is not None:
-                    if model_choice == len(models):
-                        edit_model_parameters(orchestrator, ui, dashboard)
-                    elif model_choice == len(models) + 1:
-                        save_model_settings({name: getattr(settings, name) for name in
-                                             ("model", "auto_model", "fallback_model", "review_model",
-                                              "dynamic_load", "long_memory", "auto_rollback")})
-                    elif model_choice == len(models) + 2:
-                        settings.auto_model = not settings.auto_model
-                        orchestrator.explicit_model = False
-                    elif model_choice in (len(models) + 3, len(models) + 4):
-                        field = "fallback_model" if model_choice == len(models) + 3 else "review_model"
-                        selected = dashboard.choose(model_options[model_choice][0],
-                                                    [(off, "")] + models, show_logo=False)
-                        if selected is not None:
-                            setattr(settings, field, models[selected - 1][0] if selected else "")
-                    elif model_choice == len(models) + 5:
-                        dashboard.message(model_options[model_choice][0], performance(
-                            get_workspace(), RUNS, orchestrator.resource_probe(), ui.language))
-                    elif model_choice >= len(models) + 6:
-                        field = ("dynamic_load", "long_memory", "auto_rollback")[model_choice - len(models) - 6]
-                        setattr(settings, field, not getattr(settings, field))
-                    else:
-                        orchestrator.select_model(models[model_choice][0])
-                        settings.auto_model = False
-                        orchestrator.explicit_model = True
-            except (OSError, RuntimeError, ValueError) as exc:
-                dashboard.message(tx("MODEL HATASI", "MODEL ERROR"), [str(exc)])
+            model_menu(orchestrator, ui, dashboard)
         elif choice == 4:
-            profile_names = list(PROFILES)
-            profile_choice = dashboard.choose(
-                tx("ORKESTRASYON PROFİLİ", "ORCHESTRATION PROFILE"),
-                [
-                    (f"{PROFILES[name][0] if ui.language == 'tr' else name.title()} · {PROFILES[name][1]} {tx('ajan', 'agents')}", f"{PROFILES[name][2]} {tx('tartışma', 'debates')} · {PROFILES[name][3]} {tx('düzeltme', 'repairs')} · {PROFILES[name][4]:g} {tx('saat', 'hours')}")
-                    for name in profile_names
-                ] + [(tx("Özel ayarları düzenle", "Edit custom settings"), tx("Ajan, tartışma, düzeltme, araç, yeniden deneme ve süre", "Agents, debates, repairs, tools, retries, and duration"))],
-                show_logo=False,
-            )
-            if profile_choice is not None:
-                if profile_choice == len(profile_names):
-                    edit_orchestration_profile(orchestrator, ui, dashboard)
-                else:
-                    orchestrator.apply_profile(profile_names[profile_choice])
+            profile_menu(orchestrator, ui, dashboard)
         elif choice == 5:
             dashboard.clear()
             if command_shell(orchestrator, ui, return_to_menu=True) == "exit":
                 return
         elif choice == 6:
-            settings = orchestrator.settings
-            recommended = model_recommendation()["recommended"]
-            dashboard.message(tx("SİSTEM DURUMU", "SYSTEM STATUS"), [
-                f"Model: {settings.model}", f"Workspace: {get_workspace()}",
-                f"num_ctx: {settings.context_size} · temperature: {settings.temperature:g} · think: {'on' if settings.think else 'off'}",
-                tx(
-                    f"Önerilen model: {recommended['name']} · yaklaşık {recommended['download_gb']:g} GB",
-                    f"Recommended model: {recommended['name']} · about {recommended['download_gb']:g} GB",
-                ),
-                tx(f"Ajan sınırı: {settings.max_agents}", f"Agent limit: {settings.max_agents}"),
-                tx(f"Tartışma turu: {settings.debate_rounds}", f"Debate rounds: {settings.debate_rounds}"),
-                tx(f"Düzeltme turu: {settings.repair_rounds}", f"Repair rounds: {settings.repair_rounds}"),
-                tx(
-                    f"Yürütme: {settings.execution_mode} · paralel sınır: {settings.max_parallel_agents or 'otomatik'}",
-                    f"Execution: {settings.execution_mode} · parallel cap: {settings.max_parallel_agents or 'automatic'}",
-                ),
-                tx(f"Azami aktif süre: {settings.max_hours:g} saat", f"Maximum active duration: {settings.max_hours:g} hours"),
-                tx("Yerel token sınırı: yok", "Local token limit: unlimited"),
-                tx(f"Orkestra kaynağı: {settings.orchestra_resource_profile} · yerel eşzamanlılık 1",
-                   f"Orchestra resource: {settings.orchestra_resource_profile} · local concurrency 1"),
-                tx(f"Proje komutları: {'izinli' if settings.trust_project_commands else 'onay gerekli'}",
-                   f"Project commands: {'allowed' if settings.trust_project_commands else 'approval required'}"),
-                tx(f"Bulut maliyet koruması: {settings.cloud_token_budget:,} token", f"Cloud cost guard: {settings.cloud_token_budget:,} tokens"),
-                tx(f"İnternet araştırması: {'açık' if settings.internet_enabled else 'kapalı'}", f"Internet research: {'on' if settings.internet_enabled else 'off'}"),
-                tx(
-                    f"Bulut: {settings.cloud_provider}/{settings.cloud_model} (görev başına izin)" if settings.cloud_enabled else "Bulut: kapalı",
-                    f"Cloud: {settings.cloud_provider}/{settings.cloud_model} (per-task consent)" if settings.cloud_enabled else "Cloud: off",
-                ),
-            ])
+            system_settings(orchestrator, ui, dashboard)
         elif choice == 7:
             try:
                 setup_cloud(orchestrator, ui, dashboard)
@@ -4795,6 +5046,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
     args = parser.parse_args(argv)
+    egress.install(MEMORY / "egress.jsonl")  # /network lists every connection beyond this computer
     explicit_dynamic = args.dynamic_load
     try:
         if args.discover and (args.staged or FILE.search(" ".join(args.task or []))):
@@ -5155,6 +5407,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator = Orchestrator(
             settings, event=ui.event, cloud_budget_handler=ui.request_cloud_budget,
         )
+        orchestrator.terminal_read_only = args.read_only
         orchestrator.forced_skills = args.skill[:3]
         orchestrator.explicit_model = bool(args.model)
         orchestrator.explicit_dynamic = explicit_dynamic
@@ -5178,7 +5431,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.long_memory=False
         if args.auto_mode or args.cloud_coder:
             orchestrator.cloud_budget_handler = None
-        orchestrator.recover_tools = args.recover_tools
+        orchestrator.recover_tools = args.recover_tools or (
+            not args.task and args.resume is None and (args.shell or interactive_terminal()))
         orchestrator.low_memory = args.low_memory
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
         orchestrator.counterexamples = args.counterexamples
@@ -5471,7 +5725,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             if MANAGED_INSTALL and settings.internet_enabled and interactive_terminal():
                 from modai.updates import notice
                 orchestrator.update_notice = notice(DATA_ROOT, settings.language)
-            command_shell(orchestrator, ui)
+            if command_shell(orchestrator, ui, return_to_menu=interactive_terminal()) == "menu":
+                try:
+                    dashboard_loop(orchestrator, ui, Dashboard(not args.no_color, language=settings.language))
+                except EOFError:
+                    Dashboard.clear()
         return 0
     except (OSError, RuntimeError, ValueError, TimeoutError, SyntaxError, subprocess.TimeoutExpired, json.JSONDecodeError, sqlite3.Error, httpx.HTTPError) as exc:
         print(f"HATA: {exc}", file=sys.stderr)
