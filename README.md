@@ -16,17 +16,21 @@
 
 MODAI turns a local GGUF via llama.cpp, an Ollama model or an LM Studio model into a practical coding harness that inspects the real project, edits files atomically, runs deterministic quality gates, repairs current failures in the same session, and resumes from an append-only transcript. It is designed for Apple Silicon laptops, stays local by default, and keeps the older multi-agent orchestra behind an explicit compatibility mode.
 
+**[Watch the MODAI story on YouTube (6:10)](https://www.youtube.com/watch?v=yj7Tk1TapjE)** · English narration with English and Turkish subtitles.
+
+[![Watch the MODAI story (6:10)](https://img.youtube.com/vi/yj7Tk1TapjE/maxresdefault.jpg)](https://www.youtube.com/watch?v=yj7Tk1TapjE)
+
+Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why one persistent coder became the default and how MODAI checks a patch before delivery. Since the video, [v6.7 has added verified project replay](docs/experiments/project-replay.md).
+
+[Install on macOS](#install-modai-on-macos) · [Latest release](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest) · [Türkçe kullanım](#gece-modu-ve-yerel-kodlama)
+
 **Code Virtuoso** owns the edits. Adaptive Orchestra adds read-only research and review. You can also request up to four planning roles or explicitly authorize a cloud model to write code.
 
-[Verified repairs and measurements](docs/experiments/completion.md) · [Multiple agents and cloud APIs](#optional-cloud-assistance) · [Türkçe kullanım](#gece-modu-ve-yerel-kodlama)
+[Verified repairs and measurements](docs/experiments/completion.md) · [Multiple agents and cloud APIs](#optional-cloud-assistance)
 
 [GitHub](https://github.com/WeAreTheArtMakers/modAI-local) · [We Are The Art Makers](https://wearetheartmakers.com) · [Architecture](docs/HARNESS_ARCHITECTURE.md) · [4.x migration](docs/MIGRATION_FROM_ORCHESTRATOR.md)
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
-
-The eight chapters cover macOS installation, local models, Auto Mode, Studio, parallel tests, recovery, cloud review and patch inspection. The tutorial uses English speech synthesized locally with Kokoro. Choose **TR** for Turkish instructions and automatic Turkish subtitles. The player keeps your position across language changes when the browser permits session storage. The terminal language can be set independently with `modai --language en` or `modai --language tr`.
-
-[![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
 ## MODAI 6.7.0 · Neural Memory Engine learns from delivered repairs
 
@@ -292,6 +296,12 @@ modai
 The installer runs under your macOS account. It downloads a checked copy of uv, Python 3.12, locked packages and ripgrep. It leaves your model library alone. For local use, start LM Studio or Ollama, or provide a GGUF with llama.cpp installed. Git is needed for isolated tasks. Install Apple command line tools with `xcode-select --install` if Git is missing. For browser checks, install Chromium once with `"$HOME/.local/share/modai/current/.venv/bin/python" -m playwright install chromium`.
 
 **Compatibility.** Tested on an Apple Silicon Mac. The Intel download path is included and awaits hardware testing. The shell installer has no Apple signature or notarization. If macOS warns you, stop and verify the official release and SHA-256. See [Apple’s guidance](https://support.apple.com/en-us/102445). [Sentinel](https://github.com/alienator88/Sentinel) is an optional third-party utility. It cannot verify the publisher. Keep system protections enabled. A network connection is needed for installation. The installer refuses to replace a different command at `~/.local/bin/modai`. If you use a source checkout, keep updating that checkout with Git or move its launcher aside before switching. Set `MODAI_NO_PROFILE=1` in the installer environment to manage PATH yourself.
+
+### Installation video
+
+The [2:08 setup guide](https://wearetheartmakers.github.io/modAI-local/#video) covers macOS installation, local models, Auto Mode, Studio, parallel tests, recovery, cloud review and patch inspection. The tutorial uses English speech synthesized locally with Kokoro. Choose **TR** for Turkish instructions and automatic Turkish subtitles. The player keeps your position across language changes when the browser permits session storage. The terminal language can be set independently with `modai --language en` or `modai --language tr`.
+
+[![MODAI video guide](site/cover-en.jpg)](https://wearetheartmakers.github.io/modAI-local/#video)
 
 ### Update MODAI
 
@@ -1007,6 +1017,8 @@ python -m scripts.benchmark_cloud --transport cli --allow-cloud
 The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-opus-5-5` without attaching your project. It checks generated code in a limited child process. Run it in a disposable environment. Compare request time, reported tokens, 38 functional checks, the same checks with only the allowed builtins and three extra invalid inputs. Check `model_confirmed` before attributing results to a model. [Measured CLI results and limits](docs/experiments/timeout-retry.md).
 
 ## Gece modu ve yerel kodlama
+
+[**MODAI’nin hikâyesini YouTube’da izle (6:10)**](https://www.youtube.com/watch?v=yj7Tk1TapjE&cc_load_policy=1&cc_lang_pref=tr) · İngilizce anlatım, Türkçe ve İngilizce altyazı. Video ilk fikirden 6.6’ya kadar geçen 93 günü anlatıyor. [6.7’de eklenen proje belleğini incele](docs/experiments/project-replay.md) veya [macOS kurulumuna geç](#macos-için-hızlı-kurulum).
 
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
