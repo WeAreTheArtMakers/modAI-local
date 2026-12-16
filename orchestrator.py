@@ -38,11 +38,13 @@ from review_policy import normalize_review, security_review_needed
 from task_sources import reference_urls, fetch_reference
 from artifact_writer import decode_artifacts
 from modai import __version__ as HARNESS_VERSION
-from modai.interactive import (answer_live, ask_local, ask_project, ensure_model, failed_before_inference,
-                               greeting, lm_status, needs_execution, pending_runs, receipt, render_ledger,
-                               request_intent, resume_greeting, run_changes, run_marks, undo_run)
+from modai.interactive import (about_text, answer_live, ask_local, ask_project, ensure_model,
+                               failed_before_inference, greeting, lm_status, loaded_context, needs_execution,
+                               pending_runs, receipt, render_ledger, request_intent, resume_greeting,
+                               run_changes, run_marks, undo_run)
 from modai.core.harness import CodingHarness
 from modai import egress
+from modai.live import live_kind
 from modai.core.checkpoints import Checkpoints, UndoJournal
 from modai.core.knowledge import Knowledge
 from modai.core.context import ContextManager
@@ -300,6 +302,10 @@ class TerminalUI:
         self._pending_tool_message = None
         self._pending_tool_count = 0
 
+    def request(self, text: str) -> None:
+        """Repeat the request above its answer: the task editor clears the screen."""
+        print("\n" + self.style(self.t("sen ›", "you ›"), "bold") + " " + " ".join(text.split()), flush=True)
+
     def final(self, text: str, status: str | None = None) -> None:
         self._stop_activity()
         self._flush_tool_event()
@@ -369,7 +375,7 @@ class TerminalUI:
                         if self.expanded:
                             for detail in self._details:
                                 print('    ' + detail[:max(10, shutil.get_terminal_size().columns-6)])
-                hint = self.t('d: ayrıntı', 'd: details')
+                hint = self.t('d: ayrıntı · Ctrl+C durdur', 'd: details · Ctrl+C stop')
                 line = f"{frames[index % len(frames)]} {message} · {elapsed:.1f}s · {self._progress} · {hint}"
                 width = max(20, shutil.get_terminal_size((100, 30)).columns - 3)
                 if len(line) > width:
@@ -1482,8 +1488,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state['active_skills'] = sorted(set(state.get('active_skills', [])) | {str(data.get('name'))})
             self._last_active_skills = list(state['active_skills'])
         elif event.kind == 'skill_discovered':
+            # A broken skill file is the same on every run: say so once per session, not before every answer.
+            shown = self.__dict__.setdefault('_skill_notices', set())
             for diagnostic in data.get('diagnostics', []):
-                self.event('warn', 'SKILL ' + diagnostic['detail'])
+                if diagnostic['detail'] not in shown:
+                    shown.add(diagnostic['detail'])
+                    self.event('warn', 'SKILL ' + diagnostic['detail'] + (self.t(
+                        ' · yok sayıldı · /skills', ' · ignored · /skills')
+                        if diagnostic.get('verdict') == 'FAIL' else ''))
         elif event.kind == 'skill_error':
             self.event('error', f"SKILL {data.get('name')}: {data.get('error')}")
         elif event.kind == 'context_usage':
@@ -3900,6 +3912,7 @@ HELP_TR = """Komutlar:
   /agents                  Uzman ajan kataloğu
   /ask SORU                Seçili yerel modele sor · araç ve dosya erişimi yok
   /web SORU                Web'de ara · kaynaklı ve sayıları denetlenmiş yanıt
+  /görev GÖREV             İsteği soru değil görev olarak çalıştır · dosyaları değiştirebilir
   /geri-al [KOŞU_ID]       Görevin yazdığı dosyaları görev öncesine döndür
   /ağ                      Bu oturumda bilgisayar dışına açılan bağlantılar
   /settings                Düzenlenebilir sistem durumu ve ayarlar
@@ -3951,6 +3964,7 @@ HELP_EN = """Commands:
   /agents                  Specialist agent catalog
   /ask QUESTION            Ask the selected local model without tools or files
   /web QUESTION            Search the web · cited answer with checked numbers
+  /task TASK               Run the request as a task, not a question · may edit files
   /undo [RUN_ID]           Restore the files a run wrote to their state before it
   /network                 Connections opened beyond this computer this session
   /settings                Interactive status and settings
@@ -4058,7 +4072,7 @@ def save_model_settings(updates: dict[str, Any]) -> None:
 
 
 SETTING_PRESETS: dict[str, tuple[tuple[Any, str, str], ...]] = {
-    "context_size": ((4096, "hızlı · kısa görevler", "fast · short tasks"),
+    "context_size": ((4096, "hızlı · sohbet için · kod görevine dar", "fast · for chat · tight for coding"),
                      (8192, "16 GB için dengeli", "balanced for 16 GB"),
                      (16384, "daha geniş · daha yavaş", "broader · slower"),
                      (32768, "büyük projeler · 32 GB+", "large projects · 32 GB+"),
@@ -4086,11 +4100,22 @@ SETTING_PRESETS: dict[str, tuple[tuple[Any, str, str], ...]] = {
 }
 
 
-def setting_presets(name: str, current: Any, tx: Callable[[str, str], str]) -> list[tuple[str, str]]:
+def output_limit(context: int) -> int:
+    """The largest reply limit that leaves the prompt half of the window."""
+    return context // 2
+
+
+def setting_presets(name: str, current: Any, tx: Callable[[str, str], str],
+                    context: int | None = None) -> list[tuple[str, str]]:
     """Common values as a picker, so no setting requires typing a number."""
     def text(value: Any) -> str:
         return f"{value:g}" if isinstance(value, float) else str(value)
-    rows = [(text(value), tx(tr, en)) for value, tr, en in SETTING_PRESETS.get(name, ())]
+    def note(value: Any, tr: str, en: str) -> str:
+        # The reply shares the window with the prompt: a limit above half of num_ctx can never be used.
+        if name == "model_max_output_tokens" and context and value > output_limit(context):
+            return tx(f"num_ctx {context} için fazla", f"too large for num_ctx {context}")
+        return tx(tr, en)
+    rows = [(text(value), note(value, tr, en)) for value, tr, en in SETTING_PRESETS.get(name, ())]
     if text(current) not in {label for label, _ in rows}:
         rows.insert(0, (text(current), tx("mevcut", "current")))
     return [(label, (note + " · " if note else "") + tx("mevcut", "current")) if label == text(current)
@@ -4105,9 +4130,15 @@ def edit_settings(orchestrator, ui, dashboard, *, model: bool) -> None:
     if model:
         title = tx("MODEL PARAMETRELERİ", "MODEL PARAMETERS")
         names = ["context_size", "temperature", "model_timeout_seconds", "model_retries", "model_max_output_tokens"]
-        footer = [tx("16 GB için 8192 dengeli. Etkin bağlamı model de sınırlayabilir.",
-                     "8192 suits 16 GB. The loaded model can also limit context.")]
+        footer = [tx("num_ctx = istem + yanıt. model_max_output, num_ctx'in yarısını geçemez.",
+                     "num_ctx = prompt + reply. model_max_output cannot exceed half of num_ctx."),
+                  tx("MODAI her turda en çok 768–2048 token üretir. 16 GB için 8192 / 2048 dengeli.",
+                     "MODAI writes at most 768–2048 tokens a turn. 8192 / 2048 suits 16 GB.")]
         if settings.model.startswith(LM_PREFIX):
+            loaded = loaded_context(orchestrator)
+            if loaded:
+                footer.append(tx(f"LM Studio bu modeli {loaded} bağlamla yükledi; MODAI bundan fazlasını kullanamaz.",
+                                 f"LM Studio loaded this model with {loaded} context; MODAI cannot use more."))
             footer.append(tx("Bellekte tutma ve düşünme ayarları LM Studio'da.", "Set idle TTL and reasoning in LM Studio."))
         elif not settings.model.startswith(CPP_PREFIX):
             names.extend(["keep_alive", "think"])
@@ -4150,6 +4181,14 @@ def edit_settings(orchestrator, ui, dashboard, *, model: bool) -> None:
             selected = index
             if index >= len(names):
                 draft.validate()
+                if model and draft.model_max_output_tokens > output_limit(draft.context_size):
+                    raise ValueError(tx(
+                        f"model_max_output {draft.model_max_output_tokens}, num_ctx {draft.context_size} değerinin "
+                        f"yarısını geçemez: yanıt istemle aynı pencereyi paylaşır. En fazla "
+                        f"{output_limit(draft.context_size)} seçin veya num_ctx'i büyütün.",
+                        f"model_max_output {draft.model_max_output_tokens} cannot exceed half of num_ctx "
+                        f"{draft.context_size}: the reply shares the window with the prompt. Choose at most "
+                        f"{output_limit(draft.context_size)} or raise num_ctx."))
                 updates = {name: getattr(draft, name) for name in names}
                 if index > len(names):
                     save_model_settings({**({"model": settings.model} if model else {}), **updates})
@@ -4166,7 +4205,7 @@ def edit_settings(orchestrator, ui, dashboard, *, model: bool) -> None:
                     continue
                 value = values[chosen]
             else:
-                presets = setting_presets(name, current, tx)
+                presets = setting_presets(name, current, tx, context=draft.context_size)
                 picked = dashboard.choose(
                     labels.get(name, name), presets + [(tx("Özel değer yaz…", "Type a custom value…"), rows[index][1])],
                     selected=next((i for i, (label, _) in enumerate(presets) if label == display(current)), 0),
@@ -4293,6 +4332,12 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
         if web or (intent == "live" and state is None):
             # Current facts come from named sources; no run, no file access, no guessed numbers.
             return answer_live(agent, ui, dashboard, task, "web" if web else None)
+        if intent == "about" and state is None:
+            # Who MODAI is and how to use it: known facts, instantly, without a model's guess.
+            ui.final(about_text(agent, ui), "completed")
+            ui.event("hint", tx("MODAI yanıtı · model kullanılmadı · dosyalara dokunulmadı",
+                                "MODAI answer · no model used · no files touched"))
+            return True
         chat = ask or intent == "chat"
         if chat and state and not agent.explicit_model:
             model = agent.settings.model
@@ -4305,12 +4350,18 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                 resume_greeting(agent, ui, folder, state)
             else:
                 ui.final(ask_local(agent, ui, task).content, "completed")
+                if ask and live_kind(task) not in (None, "clock"):
+                    ui.event("warn", tx(
+                        "Bu soru güncel veri istiyor; yerel model tahmin etmiş olabilir. Kaynaklı yanıt için "
+                        "soruyu /ask olmadan yazın veya /web SORU kullanın.",
+                        "This question needs current data; the local model may have guessed. For a sourced "
+                        "answer, ask without /ask or use /web QUESTION."))
                 if not ask:
                     ui.event("hint", tx(
-                        "Genel soru olarak yanıtlandı · dosyalara dokunulmadı · projede çalışmak için "
-                        "görevi açıkça yazın, ör. \"app.py'deki hatayı düzelt\"",
-                        "Answered as a general question · no files touched · to work on the project, "
-                        "state the task, e.g. \"fix the bug in app.py\""))
+                        "Genel soru olarak yanıtlandı · dosyalara dokunulmadı · görev için ne yapılacağını "
+                        "yazın, ör. \"app.py'deki hatayı düzelt\", ya da /görev GÖREV",
+                        "Answered as a general question · no files touched · for a task, say what to do, "
+                        "e.g. \"fix the bug in app.py\", or /task TASK"))
             return True
         if intent == "inspect" and state is None and not needs_execution(task):
             reply, used = ask_project(agent, ui, task)
@@ -4337,6 +4388,7 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
         ui.event("error", str(exc))
     except KeyboardInterrupt:
         print()
+        ui.event("warn", tx("Durduruldu (Ctrl+C) · değişen dosyalar makbuzda", "Stopped (Ctrl+C) · changed files are in the receipt"))
     return True
 
 
@@ -4372,6 +4424,12 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 interactive_request(orchestrator, ui, editor, value.strip(), ask=True)
             else:
                 print(ui.t("Örnek › /ask Python nedir?", "Example › /ask What is Python?"))
+        elif command in {"/görev", "/task"}:
+            if value.strip():
+                interactive_request(orchestrator, ui, editor, value.strip(), force_task=True)
+            else:
+                print(ui.t("Örnek › /görev kahve dükkanı için tek sayfalık site",
+                           "Example › /task one-page site for a coffee shop"))
         elif command in {"/geri-al", "/undo"}:
             try:
                 undo_run(orchestrator, ui, editor, value.strip())
@@ -4809,6 +4867,7 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
             task = dashboard.edit_task()
             if task:
                 dashboard.clear()
+                ui.request(task)
                 ask, web = task.startswith("/ask "), task.startswith("/web ")
                 if interactive_request(orchestrator, ui, dashboard, task[5:] if ask or web else task,
                                        ask=ask, web=web, write_allowed=True) and interactive_terminal():

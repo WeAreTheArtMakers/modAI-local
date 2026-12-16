@@ -20,13 +20,69 @@ from runtime_context import get_workspace, internet_enabled, set_internet_enable
 from tui import interactive_terminal
 
 
+_GREETING_WORDS = ("merhaba", "merhabalar", "selam", "selamlar", "günaydın", "hello")
+_GREETING_SHORT = {"mrb", "slm", "sa", "selamün", "hi", "hey", "hello", "hola"}
+_GREETING_PHRASE = re.compile(r"(?:iyi\s+(?:akşamlar|günler|geceler|sabahlar)|good\s+(?:morning|afternoon|evening))\b")
+_SMALL_TALK = re.compile(r"[,.!? ]*(?:modai)?[,.!? ]*(?:nasılsın(?:ız)?|naber|ne\s+haber|iyi\s+misin|"
+                         r"how\s+are\s+you)?[,.!? ]*")
+
+
+def _greeting_word(word):
+    """A greeting with at most one typo: "merhana", "meraba", "selm"."""
+    from difflib import SequenceMatcher
+    word = word.strip(",.!?…")
+    if word in _GREETING_SHORT:
+        return True
+    return len(word) >= 4 and any(SequenceMatcher(None, word, known).ratio() >= 0.8 for known in _GREETING_WORDS)
+
+
+def without_greeting(task):
+    """The request after an opening greeting: "merhana sen kimsin" → "sen kimsin"."""
+    text = " ".join(str(task).split())
+    phrase = _GREETING_PHRASE.match(text.casefold())
+    if phrase:
+        return text[phrase.end():].lstrip(" ,.!")
+    words = text.split(" ", 1)
+    if words[0] and _greeting_word(words[0].casefold()):
+        return (words[1] if len(words) > 1 else "").lstrip(" ,.!")
+    return text
+
+
 def greeting(task):
     # Never interpret a greeting followed by a coding instruction as small talk.
-    text = " ".join(task.casefold().strip(" \t\n.!?,…").split())
-    return bool(re.fullmatch(
-        r"(?:(?:merhaba(?:lar)?|selam(?:lar)?|günaydın|iyi akşamlar|hi|hello|hey)"
-        r"(?:[,! ]+)?(?:modai)?(?:[,! ]+)?(?:nasılsın(?:ız)?|how are you)?"
-        r"|nasılsın(?:ız)?|how are you)", text))
+    text = " ".join(str(task).casefold().strip(" \t\n.!?,…").split())
+    rest = without_greeting(text)
+    if rest == text and not re.fullmatch(r"nasılsın(?:ız)?|naber|ne haber|how are you", text):
+        return False
+    return bool(_SMALL_TALK.fullmatch(rest))
+
+
+# Questions about MODAI itself. MODAI answers them from facts it knows, never a
+# small model's guess ("I'm a deep learning model", "Sen kendi kendini kullanabilirim").
+_ABOUT = re.compile(
+    r"\b(?:sen|siz)\s+(?:kim(?:sin|siniz)?|nesin(?:iz)?)\b|\bkimsin(?:iz)?\b|\bnesin(?:iz)?\b"
+    r"|\b(?:seni|sizi)\s+(?:kim|kimler|hangi\s+\w+)\s+(?:yarat|yap|geliştir|eğit|üret|yaz|kodla|tasarla)\w*"
+    r"|\bkim(?:ler)?\s+(?:yarat|yap|geliştir|eğit|üret|yaz|kodla|tasarla)\w*\s+(?:seni|sizi|modai\w*)"
+    r"|\bmodai\S*\s+kim(?:ler)?\s+(?:yarat|yap|geliştir|eğit|üret|yaz|kodla|tasarla)\w*"
+    r"|\b(?:seni|sizi|modai\S*)\s+(?:nasıl|ne\s+için|neden)\s+kullan\w*"
+    r"|^(?:peki\s+|şimdi\s+)?(?:nasıl|ne\s+için)\s+kullan(?:ırım|ılır|abilirim|malıyım|acağım)\W*$"
+    r"|\bne(?:ler)?\s+yapabilir(?:sin|siniz)\b|\bne\s+işe\s+yarı?(?:yor)?(?:sun|arsın)\b"
+    r"|\bkendini(?:zi)?\s+tanıt\w*|\b(?:adın|ismin)\s+ne\b"
+    r"|\bhangi\s+model(?:sin|siniz|i\s+kullanıyorsun\w*|le\s+çalışıyorsun\w*)"
+    r"|^(?:yardım|help|komutlar)\W*$|\bmodai\s+(?:nedir|ne\s+(?:yapar|işe\s+yarar)|nasıl\s+kullanılır)"
+    r"|\bwho\s+(?:are|made|created|built|developed|trained)\s+you\b|\bwhat\s+are\s+you\b"
+    r"|\bwhat\s+can\s+you\s+do\b|\bhow\s+(?:do|can|should)\s+i\s+use\s+(?:you|modai|this)\b"
+    r"|\bwhat\s+is\s+modai\b|\bintroduce\s+yourself\b|\byour\s+name\b|\bwhich\s+model\s+are\s+you\b",
+    re.I)
+
+
+def about_request(task):
+    """True when the request asks who MODAI is or how to use it, and gives no other work."""
+    text = " ".join(without_greeting(task).split())
+    if not _ABOUT.search(text):
+        return False
+    rest = _ABOUT.sub(" ", text)
+    return not (_CHANGE.search(rest) or _FILE_NAME.search(rest) or live.live_kind(rest))
 
 
 _CHANGE = re.compile(
@@ -40,7 +96,10 @@ _HOW_TO = re.compile(r"\b(?:nasıl|how\s+(?:do|can|to|should|would)|ne\s+zaman|w
 _QUESTION = re.compile(
     r"\?\s*$|^(?:ne|neden|niçin|niye|nasıl|hangi|kaç|kim|nerede|what|why|how|which|when|who|where|"
     r"is|are|does|do|can|explain|describe)\b|\b(?:nedir|ne\s+demek|ne\s+işe\s+yarar|açıkla|anlat|"
-    r"farkı|difference|meaning)\w*", re.I)
+    r"farkı|difference|meaning)\w*"
+    # Turkish asks with a question word anywhere or a question particle: "seni kim yaptı", "doğru mu".
+    r"|\b(?:kim|kime|kimi|kimin|neden|niçin|niye|nasıl|hangi\w*|nerede|nereye|ne\s+zaman)\b"
+    r"|\bm[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y[ıi]m|y[ıi]z|d[ıi]r)?\b", re.I)
 _PROJECT = re.compile(
     r"\b(?:proje\w*|klasör\w*|dizin\w*|dosya\w*|kod(?:u|da|daki|un|lar\w*)?\b|repo\w*|depo\w*|"
     r"workspace|fonksiyon\w*|sınıf\w*|test\w*|bura\w*|bu(?:nu|nda|ndaki)?\b|mevcut|"
@@ -59,23 +118,30 @@ _ARTIFACT = re.compile(r"\b(?:uygulama\w*|app\b|apps\b|site\w*|sayfa\w*|pages?\b
 _LIGHT = re.compile(r"\b(?:yap\w*|hazırla\w*|yaz(?:ar\s+m[ıi]s[ıi]n|abilir\s+mi|)\b|çevir\w*|dönüştür\w*|"
                     r"convert\w*)", re.I)
 _ANSWER = re.compile(r"\b(?:söyle\w*|bildir\w*|tavsiye\w*|öner(?:ir|isin|ebilir)\w*|tell\s+me|show\s+me)\b", re.I)
+# The request speaks to the assistant, not about a deliverable: "sen ne düşünüyorsun".
+_ADDRESSED = re.compile(r"\b(?:sen|seni|sana|senin|sende|siz|sizi|size|sizin|kendin\w*|you|your)\b", re.I)
 _READ_ONLY = re.compile(r"salt\s+okunur|dosya(?:lara)?\s+dokunma|değişiklik\s+yapma|read[- ]only|"
                         r"do\s+not\s+(?:modify|change)|don't\s+(?:modify|change)|without\s+changing", re.I)
 
 
 def request_intent(task):
-    """chat · live · inspect · change. Only an explicit change request receives write access.
+    """about · chat · live · inspect · change. Only an explicit change request receives write access.
 
+    about: who MODAI is and how to use it; MODAI answers from its own facts.
     live: the answer depends on today's data (weather, rates, news, the clock),
     which a local model cannot know; MODAI fetches it instead of starting a run.
-    Statements without a recognised verb keep the historical default (change),
-    so terse build briefs such as "coffee shop landing page" still work.
+    A statement without a recognised verb starts a run only when it names
+    something to build ("coffee shop landing page"); anything else is answered
+    as a question, because a wrong answer costs seconds and a wrong run edits files.
     """
     text = " ".join(str(task).split())
     if not text:
         return "chat"
     if greeting(text):
         return "chat"
+    if about_request(text):
+        return "about"
+    text = without_greeting(text) or text
     named = bool(_PROJECT.search(text) or _FILE_NAME.search(text))
     project = named or bool(_EXAMINE.search(text))
     if _READ_ONLY.search(text):
@@ -91,7 +157,9 @@ def request_intent(task):
         return "change"
     if project:
         return "inspect"
-    return "chat" if question else "change"
+    if question or _ADDRESSED.search(text):
+        return "chat"
+    return "change" if _ARTIFACT.search(text) else "chat"
 
 
 def failed_before_inference(state):
@@ -131,6 +199,20 @@ def catalog(agent):
         return client.list()["models"]
     finally:
         client.http.close()
+
+
+def loaded_context(agent):
+    """The context LM Studio loaded the selected model with, or None. A short timeout: this only labels a menu."""
+    client = LMStudioClient(agent.settings.lmstudio_host, timeout=3)
+    try:
+        for row in client.list()["models"]:
+            if row["model"] == agent.settings.model and row.get("loaded"):
+                return row.get("context")
+    except (LMStudioError, httpx.HTTPError, OSError, KeyError, TypeError):
+        pass
+    finally:
+        client.http.close()
+    return None
 
 
 def lm_status(agent, tx):
@@ -278,16 +360,67 @@ def _generate(agent, ui, messages, max_tokens=1024):
     return reply
 
 
+def model_label(model):
+    """"lmstudio:qwen…" → ("qwen…", "LM Studio")."""
+    for prefix, runtime in (("lmstudio:", "LM Studio"), ("llamacpp:", "llama.cpp"), ("cloud:", "cloud")):
+        if model.startswith(prefix):
+            return model[len(prefix):], runtime
+    return model, "Ollama"
+
+
+def about_text(agent, ui):
+    """Who MODAI is and how to use it, from facts MODAI holds: no model, no guess."""
+    settings = agent.settings
+    name, runtime = model_label(settings.model)
+    online = settings.internet_enabled and internet_enabled()
+    rows = ui.t(
+        [("Görev", "Ne yapılacağını açıkça yazın: \"app.py'deki hatayı düzelt\", "
+                   "\"basit bir hesap makinesi sayfası oluştur\" · /görev GÖREV"),
+         ("Proje sorusu", "\"bu proje ne yapıyor?\" · dosyaları okur, hiçbirini değiştirmez"),
+         ("Genel soru", "\"Python'da liste nedir?\" veya /ask SORU"),
+         ("Güncel bilgi", "\"Kadıköy hava durumu\" · \"100 dolar kaç TL\" · /web SORU"),
+         ("Güvence", "her yanıtın altında makbuz · /geri-al son görevi geri alır · /ağ bağlantıları listeler")],
+        [("Task", "say what to do: \"fix the bug in app.py\", \"create a simple calculator page\" · /task TASK"),
+         ("Project question", "\"what does this project do?\" · reads files, changes none"),
+         ("General question", "\"what is a list in Python?\" or /ask QUESTION"),
+         ("Current facts", "\"weather in London\" · \"100 dollars in euros\" · /web QUESTION"),
+         ("Assurance", "a receipt under every answer · /undo reverts the last task · /network lists connections")])
+    width = max(len(label) for label, _ in rows)
+    return "\n".join([
+        ui.t("Ben MODAI: bu bilgisayarda çalışan yerel kodlama asistanıyım. "
+             "We Are The Art Makers (WATAM) tarafından geliştirildim.",
+             "I am MODAI, a local coding assistant running on this computer, "
+             "built by We Are The Art Makers (WATAM)."),
+        ui.t(f"Yanıtları şu an {runtime} üzerindeki {name} modeli üretiyor. MODAI bu modeli yönetir, "
+             "sonuçlarını doğrular ve dosyalarınızı korur.",
+             f"Answers currently come from the {name} model on {runtime}. MODAI directs it, checks its "
+             "results and protects your files."),
+        ui.t("Klasör", "Folder") + f": {get_workspace()} · internet: "
+        + (ui.t("açık", "on") if online else ui.t("kapalı", "off")) + ui.t(" · bulut: ", " · cloud: ")
+        + (ui.t("izinle", "with consent") if settings.cloud_enabled else ui.t("kapalı", "off")),
+        "",
+        ui.t("Nasıl kullanılır", "How to use"),
+        *(f"  {label.ljust(width)}  {text}" for label, text in rows),
+        ui.t("Tüm komutlar: /help", "All commands: /help"),
+    ])
+
+
 def ask_local(agent, ui, question):
     """Single local request. No repository, skills, cloud, tools or coding verdict."""
+    name, runtime = model_label(agent.settings.model)
+    # Short and in the second person: a 1.5B model turns longer instructions into the answer itself.
     return _generate(agent, ui, [
         {"role": "system", "content": ui.t(
-            "MODAI yerel sohbet asistanısın. Kısaca Türkçe yanıt ver. Dosyalara ve araçlara erişimin yok. "
-            + live.today_line("tr") + " Bilgin eğitim tarihinde kalmıştır: hava durumu, fiyat, haber veya son "
-            "sürüm gibi güncel bilgileri tahmin etme; bunun yerine kullanıcıya /web SORU yazmasını öner.",
-            "You are MODAI's local chat assistant. Answer briefly in English. You have no files or tools. "
-            + live.today_line("en") + " Your knowledge stops at your training date: never guess weather, "
-            "prices, news or latest versions; suggest /web QUESTION instead.")},
+            "Senin adın MODAI. We Are The Art Makers'ın geliştirdiği, bu bilgisayarda çalışan yerel kodlama "
+            f"asistanısın; yanıtları {runtime}'daki {name} modeli üretiyor. Kendinden bahsederken "
+            "\"Ben MODAI'yim\" de. Kısaca Türkçe yanıt ver. Dosyalara ve araçlara erişimin yok. "
+            + live.today_line("tr") + " Hava durumu, fiyat, haber veya son sürüm gibi güncel bilgileri "
+            "tahmin etme; /web SORU yazmayı öner.",
+            "Your name is MODAI, a local coding assistant built by We Are The Art Makers, running on this "
+            f"computer; the {name} model on {runtime} writes your answers. When you speak about yourself, say "
+            "\"I am MODAI\". Answer briefly in English. You have no files or tools. "
+            + live.today_line("en") + " Never guess weather, prices, news or latest versions; "
+            "suggest /web QUESTION.")},
         {"role": "user", "content": question},
     ])
 
