@@ -1,4 +1,6 @@
-# MODAI Local · 12–15 Aralık 2026 deney raporu
+# MODAI Local · 12–17 Aralık 2026 deney raporu
+
+[MODAI 6.8.0 · Gerçek terminalde süren sohbet, yanıt kaynağı ve modele sığan istek](conversation.md)
 
 [MODAI 6.7.0 · Boltons ve Inflection projelerinde doğrulanmış çözüm aktarımı](project-replay.md)
 

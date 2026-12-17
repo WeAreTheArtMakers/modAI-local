@@ -20,6 +20,7 @@ from modai.quality.project import ProjectVerifier, project_instructions, project
 from modai.tools.coding import (
     MODEL_WRITE_MAX_CHARS,
     CodingTools,
+    asks_rewrite,
 )
 from modai.tools.policy import Capabilities, ToolPolicy
 from modai.tools.registry import ToolRegistry
@@ -170,6 +171,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.contract = infer_contract(task, self.workspace)
         self.acceptance = acceptance_contract(task, self.workspace)
         self.coding_tools.sources = frozenset(self.contract.sources)
+        self.coding_tools.rewrite_allowed = asks_rewrite(self.task)
         self.reference_context = reference_context
         self.research_brief = ""
         self.project_memory = ""
@@ -232,6 +234,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.contract = infer_contract(self.task, self.workspace)
         self.acceptance = acceptance_contract(self.task, self.workspace)
         self.coding_tools.sources = frozenset(self.contract.sources)
+        self.coding_tools.rewrite_allowed = asks_rewrite(self.task)
         instructions = project_instructions(self.workspace)
         repo = project_snapshot(self.workspace, task=self.task, profile=self.privacy_profile)
         verification_hint = project_check_hint(self.workspace, (self.workspace / 'index.html').exists() or self.contract.static_site)

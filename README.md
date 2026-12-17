@@ -20,7 +20,7 @@ MODAI turns a local GGUF via llama.cpp, an Ollama model or an LM Studio model in
 
 [![Watch the MODAI story (6:10)](https://img.youtube.com/vi/yj7Tk1TapjE/maxresdefault.jpg)](https://www.youtube.com/watch?v=yj7Tk1TapjE)
 
-Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why one persistent coder became the default and how MODAI checks a patch before delivery. Since the video, [v6.7 has added verified project replay](docs/experiments/project-replay.md).
+Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why one persistent coder became the default and how MODAI checks a patch before delivery. Since the video, [v6.7 added verified project replay](docs/experiments/project-replay.md) and [v6.8 a terminal conversation that continues](docs/experiments/conversation.md).
 
 [Install on macOS](#install-modai-on-macos) · [Latest release](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest) · [Türkçe kullanım](#gece-modu-ve-yerel-kodlama)
 
@@ -32,9 +32,34 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
-## MODAI 6.7.0 · Neural Memory Engine learns from delivered repairs
+## MODAI 6.8.0 · A terminal conversation that continues and knows its sources
 
-[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.7.0) · [Reproduce the Boltons and Inflection experiments](docs/experiments/project-replay.md)
+[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.8.0) · [Terminal trials and limits](docs/experiments/conversation.md)
+
+**Ask, follow up, switch models and come back tomorrow without losing the thread.** Type `modai` in a project folder, choose New task and write a question. The answer stays on screen and the conversation continues below it.
+
+```text
+you › who are you?                       MODAI answers itself · no model, no files
+you › where did that answer come from?   from MODAI's record of the previous turn
+you › what does this project do?         read-only · sized for the context LM Studio loaded
+you › summarise that                     the previous answer, not the folder
+you › /keep on                           this folder's conversation, owner-only, secrets redacted
+you › /model                             marks a better-fitting installed model · offers to unload the old one
+```
+
+Only a request that names work starts a coding run. MODAI answers questions about itself, current facts and the project without touching files. Weather, exchange rates and the time come from named sources, and `/web` gives cited answers. Every answer ends with a receipt that names network use and changed files. MODAI rewrites a short follow-up to a live answer and shows the rewrite.
+
+Each request fits the smaller of `num_ctx` and the context the model was actually loaded with. If the engine still refuses, MODAI shows both token counts and retries once with the reported window. An answer cut at its length limit stays on screen, and `continue` asks for the rest. `/unload` frees a model's memory, and the next model continues the same conversation.
+
+In a coding run, MODAI refuses a full write that would discard most of an existing file unless the task asks for a rewrite. The model is told why and can make a targeted edit.
+
+Conversations stay in memory unless you type `/keep on` (Turkish `/hatırla aç`) in a folder. MODAI then keeps the last 12 turns in one owner-only file, with secrets redacted. The next time MODAI opens that folder, it restores turns up to 30 days old. `/keep off` deletes the file, and the strict privacy profile never writes one.
+
+A model suggestion names only an installed LM Studio model that fits in measured free memory plus the memory the loaded model would release. MODAI never loads a model by itself.
+
+## Reuse a verified repair across local models
+
+[Reproduce the 6.7 Boltons and Inflection experiments](docs/experiments/project-replay.md)
 
 **If a regression returns, MODAI can try the last verified correction before spending another model token.** Run Auto Mode in a clean, trusted Git project with a reproducible Python test. Describe the symptom in the language of your tests.
 
@@ -293,6 +318,8 @@ Every menu works with the arrow keys. Enter opens an item and Esc goes back one 
 Only a request that names work starts a coding session: a change verb such as fix, create or add, or something to build such as a landing page. Everything else is answered without touching files, including greetings with a typo. Questions about MODAI itself, such as who are you, who made you or how do I use you, get an instant answer from MODAI. That answer names the model in use, the folder and the network state and lists ways to use MODAI, without asking the model to guess. If your wording reads as a question, `/task TASK` runs it as a task. Press Ctrl+C to stop a running task; the receipt still lists the changed files and `/undo` takes them back.
 
 An answer does not end the conversation. A request typed under New task opens a conversation on the same screen; keep typing, and Esc returns to the menu. The local model sees the recent questions and answers, trimmed to fit its context window, so "why?" keeps its subject. A short follow-up to a live answer is rewritten into a full question and the rewrite is shown: after a forecast, "what about Ankara?", "tomorrow?" or "should I take an umbrella?" fetch the forecast again for the new place or day, and after an exchange rate "and euros?" or "and 250?" keep the other currency. Only the place, the days or the currencies reach the source, never the rest of the sentence. `/forget` clears the conversation. `/unload [MODEL]` removes LM Studio or Ollama models from memory and reports the memory freed. `/model` opens a picker; when another model is still in memory, MODAI offers to unload it first. The conversation lives in MODAI, not in the model, so the next model continues it and MODAI says how many questions were handed over. When the selected model is not loaded but another one is, MODAI offers to unload the other one and continue with your choice instead of loading both.
+
+Ask where an answer came from and MODAI replies from its own record without asking the model. The source may be MODAI's own facts, this computer's clock, Open-Meteo or Frankfurter, the cited web sources or the files the model read. Every request to the local model fits the smaller of `num_ctx` and the context LM Studio loaded the model with. MODAI drops older turns first, then shortens file excerpts. If the engine still refuses, the message shows both token counts and MODAI retries once with the reported window. An answer cut at its length limit stays on screen, and `continue` asks for the rest. After an answer MODAI may name a clearly better installed model for that kind of request. The suggestion gives its size, the usable memory and the `/model` command to switch; MODAI never loads the model by itself. `/keep on` remembers this folder's conversation across sessions in an owner-only file with secrets redacted, and `/keep off` deletes it.
 
 Questions about current facts never start a coding session. A local model cannot know today's weather or prices, so MODAI fetches them and writes every number itself: weather from Open-Meteo (places found through OpenStreetMap Photon, which tolerates typos), exchange rates from the European Central Bank reference rate via Frankfurter, and the date and time from this computer's clock. Each answer names its source and fetch time. `/web QUESTION` searches the web, reads the top pages and lets the local model answer from them with numbered citations. MODAI then checks the answer: it warns when the answer cites nothing, cites a missing source or contains a number that appears in no source, and it prints the strongest source lines verbatim beneath it. When internet access is off, MODAI asks first and names the hosts that will be contacted. You can allow it for one question or for the session. If you decline, MODAI says it cannot answer instead of guessing. Only the question and the place or currency are sent; project files never leave the machine.
 
@@ -1028,13 +1055,40 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 ## Gece modu ve yerel kodlama
 
-[**MODAI’nin hikâyesini YouTube’da izle (6:10)**](https://www.youtube.com/watch?v=yj7Tk1TapjE&cc_load_policy=1&cc_lang_pref=tr) · İngilizce anlatım, Türkçe ve İngilizce altyazı. Video ilk fikirden 6.6’ya kadar geçen 93 günü anlatıyor. [6.7’de eklenen proje belleğini incele](docs/experiments/project-replay.md) veya [macOS kurulumuna geç](#macos-için-hızlı-kurulum).
+[**MODAI’nin hikâyesini YouTube’da izle (6:10)**](https://www.youtube.com/watch?v=yj7Tk1TapjE&cc_load_policy=1&cc_lang_pref=tr) · İngilizce anlatım, Türkçe ve İngilizce altyazı. Video ilk fikirden 6.6’ya kadar geçen 93 günü anlatıyor. [6.7’de eklenen proje belleğini](docs/experiments/project-replay.md) ve [6.8’deki süren sohbeti incele](docs/experiments/conversation.md) veya [macOS kurulumuna geç](#macos-için-hızlı-kurulum).
 
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### MODAI 6.7.0 · Doğrulanmış proje deneyimini yeniden kullanma
+### MODAI 6.8.0 · Süren ve kaynağını bilen terminal sohbeti
+
+[macOS geliştirici sürümünü indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.8.0) · [Terminal denemeleri ve sınırlar](docs/experiments/conversation.md)
+
+Bir proje klasöründe `modai` yaz, Yeni görev'i seç ve sorunu yaz. Yanıt ekranda kalır, sohbet altında sürer. Soru sor, takip et, model değiştir, ertesi gün kaldığın yerden devam et.
+
+```text
+sen › sen kimsin?                     MODAI kendisi yanıtlar · model ve dosya yok
+sen › bu bilgi nereden geldi?          önceki yanıtın MODAI kaydından
+sen › bu proje ne yapıyor?             salt okunur · LM Studio'nun yüklediği bağlama göre
+sen › bunu kısaca özetle               klasörü değil önceki yanıtı özetler
+sen › /hatırla aç                      bu klasörün sohbeti, yalnızca sende, gizli bilgiler maskeli
+sen › /model                           daha uygun kurulu modeli işaretler · eskisini çıkarmayı önerir
+```
+
+Kod oturumunu yalnızca yapılacak bir iş söyleyen istek başlatır. MODAI'ye, güncel bilgiye ve projeye dair sorular dosyalara dokunmadan yanıtlanır. Hava durumu, döviz kuru ve saat adı verilen kaynaklardan gelir. `/web` kaynak göstererek yanıt verir. Her yanıtın altında ağ kullanımını ve değişen dosyaları gösteren bir makbuz bulunur. Canlı bir yanıttan sonra gelen kısa takip sorusu tam bir soruya çevrilir ve bu çeviri ekranda gösterilir.
+
+Her istek `num_ctx` ile modelin gerçekte yüklendiği bağlamın küçüğüne sığdırılır. Motor yine de reddederse MODAI iki token sayısını da gösterir ve bildirilen pencereyle bir kez yeniden dener. Uzunluk sınırında kesilen yanıt ekranda kalır, `devam` yazınca gerisi gelir. `/boşalt` modelin belleğini boşaltır, sonraki model aynı sohbeti sürdürür.
+
+Kod oturumunda, mevcut bir dosyanın çoğunu silecek tam yazma reddedilir. Görev açıkça yeniden yazmayı istiyorsa izin verilir. Modele nedeni bildirilir, model hedefli bir düzenleme yapabilir.
+
+Sohbet, bir klasörde `/hatırla aç` yazılmadıkça yalnızca bellekte kalır. Açıldığında son 12 tur, gizli bilgiler maskelenerek, yalnızca senin okuyabildiğin tek bir dosyada tutulur. MODAI o klasörde yeniden açılınca 30 güne kadar eski turlar geri yüklenir. `/hatırla kapat` dosyayı siler. Katı gizlilik profilinde hiç dosya yazılmaz.
+
+Model önerisi yalnızca kurulu bir LM Studio modelini önerir; o model ölçülen boş belleğe, yüklü modelin bırakacağı bellek de eklenince sığmalıdır. MODAI hiçbir modeli kendiliğinden yüklemez.
+
+[Gerçek terminal denemeleri, ölçümler ve sınırlar](docs/experiments/conversation.md)
+
+### Doğrulanmış proje deneyimini yeniden kullanma
 
 Aynı hata geri geldiğinde Neural Memory Engine daha önce teslim edilen düzeltmeyi yeni bir model çağrısından önce sınayabilir. Örneğin Boltons deneyinde Qwen’in ürettiği düzeltme Gemma seçili ikinci çalışmada yeniden oluşturuldu. Yeni model çağrısı gerekmedi ve 471 test yeniden geçti.
 
@@ -1259,6 +1313,8 @@ Menülerde ok tuşlarıyla gezin. Enter açar, Esc bir üst seviyeye döner; aya
 Kod oturumunu yalnızca yapılacak bir iş söyleyen istek başlatır: düzelt, oluştur veya ekle gibi bir değişiklik fiili ya da landing page gibi yapılacak bir şey. Geri kalan her şey, yazım hatalı selamlar dahil, dosyalara dokunmadan yanıtlanır. Sen kimsin, seni kim yarattı veya seni nasıl kullanırım gibi MODAI'nin kendisiyle ilgili sorulara MODAI anında yanıt verir. Bu yanıt kullanılan modeli, klasörü ve internet durumunu gösterir, kullanım yollarını listeler ve modele tahmin yaptırmaz. İsteğiniz soru gibi okunuyorsa `/görev GÖREV` onu görev olarak çalıştırır. Çalışan bir görevi Ctrl+C durdurur; makbuz yine de değişen dosyaları listeler ve `/geri-al` onları geri alır.
 
 Bir yanıt sohbeti bitirmez. Yeni görev ekranına yazılan istek aynı ekranda bir sohbet açar; yazmaya devam edin, Esc menüye döner. Yerel model son soruları ve yanıtları bağlam penceresine sığacak kadar görür; böylece "neden?" konusunu kaybetmez. Canlı bir yanıttan sonra gelen kısa takip sorusu tam bir soruya çevrilir ve bu çeviri ekranda gösterilir: hava durumundan sonra "peki Ankara?", "ya yarın?" veya "şemsiye almalı mıyım?" yeni yer ya da gün için tahmini yeniden alır; kurdan sonra "peki euro?" veya "ya 250?" diğer para birimini korur. Kaynağa yalnızca yer, gün veya para birimi gider, cümlenin geri kalanı gitmez. `/unut` sohbeti temizler. `/boşalt [MODEL]` LM Studio veya Ollama modellerini bellekten çıkarır ve boşalan belleği gösterir. `/model` bir seçici açar; başka bir model hâlâ bellekteyse MODAI önce onu çıkarmayı önerir. Sohbet modelde değil MODAI'de tutulur; bu yüzden sonraki model sohbeti sürdürür ve MODAI kaç sorunun aktarıldığını söyler. Seçili model bellekte değil de başka bir model yüklüyse MODAI ikisini birden yüklemek yerine diğerini çıkarıp sizin seçtiğinizle devam etmeyi önerir.
+
+Bir yanıtın nereden geldiğini sorarsan MODAI modele sormadan kendi kaydından yanıtlar. Kaynak MODAI'nin kendi bilgileri, bu bilgisayarın saati, Open-Meteo ya da Frankfurter, gösterilen web kaynakları veya modelin okuduğu dosyalar olabilir. Yerel modele giden her istek `num_ctx` ile LM Studio'nun modeli yüklediği bağlamın küçüğüne sığdırılır. Önce eski turlar, sonra dosya alıntıları kısaltılır. Motor yine de reddederse mesaj iki token sayısını da gösterir ve MODAI bildirilen pencereyle bir kez yeniden dener. Uzunluk sınırında kesilen yanıt ekranda kalır, `devam` yazınca gerisi gelir. MODAI bir yanıttan sonra o tür sorular için açıkça daha uygun, kurulu bir modelin adını verebilir. Öneri modelin boyutunu, kullanılabilir belleği ve geçiş için `/model` komutunu gösterir; MODAI modeli kendiliğinden yüklemez. `/hatırla aç` bu klasörün sohbetini oturumlar arasında, gizli bilgiler maskelenerek, yalnızca senin okuyabildiğin bir dosyada saklar. `/hatırla kapat` bu dosyayı siler.
 
 Güncel bilgi soruları kod oturumu başlatmaz. Yerel model bugünün hava durumunu veya fiyatları bilemez. Bu yüzden MODAI bu verileri kendisi alır ve tüm sayıları kendisi yazar. Hava durumu Open-Meteo'dan gelir; yer adları yazım hatalarını tolere eden OpenStreetMap Photon ile bulunur. Döviz kurları Frankfurter üzerinden Avrupa Merkez Bankası referans kurundan, tarih ve saat bu bilgisayarın saatinden alınır. Her yanıt kaynağını ve alındığı saati gösterir. `/web SORU` web'de arar, ilk sayfaları okur ve yerel modelin bu sayfalara numaralı kaynak vererek yanıt yazmasını ister. MODAI ardından yanıtı denetler: kaynak gösterilmemişse, olmayan bir kaynağa atıf yapılmışsa ya da hiçbir kaynakta geçmeyen bir sayı varsa uyarır. Yanıtın altına kaynaklardaki en ilgili satırları aynen ekler. İnternet kapalıysa MODAI önce izin ister ve bağlanılacak adresleri gösterir. İzni yalnızca o soru için ya da oturum boyunca verebilirsiniz. İzin vermezseniz tahmin yürütmez, yanıt veremeyeceğini söyler. Yalnızca soru ile yer adı veya para birimi gönderilir; proje dosyaları bilgisayardan çıkmaz.
 
@@ -2300,6 +2356,7 @@ Inside the command screen:
 /web QUESTION            search the web; cited answer with checked numbers
 /task TASK               run the request as a task even if it reads as a question
 /forget                  clear the conversation memory
+/keep [on|off]           remember this folder's conversation across sessions; owner-only file
 /unload [MODEL]          unload models and free memory; the conversation stays
 /model [MODEL]           switch model (picker without MODEL); offers to unload the previous one
 /undo [RUN_ID]           restore the files a run wrote; refuses if you edited them since

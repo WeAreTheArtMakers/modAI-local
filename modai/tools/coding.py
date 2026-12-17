@@ -4,6 +4,7 @@ import ast
 import difflib
 import hashlib
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -30,6 +31,30 @@ MODEL_WRITE_MAX_CHARS = 4000
 BOOTSTRAP_WRITE_TARGET_CHARS = 2500
 # v4.1.4: deterministic evidence budget for the rescue micro-context.
 RESCUE_EVIDENCE_MAX_CHARS = 2500
+
+# A task that asks for a fresh or much shorter file may replace one wholesale.
+REWRITE = re.compile(r"\b(?:baştan|sıfırdan|yeniden\s+yaz|komple|tamamen\s+(?:değiştir|yeniden|sil)|"
+                     r"sadeleştir|kısalt|temizle|boşalt|içeriğini\s+sil|rewrite|from\s+scratch|start\s+over|"
+                     r"replace\s+the\s+(?:whole|entire)|simplify|shorten|minimi[sz]e|clear|empty)\w*", re.I)
+
+
+def asks_rewrite(task: str) -> bool:
+    return bool(REWRITE.search(str(task)))
+
+
+def destroys_content(before: str, after: str) -> tuple[int, int] | None:
+    """(old lines, kept lines) when `after` keeps almost nothing of a substantial `before`, else None.
+
+    Observed: asked to fix a page, a 1.5B model replaced a 120-line index.html with a single line.
+    """
+    old = {line.strip() for line in before.splitlines() if line.strip()}
+    if len(old) < 20 and len(before) < 1500:
+        return None  # small files are cheap to rewrite and easy to review
+    new = {line.strip() for line in after.splitlines() if line.strip()}
+    kept = len(old & new)
+    if len(after) < 0.5 * len(before) and kept < 0.3 * len(old):
+        return len(old), kept
+    return None
 
 
 def unnumber_edit(text, old, new):
@@ -89,6 +114,8 @@ class CodingTools:
         # Reading material named by the task (README.md, data.json …). A small
         # model must not replace the brief with its own output.
         self.sources: frozenset[str] = frozenset()
+        # Set from the task: only an explicit "rewrite"/"from scratch" may discard most of a user's file.
+        self.rewrite_allowed = False
         self.experience = None
         self.repair_examples = None
         self.warm_large_suite = False
@@ -221,6 +248,14 @@ class CodingTools:
             return {"path": path, "changed": False, "reason": "content is unchanged",
                     "hint": "The edit repeats existing code. Derive a different replacement from the failing "
                             "test or expected behavior before trying again."}
+        lost = (destroys_content(before, content)
+                if before and not self.rewrite_allowed and self._relative(target) not in self.mutated_paths
+                else None)
+        if lost:
+            raise PermissionError(
+                f"Refused: this write would replace the existing {self._relative(target)} ({lost[0]} distinct "
+                f"lines) and keep only {lost[1]} of them. The user's content stays unchanged. Use edit for a "
+                "targeted change, or write the complete file including the existing content you keep.")
         self._atomic_write(target, content.encode("utf-8"))
         self.mutated_paths.add(self._relative(target))
         return {"path": self._relative(target), "changed": True,

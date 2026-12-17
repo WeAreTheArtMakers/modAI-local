@@ -39,10 +39,11 @@ from task_sources import reference_urls, fetch_reference
 from artifact_writer import decode_artifacts
 from modai import __version__ as HARNESS_VERSION
 from modai.conversation import conversation
-from modai.interactive import (about_text, answer_live, ask_local, ask_project, ensure_model,
-                               failed_before_inference, greeting, lm_status, loaded_context, needs_execution,
-                               pending_runs, receipt, render_ledger, report_unloaded, request_intent,
-                               resume_greeting, run_changes, run_marks, switch_model, undo_run, unload_models)
+from modai.interactive import (about_text, advice_hint, answer_live, ask_local, ask_project, ensure_model,
+                               failed_before_inference, gigabytes, greeting, lm_status, loaded_context, model_advice,
+                               needs_execution, pending_runs, provenance_text, receipt, refers_to_conversation,
+                               render_ledger, report_unloaded, request_intent, resume_greeting, run_changes,
+                               run_marks, switch_model, truncated_hint, undo_run, unload_models)
 from modai.core.harness import CodingHarness
 from modai import egress
 from modai.live import live_kind
@@ -3915,6 +3916,7 @@ HELP_TR = """Komutlar:
   /web SORU                Web'de ara · kaynaklı ve sayıları denetlenmiş yanıt
   /görev GÖREV             İsteği soru değil görev olarak çalıştır · dosyaları değiştirebilir
   /unut                    Sohbet belleğini temizle · dosyalar değişmez
+  /hatırla [aç|kapat]      Bu klasörün sohbetini modai kapanınca da hatırla · yalnızca sizde
   /boşalt [MODEL]          Modeli bellekten çıkar, RAM'i boşalt · sohbet korunur
   /geri-al [KOŞU_ID]       Görevin yazdığı dosyaları görev öncesine döndür
   /ağ                      Bu oturumda bilgisayar dışına açılan bağlantılar
@@ -3969,6 +3971,7 @@ HELP_EN = """Commands:
   /web QUESTION            Search the web · cited answer with checked numbers
   /task TASK               Run the request as a task, not a question · may edit files
   /forget                  Clear the conversation memory · files unchanged
+  /keep [on|off]           Keep this folder's conversation after modai closes · owner-only file
   /unload [MODEL]          Unload the model and free memory · conversation kept
   /undo [RUN_ID]           Restore the files a run wrote to their state before it
   /network                 Connections opened beyond this computer this session
@@ -4335,6 +4338,19 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
             elif greeting(task) and failed_before_inference(state):
                 intent = "chat"
         talk = conversation(agent)
+        source = (talk.asks_source(task) if state is None and not web and not ask and intent != "change"
+                  else None)
+        if source:
+            # "bu bilgileri modelden okumadın, neden?" MODAI knows where its last answer came from.
+            text = provenance_text(agent, ui, source)
+            ui.final(text, "completed")
+            ui.event("hint", tx("MODAI'nin kendi kaydından · model kullanılmadı · dosyalara dokunulmadı",
+                                "From MODAI's own record · no model used · no files touched"))
+            talk.add(task, text, "about", meta={"kind": "source"})
+            return True
+        resumed = talk.continues(task) if state is None and not web else None
+        if resumed or (intent == "inspect" and state is None and talk.last and refers_to_conversation(task)):
+            intent = "chat"
         followup = talk.followup(task) if state is None and intent in ("chat", "live") and not web else None
         if followup:
             # "peki Ankara?" after a forecast: show how it was read, then answer from sources.
@@ -4366,9 +4382,13 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                 # The recent conversation, within about half the window, so "peki neden?" keeps its subject.
                 history = talk.messages(min(6000, agent.settings.context_size))
                 previous = talk.previous_model()
-                reply = ask_local(agent, ui, task, history)
+                prompt = task if not resumed else tx(
+                    "Önceki yanıtına kaldığın yerden devam et; baştan tekrar etme.",
+                    "Continue your previous answer where it stopped; do not repeat it.")
+                reply = ask_local(agent, ui, prompt, history)
                 ui.final(reply.content, "completed")
-                talk.add(task, reply.content, "chat", agent.settings.model)
+                talk.add(task, reply.content, "chat", agent.settings.model, {"truncated": getattr(reply, "truncated", False)})
+                truncated_hint(ui, reply)
                 if history and previous and previous != agent.settings.model:
                     ui.event("hint", tx(f"Sohbet geçmişi {agent.settings.model} modeline aktarıldı · "
                                         f"{len(history) // 2} soru bağlamda",
@@ -4380,6 +4400,13 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                         "soruyu /ask olmadan yazın veya /web SORU kullanın.",
                         "This question needs current data; the local model may have guessed. For a sourced "
                         "answer, ask without /ask or use /web QUESTION."))
+                advice_hint(agent, ui, "chat")
+                if len(talk.turns) >= 2 and not talk.offered and not talk.remembering:
+                    talk.offered = True
+                    ui.event("hint", tx("Bu sohbeti modai kapanınca da hatırlamak için /hatırla aç · yalnızca "
+                                        "bu klasör, yalnızca sizde",
+                                        "To keep this conversation after modai closes: /keep on · this "
+                                        "folder only, owner-only file"))
                 if not ask:
                     context = (tx(f" · bağlamda önceki {len(history) // 2} soru · /unut sıfırlar",
                                   f" · {len(history) // 2} earlier questions in context · /forget clears")
@@ -4393,7 +4420,9 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
         if intent == "inspect" and state is None and not needs_execution(task):
             reply, used = ask_project(agent, ui, task, talk.messages(1500, turns=2))
             ui.final(reply.content, "completed")
-            talk.add(task, reply.content, "inspect", agent.settings.model)
+            talk.add(task, reply.content, "inspect", agent.settings.model,
+                     {"paths": used, "truncated": getattr(reply, "truncated", False)})
+            truncated_hint(ui, reply)
             ui.event("hint", tx("Salt okunur yanıt · dosyalar değişmedi · dayanak: ",
                                 "Read-only answer · no files changed · evidence: ")
                      + (", ".join(used[:6]) or tx("yalnızca proje ağacı", "project tree only")))
@@ -4414,12 +4443,61 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
         ui.final(result, status=getattr(agent, "_last_harness_status", None))
         # A follow-up such as "ne yaptın?" or "neden olmadı?" can then refer to this run.
         talk.add(task, str(result)[:1500], "task", agent.settings.model)
+        advice_hint(agent, ui, "code")
     except (OSError, RuntimeError, ValueError, httpx.HTTPError) as exc:
         ui.event("error", str(exc))
     except KeyboardInterrupt:
         print()
         ui.event("warn", tx("Durduruldu (Ctrl+C) · değişen dosyalar makbuzda", "Stopped (Ctrl+C) · changed files are in the receipt"))
     return True
+
+
+def remember_command(orchestrator, ui, value):
+    """/hatırla [aç|kapat]: keep this folder's conversation in one owner-only file, or delete it."""
+    talk, tx = conversation(orchestrator), ui.t
+    if value in {"aç", "ac", "on", "evet", "yes"}:
+        if orchestrator.settings.privacy_profile == "strict":
+            ui.event("warn", tx("Katı gizlilik profilinde sohbet diske yazılmaz · /settings ile profili değiştirin",
+                                "The strict privacy profile never writes the conversation to disk · see /settings"))
+            return
+        try:
+            talk.remember(True)
+        except OSError as exc:
+            ui.event("error", str(exc))
+            return
+        ui.event("ok", tx(f"Bu klasörün sohbeti hatırlanacak · {len(talk.turns)} soru kaydedildi",
+                          f"This folder's conversation will be kept · {len(talk.turns)} questions saved"))
+        ui.event("hint", tx("Yalnızca sizin okuyabildiğiniz bir dosyada, gizli bilgiler maskelenerek · "
+                            "modai bu klasörde yeniden açılınca kaldığınız yerden sürer · /hatırla kapat siler",
+                            "In an owner-only file with secrets masked · reopening modai in this folder "
+                            "continues where you stopped · /keep off deletes it"))
+    elif value in {"kapat", "off", "hayır", "no", "sil"}:
+        talk.remember(False)
+        ui.event("ok", tx("Sohbet hatırlama kapalı · kayıtlı sohbet silindi · bu oturumdaki sohbet sürüyor",
+                          "Conversation memory off · saved conversation deleted · this session continues"))
+    else:
+        state = (tx("açık", "on") if talk.remembering else tx("kapalı", "off"))
+        ui.event("hint", tx(f"Sohbet hatırlama: {state} · bu oturumda {len(talk.turns)} soru · "
+                            "/hatırla aç veya /hatırla kapat",
+                            f"Conversation memory: {state} · {len(talk.turns)} questions this session · "
+                            "/keep on or /keep off"))
+
+
+def announce_restored(orchestrator, ui):
+    """Say once that an earlier conversation in this folder is back, and how old it is."""
+    talk = conversation(orchestrator)
+    if not talk.restored:
+        return
+    minutes = max(1, int((time.time() - talk.turns[-1].at) // 60)) if talk.turns else 0
+    age = (ui.t(f"{minutes} dk önce", f"{minutes} min ago") if minutes < 120 else
+           ui.t(f"{minutes // 60} saat önce", f"{minutes // 60} h ago") if minutes < 2880 else
+           ui.t(f"{minutes // 1440} gün önce", f"{minutes // 1440} days ago"))
+    last = talk.turns[-1].question if talk.turns else ""
+    ui.event("hint", ui.t(f"Önceki sohbet geri yüklendi · {talk.restored} soru · son soru {age}: \"{last[:60]}\" · "
+                          "/unut sıfırlar",
+                          f"Earlier conversation restored · {talk.restored} questions · last {age}: "
+                          f"\"{last[:60]}\" · /forget clears"))
+    talk.restored = 0
 
 
 def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bool = False,
@@ -4432,6 +4510,7 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
         if getattr(orchestrator, "update_notice", ""):
             print(orchestrator.update_notice)
     pending, first = opening, opening is not None
+    announce_restored(orchestrator, ui)
     while True:
         options = {}
         try:
@@ -4466,9 +4545,14 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
             else:
                 print(ui.t("Örnek › /ask Python nedir?", "Example › /ask What is Python?"))
         elif command in {"/unut", "/forget"}:
-            count = conversation(orchestrator).clear()
+            talk = conversation(orchestrator)
+            count = talk.clear()
             ui.event("ok", ui.t(f"Sohbet belleği temizlendi · {count} soru unutuldu",
-                                f"Conversation cleared · {count} questions forgotten"))
+                                f"Conversation cleared · {count} questions forgotten")
+                     + (ui.t(" · kayıtlı sohbet de boşaltıldı", " · the saved conversation is empty too")
+                        if talk.remembering else ""))
+        elif command in {"/hatırla", "/hatirla", "/keep"}:
+            remember_command(orchestrator, ui, value.strip().lower())
         elif command in {"/boşalt", "/unload"}:
             try:
                 report_unloaded(ui, unload_models(orchestrator, ui, [value.strip()] if value.strip() else None))
@@ -4602,11 +4686,32 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                     ui.event("error", str(exc))
                     continue
                 current = orchestrator.settings.model
+                last = conversation(orchestrator).last
+                purpose = "code" if last and last.kind == "task" else "chat"
+                advice = model_advice(orchestrator, purpose)
+                suited = advice["model"] if advice else None
+                # The menu shows details only under the highlighted row, so the suggestion is marked on its name.
+                rows = []
+                for item in names:
+                    if item == current:
+                        rows.append((item, ui.t("aktif", "active")))
+                    elif item == suited:
+                        detail = ui.t("önerilen · " + ("kod için" if purpose == "code" else "sohbet için"),
+                                      "suggested · " + ("for code" if purpose == "code" else "for conversation"))
+                        detail += f" · ≈{gigabytes(advice['size'], ui.language)}"
+                        if advice["tight"]:
+                            detail += ui.t(" · bellek sınırda", " · memory tight")
+                        rows.append((item + ui.t("  ← önerilen", "  ← suggested"), detail))
+                    else:
+                        rows.append((item, ""))
                 picked = editor.choose(ui.t("MODEL SEÇ · sohbet korunur", "CHOOSE MODEL · conversation kept"),
-                                       [(item, ui.t("aktif", "active") if item == current else "") for item in names],
+                                       rows,
                                        selected=names.index(current) if current in names else 0, show_logo=False)
                 editor.clear()
-                name = names[picked] if picked is not None else ""
+                if picked is None:
+                    ui.event("hint", ui.t(f"Model değişmedi · {current}", f"Model unchanged · {current}"))
+                    continue
+                name = names[picked]
             if not name:
                 ui.event("warn", ui.t("Kullanım: /model MODEL", "Usage: /model MODEL"))
                 continue

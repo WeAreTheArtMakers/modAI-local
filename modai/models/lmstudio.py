@@ -5,6 +5,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any, Iterator
 from uuid import uuid4
 
@@ -23,9 +24,43 @@ class LMStudioError(RuntimeError):
         self.retryable = retryable
 
 
+class ContextOverflow(LMStudioError):
+    """The prompt did not fit the context the model was loaded with. Nothing was generated."""
+
+    def __init__(self, service: str, prompt_tokens: int | None, context: int | None, status_code=None):
+        size = (f" ({prompt_tokens:,} > {context:,} token)".replace(",", ".")
+                if prompt_tokens and context else "")
+        super().__init__(f"İstek modelin yüklü bağlamına sığmadı{size}. {service} hiçbir yanıt üretmedi.",
+                         status_code)
+        self.prompt_tokens = prompt_tokens
+        self.context = context
+
+
+_OVERFLOW = re.compile(r"exceeds? the (?:available )?context|context (?:size|length|window) (?:exceeded|is too)|"
+                       r"exceed_context_size|context_length_exceeded", re.I)
+_TOKENS = re.compile(r"\((\d+) tokens?\)")
+
+
+def overflow(detail, service="LM Studio", status_code=None):
+    """A ContextOverflow for an engine message such as "request (10073 tokens) exceeds the available
+    context size (8192 tokens)", or None for any other error."""
+    text = json.dumps(detail) if isinstance(detail, dict) else str(detail)
+    if not _OVERFLOW.search(text):
+        return None
+    prompt = context = None
+    if isinstance(detail, dict):
+        prompt, context = detail.get("n_prompt_tokens"), detail.get("n_ctx")
+    numbers = [int(n) for n in _TOKENS.findall(text)]
+    if len(numbers) >= 2:
+        prompt, context = prompt or numbers[0], context or numbers[1]
+    return ContextOverflow(service, int(prompt) if prompt else None, int(context) if context else None,
+                           status_code)
+
+
 def _check(response: httpx.Response, service="LM Studio") -> None:
     if response.is_success:
         return
+    error = ""
     if response.status_code in (401, 403):
         detail = "LM_API_TOKEN erişim anahtarını kontrol edin."
     else:
@@ -35,6 +70,9 @@ def _check(response: httpx.Response, service="LM Studio") -> None:
             detail = str(detail)
         except (ValueError, AttributeError):
             detail = ""
+    exceeded = overflow(error or detail, service, response.status_code) if detail else None
+    if exceeded:
+        raise exceeded
     raise LMStudioError(f"{service} HTTP {response.status_code}: {redact(detail)[:400]}", response.status_code)
 
 
@@ -144,7 +182,12 @@ class ChatCompletions:
                     ))
                     if temporary:
                         raise LMStudioError(f"{self.service} yerel model motoruyla bağlantıyı kaybetti.", retryable=True)
-                    raise LMStudioError(f"{self.service} yanıt akışı hata ile kesildi.")
+                    exceeded = overflow(error, self.service)
+                    if exceeded:
+                        raise exceeded
+                    reason = redact(str(detail)).strip()[:200]
+                    raise LMStudioError(f"{self.service} yanıt akışı hata ile kesildi"
+                                        + (f": {reason}" if reason else "."))
                 usage = raw.get("usage") or usage
                 for choice in raw.get("choices", []):
                     delta = choice.get("delta") or {}
@@ -207,6 +250,7 @@ class LMStudioClient(ChatCompletions):
                 rows.append({"model": PREFIX + key, "loaded": instance is not None,
                              **({"size_bytes": model["size_bytes"], "variant": model.get("selected_variant")}
                                 if model.get("size_bytes") else {}),
+                             **({"params": model["params_string"]} if model.get("params_string") else {}),
                              "context": ((instance.get("config") or {}).get("context_length") if instance else None),
                              "capabilities": features if "trained_for_tool_use" in caps else None})
         return {"models": sorted(rows, key=lambda row: not row["loaded"])}
