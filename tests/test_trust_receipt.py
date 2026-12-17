@@ -142,7 +142,7 @@ def test_direct_run_is_undoable_and_receipt_names_the_files(home, monkeypatch):
 def test_answers_without_side_effects_still_get_a_receipt(monkeypatch):
     agent = SimpleNamespace(settings=Settings(model="fake-local", auto_model=False), explicit_model=False,
                             cloud_coder=None)
-    monkeypatch.setattr(orchestrator, "ask_local", lambda a, u, q: SimpleNamespace(content="Merhaba!"))
+    monkeypatch.setattr(orchestrator, "ask_local", lambda a, u, q, history=(): SimpleNamespace(content="Merhaba!"))
     ui = _UI()
     orchestrator.interactive_request(agent, ui, None, "merhaba")
     assert ui.events[-1] == ("hint", "Makbuz · ağ: yok · dosya: değişmedi")

@@ -38,10 +38,11 @@ from review_policy import normalize_review, security_review_needed
 from task_sources import reference_urls, fetch_reference
 from artifact_writer import decode_artifacts
 from modai import __version__ as HARNESS_VERSION
+from modai.conversation import conversation
 from modai.interactive import (about_text, answer_live, ask_local, ask_project, ensure_model,
                                failed_before_inference, greeting, lm_status, loaded_context, needs_execution,
-                               pending_runs, receipt, render_ledger, request_intent, resume_greeting,
-                               run_changes, run_marks, undo_run)
+                               pending_runs, receipt, render_ledger, report_unloaded, request_intent,
+                               resume_greeting, run_changes, run_marks, switch_model, undo_run, unload_models)
 from modai.core.harness import CodingHarness
 from modai import egress
 from modai.live import live_kind
@@ -3913,6 +3914,8 @@ HELP_TR = """Komutlar:
   /ask SORU                Seçili yerel modele sor · araç ve dosya erişimi yok
   /web SORU                Web'de ara · kaynaklı ve sayıları denetlenmiş yanıt
   /görev GÖREV             İsteği soru değil görev olarak çalıştır · dosyaları değiştirebilir
+  /unut                    Sohbet belleğini temizle · dosyalar değişmez
+  /boşalt [MODEL]          Modeli bellekten çıkar, RAM'i boşalt · sohbet korunur
   /geri-al [KOŞU_ID]       Görevin yazdığı dosyaları görev öncesine döndür
   /ağ                      Bu oturumda bilgisayar dışına açılan bağlantılar
   /settings                Düzenlenebilir sistem durumu ve ayarlar
@@ -3934,7 +3937,7 @@ HELP_TR = """Komutlar:
   /graph [DOSYA]           Yerel bağımlılıkları göster
   /live [KOŞU_ID]          Ajanın ilerlemesini izle
   /recommend-model         Bu donanım için yerel model önerisi
-  /model MODEL             Bu oturumun modelini değiştir
+  /model [MODEL]           Modeli değiştir · seçici açar · sohbet korunur
   /workspace PATH          Çalışma klasörünü değiştir
   /internet on|off         İnternet araştırmasını aç/kapat
   /profile PROFİL          fast|balanced|deep|marathon
@@ -3965,6 +3968,8 @@ HELP_EN = """Commands:
   /ask QUESTION            Ask the selected local model without tools or files
   /web QUESTION            Search the web · cited answer with checked numbers
   /task TASK               Run the request as a task, not a question · may edit files
+  /forget                  Clear the conversation memory · files unchanged
+  /unload [MODEL]          Unload the model and free memory · conversation kept
   /undo [RUN_ID]           Restore the files a run wrote to their state before it
   /network                 Connections opened beyond this computer this session
   /settings                Interactive status and settings
@@ -3986,7 +3991,7 @@ HELP_EN = """Commands:
   /graph [FILE]            Inspect local dependencies
   /live [RUN_ID]           Observe agent progress
   /recommend-model         Recommend a local model for this hardware
-  /model MODEL             Change the model for this session
+  /model [MODEL]           Change the model · opens a picker · conversation kept
   /workspace PATH          Change working directory
   /internet on|off         Enable/disable internet research
   /profile PROFILE         fast|balanced|deep|marathon
@@ -4329,14 +4334,23 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                 intent = request_intent(task)
             elif greeting(task) and failed_before_inference(state):
                 intent = "chat"
+        talk = conversation(agent)
+        followup = talk.followup(task) if state is None and intent in ("chat", "live") and not web else None
+        if followup:
+            # "peki Ankara?" after a forecast: show how it was read, then answer from sources.
+            question, kind = followup
+            ui.event("hint", tx("Önceki soruya göre: ", "Following the previous question: ") + question)
+            return answer_live(agent, ui, dashboard, question, kind, asked=task)
         if web or (intent == "live" and state is None):
             # Current facts come from named sources; no run, no file access, no guessed numbers.
             return answer_live(agent, ui, dashboard, task, "web" if web else None)
         if intent == "about" and state is None:
             # Who MODAI is and how to use it: known facts, instantly, without a model's guess.
-            ui.final(about_text(agent, ui), "completed")
+            text = about_text(agent, ui)
+            ui.final(text, "completed")
             ui.event("hint", tx("MODAI yanıtı · model kullanılmadı · dosyalara dokunulmadı",
                                 "MODAI answer · no model used · no files touched"))
+            talk.add(task, "\n".join(text.splitlines()[:2]), "about")
             return True
         chat = ask or intent == "chat"
         if chat and state and not agent.explicit_model:
@@ -4349,7 +4363,17 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
             if state:
                 resume_greeting(agent, ui, folder, state)
             else:
-                ui.final(ask_local(agent, ui, task).content, "completed")
+                # The recent conversation, within about half the window, so "peki neden?" keeps its subject.
+                history = talk.messages(min(6000, agent.settings.context_size))
+                previous = talk.previous_model()
+                reply = ask_local(agent, ui, task, history)
+                ui.final(reply.content, "completed")
+                talk.add(task, reply.content, "chat", agent.settings.model)
+                if history and previous and previous != agent.settings.model:
+                    ui.event("hint", tx(f"Sohbet geçmişi {agent.settings.model} modeline aktarıldı · "
+                                        f"{len(history) // 2} soru bağlamda",
+                                        f"Conversation handed over to {agent.settings.model} · "
+                                        f"{len(history) // 2} questions in context"))
                 if ask and live_kind(task) not in (None, "clock"):
                     ui.event("warn", tx(
                         "Bu soru güncel veri istiyor; yerel model tahmin etmiş olabilir. Kaynaklı yanıt için "
@@ -4357,15 +4381,19 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                         "This question needs current data; the local model may have guessed. For a sourced "
                         "answer, ask without /ask or use /web QUESTION."))
                 if not ask:
+                    context = (tx(f" · bağlamda önceki {len(history) // 2} soru · /unut sıfırlar",
+                                  f" · {len(history) // 2} earlier questions in context · /forget clears")
+                               if history else "")
                     ui.event("hint", tx(
-                        "Genel soru olarak yanıtlandı · dosyalara dokunulmadı · görev için ne yapılacağını "
-                        "yazın, ör. \"app.py'deki hatayı düzelt\", ya da /görev GÖREV",
-                        "Answered as a general question · no files touched · for a task, say what to do, "
-                        "e.g. \"fix the bug in app.py\", or /task TASK"))
+                        "Genel soru olarak yanıtlandı · dosyalara dokunulmadı" + context + " · görev için ne "
+                        "yapılacağını yazın, ör. \"app.py'deki hatayı düzelt\", ya da /görev GÖREV",
+                        "Answered as a general question · no files touched" + context + " · for a task, say "
+                        "what to do, e.g. \"fix the bug in app.py\", or /task TASK"))
             return True
         if intent == "inspect" and state is None and not needs_execution(task):
-            reply, used = ask_project(agent, ui, task)
+            reply, used = ask_project(agent, ui, task, talk.messages(1500, turns=2))
             ui.final(reply.content, "completed")
+            talk.add(task, reply.content, "inspect", agent.settings.model)
             ui.event("hint", tx("Salt okunur yanıt · dosyalar değişmedi · dayanak: ",
                                 "Read-only answer · no files changed · evidence: ")
                      + (", ".join(used[:6]) or tx("yalnızca proje ağacı", "project tree only")))
@@ -4384,6 +4412,8 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
             ui.event("ok", tx("Görev başlıyor", "Starting task") + f" · {agent.settings.model}")
             result = agent.run_task(task, write_allowed=write_allowed, allow_cloud=allow_cloud)
         ui.final(result, status=getattr(agent, "_last_harness_status", None))
+        # A follow-up such as "ne yaptın?" or "neden olmadı?" can then refer to this run.
+        talk.add(task, str(result)[:1500], "task", agent.settings.model)
     except (OSError, RuntimeError, ValueError, httpx.HTTPError) as exc:
         ui.event("error", str(exc))
     except KeyboardInterrupt:
@@ -4392,14 +4422,25 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
     return True
 
 
-def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bool = False) -> str:
+def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bool = False,
+                  opening: str | None = None) -> str:
+    """The text prompt. With `opening` (a request typed in the menu's task editor), answer it first and keep
+    the conversation going on the same screen instead of returning to the menu after one answer."""
     editor = Dashboard(ui.color, language=ui.language)
-    ui.banner(orchestrator.settings)
-    if getattr(orchestrator, "update_notice", ""):
-        print(orchestrator.update_notice)
+    if opening is None:
+        ui.banner(orchestrator.settings)
+        if getattr(orchestrator, "update_notice", ""):
+            print(orchestrator.update_notice)
+    pending, first = opening, opening is not None
     while True:
+        options = {}
         try:
-            if interactive_terminal():
+            if pending is not None:
+                task, pending = pending.strip(), None
+                ui.request(task)
+                # The menu's task editor has always authorised edits for the task typed there.
+                options = {"write_allowed": True}
+            elif interactive_terminal():
                 editor.language = ui.language
                 task = editor.edit_task(prompt=ui.t("sen › ", "you › "), commands=command_hints(ui.language))
                 if task is None:
@@ -4424,6 +4465,21 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 interactive_request(orchestrator, ui, editor, value.strip(), ask=True)
             else:
                 print(ui.t("Örnek › /ask Python nedir?", "Example › /ask What is Python?"))
+        elif command in {"/unut", "/forget"}:
+            count = conversation(orchestrator).clear()
+            ui.event("ok", ui.t(f"Sohbet belleği temizlendi · {count} soru unutuldu",
+                                f"Conversation cleared · {count} questions forgotten"))
+        elif command in {"/boşalt", "/unload"}:
+            try:
+                report_unloaded(ui, unload_models(orchestrator, ui, [value.strip()] if value.strip() else None))
+                turns = len(conversation(orchestrator).turns)
+                ui.event("hint", ui.t(
+                    "Sohbet korunuyor" + (f" ({turns} soru)" if turns else "") + " · sonraki soruda seçili model "
+                    "yeniden yüklenir · başka model için /model",
+                    "Conversation kept" + (f" ({turns} questions)" if turns else "") + " · the selected model "
+                    "reloads on the next question · /model to pick another"))
+            except (OSError, ValueError, httpx.HTTPError, subprocess.SubprocessError) as exc:
+                ui.event("error", str(exc))
         elif command in {"/görev", "/task"}:
             if value.strip():
                 interactive_request(orchestrator, ui, editor, value.strip(), force_task=True)
@@ -4538,17 +4594,26 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
         elif command == "/recommend-model":
             print(json.dumps(model_recommendation(), ensure_ascii=False, indent=2))
         elif command == "/model":
-            if value.strip():
+            name = value.strip()
+            if not name and interactive_terminal():
                 try:
-                    orchestrator.select_model(value)
-                    orchestrator.settings.auto_model = False
-                    orchestrator.explicit_model = True
-                except ValueError as exc:
+                    names = orchestrator.model_names()
+                except RuntimeError as exc:
                     ui.event("error", str(exc))
                     continue
-                ui.event("ok", ui.t(f"Aktif model: {value.strip()}", f"Active model: {value.strip()}"))
-            else:
+                current = orchestrator.settings.model
+                picked = editor.choose(ui.t("MODEL SEÇ · sohbet korunur", "CHOOSE MODEL · conversation kept"),
+                                       [(item, ui.t("aktif", "active") if item == current else "") for item in names],
+                                       selected=names.index(current) if current in names else 0, show_logo=False)
+                editor.clear()
+                name = names[picked] if picked is not None else ""
+            if not name:
                 ui.event("warn", ui.t("Kullanım: /model MODEL", "Usage: /model MODEL"))
+                continue
+            try:
+                switch_model(orchestrator, ui, editor, name)
+            except (OSError, ValueError, httpx.HTTPError, subprocess.SubprocessError) as exc:
+                ui.event("error", str(exc))
         elif command == "/workspace":
             try:
                 ui.event("ok", f"Workspace: {orchestrator.change_workspace(value.strip())}")
@@ -4638,8 +4703,15 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
         elif command.startswith("/"):
             ui.event("warn", ui.t("Bilinmeyen komut; /help yazın", "Unknown command; type /help"))
         else:
-            interactive_request(orchestrator, ui, editor, task)
+            interactive_request(orchestrator, ui, editor, task, **options)
         print()
+        if first:
+            first = False
+            if not interactive_terminal():
+                return "menu"  # without a terminal there is no prompt to continue at
+            print(ui.style(ui.t("Sohbet sürüyor · yazmaya devam edin · / komutlar · Esc menüye döner",
+                                "The conversation continues · keep typing · / commands · Esc returns to the menu"),
+                           "dim"))
 
 
 def _print_models(orchestrator: Orchestrator) -> None:
@@ -4727,9 +4799,7 @@ def model_menu(orchestrator, ui, dashboard):
                 field = ("dynamic_load", "long_memory", "auto_rollback")[model_choice - len(models) - 6]
                 setattr(settings, field, not getattr(settings, field))
             else:
-                orchestrator.select_model(models[model_choice][0])
-                settings.auto_model = False
-                orchestrator.explicit_model = True
+                switch_model(orchestrator, ui, dashboard, models[model_choice][0])
                 return
         except (OSError, RuntimeError, ValueError) as exc:
             dashboard.message(tx("MODEL HATASI", "MODEL ERROR"), [str(exc)])
@@ -4867,11 +4937,10 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
             task = dashboard.edit_task()
             if task:
                 dashboard.clear()
-                ui.request(task)
-                ask, web = task.startswith("/ask "), task.startswith("/web ")
-                if interactive_request(orchestrator, ui, dashboard, task[5:] if ask or web else task,
-                                       ask=ask, web=web, write_allowed=True) and interactive_terminal():
-                    dashboard.pause()
+                # The answer opens a conversation on the same screen; Esc returns here.
+                if command_shell(orchestrator, ui, return_to_menu=True, opening=task) == "exit":
+                    return
+                dashboard.clear()
         elif choice == 1:
             directory = dashboard.select_directory(get_workspace())
             if directory:

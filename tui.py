@@ -169,7 +169,9 @@ def command_matches(value: str, commands: Sequence[tuple[str, str]]) -> list[tup
     if not value.startswith("/"):
         return []
     prefix = value.casefold()
-    return [(usage, detail) for usage, detail in commands if usage.casefold().startswith(prefix)]
+    rows = [(usage, detail) for usage, detail in commands if usage.casefold().startswith(prefix)]
+    # A command typed in full comes first: Enter on "/model" runs /model, not the longer /models.
+    return sorted(rows, key=lambda row: row[0].split(" ", 1)[0].casefold() != prefix.strip())
 
 
 def completion(usage: str) -> str:

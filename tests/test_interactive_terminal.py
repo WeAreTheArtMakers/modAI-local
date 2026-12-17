@@ -135,9 +135,9 @@ def test_terminal_routes_questions_away_from_the_coding_run(monkeypatch):
     agent, calls = _agent()
     ui = _UI()
     monkeypatch.setattr(orchestrator, "ask_local",
-                        lambda a, u, q: SimpleNamespace(content="Liste sıralı bir koleksiyondur."))
+                        lambda a, u, q, history=(): SimpleNamespace(content="Liste sıralı bir koleksiyondur."))
     monkeypatch.setattr(orchestrator, "ask_project",
-                        lambda a, u, q: (SimpleNamespace(content="toplamı hesaplar"), ["app.py"]))
+                        lambda a, u, q, history=(): (SimpleNamespace(content="toplamı hesaplar"), ["app.py"]))
     orchestrator.interactive_request(agent, ui, None, "Python'da liste nedir?", write_allowed=True)
     orchestrator.interactive_request(agent, ui, None, "app.py ne işe yarar?", write_allowed=True)
     assert calls == [] and [text for text, _ in ui.finals] == ["Liste sıralı bir koleksiyondur.", "toplamı hesaplar"]
