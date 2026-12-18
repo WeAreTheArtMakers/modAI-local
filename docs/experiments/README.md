@@ -1,5 +1,7 @@
 # MODAI Local · 12–18 Aralık 2026 deney raporu
 
+[MODAI 6.10.0 · Beş işletmede Claude tasarımı ve yerel modelle devam: ölçüm seti ve bulunan hatalar](design-continuity.md)
+
 [MODAI 6.9.0 · Siteyi Claude tasarlıyor, yerel model aynı tasarımla sürdürüyor](design-intelligence.md)
 
 [MODAI 6.8.0 · Gerçek terminalde süren sohbet, yanıt kaynağı ve modele sığan istek](conversation.md)

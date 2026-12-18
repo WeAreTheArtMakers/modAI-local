@@ -3,7 +3,7 @@
 Used by run_tour.py (a pre-release regression tour) and by the video pipelines, which animate the
 recorded screens. Needs `pyte` (a VT100 emulator): python3 -m venv .tour && .tour/bin/pip install pyte
 
-Each step: {"keys": "...", "type": true, "wait": "prompt" | seconds, "max": seconds, "label": "..."}.
+Each step: {"keys": "...", "type": true, "wait": "prompt" | seconds, "until": "text", "max": seconds, "label": "..."}.
 `type` sends the keys one character at a time like a person typing. "prompt" waits until the command
 prompt is back and the screen has been still for a moment. Full-screen menus use MODAI's alternate
 screen; it is emulated, so a closed menu disappears as it does in a real terminal.
@@ -129,7 +129,13 @@ def capture(command, steps, *, env=None, cols=100, rows=30, out_path=None, on_st
             started = time.time()
             terminal.send(step["keys"], step.get("type", False))
             wait, limit = step.get("wait", 2), step.get("max", 240)
-            if wait == "prompt":
+            if step.get("until"):  # until this text is on screen and the screen is still
+                terminal.pump(0.8)
+                while time.time() - started < limit:
+                    terminal.pump(0.4)
+                    if step["until"] in terminal.text() and time.time() - terminal.last_byte > 0.8:
+                        break
+            elif wait == "prompt":
                 terminal.pump(0.8)
                 while time.time() - started < limit:
                     terminal.pump(0.4)

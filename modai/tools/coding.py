@@ -205,6 +205,8 @@ class CodingTools:
         self.sources: frozenset[str] = frozenset()
         # Set from the task: only an explicit "rewrite"/"from scratch" may discard most of a user's file.
         self.rewrite_allowed = False
+        self.additive = False  # the task only adds to the page (set by the harness)
+        self._refused_fragments: dict[str, str] = {}
         # Each written file as it was before this run's first write (None: it did not exist; False: too
         # large to keep). Lets MODAI replay the checks on the project as it was, to tell which failures
         # this run caused.
@@ -359,6 +361,8 @@ class CodingTools:
         base = original.decode("utf-8", errors="replace") if isinstance(original, bytes) else ""
         lost = (destroys_content(base, content, markup=name.lower().endswith(MARKUP_SUFFIXES))
                 if base and not self.rewrite_allowed else None)
+        if lost and (inserted := self._fragment_insertion(name, target, before, content)):
+            return inserted
         if lost:
             markup = name.lower().endswith(MARKUP_SUFFIXES)
             gone = _words(content, markup)
@@ -375,6 +379,47 @@ class CodingTools:
                 "bytes": len(content.encode("utf-8")),
                 "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
                 "summary": "atomic replacement completed"}
+
+    def _fragment_insertion(self, name: str, target: Path, before: str, content: str) -> dict[str, Any] | None:
+        """A refused write that is only the new section of a page, for a task that adds to it.
+
+        Observed (qwen2.5-coder 7B, "add a Treatments section to index.html"): five writes of just the new <section>,
+        each refused because it would replace the page, and the run ended with nothing changed. The first refusal
+        now shows the edit call to use; the same fragment sent again is inserted before the page's anchor line.
+        """
+        if not (self.additive and name.lower().endswith((".html", ".htm"))):
+            return None
+        fragment = content.strip()
+        if re.search(r"<!doctype|<html\b|<body\b|<head\b", fragment, re.I) or not re.match(r"<(?:section|article|div|aside)\b", fragment, re.I):
+            return None
+        anchor = next((marker for marker in ("</main>", "<footer", "</body>") if before.count(marker) == 1), None)
+        if anchor is None:
+            return None
+        # The same part with renamed ids counts as the same part.
+        key = " ".join(re.sub(r'\s(?:id|aria-labelledby|for)\s*=\s*["\'][^"\']*["\']', "", fragment).split())
+        taken = sorted(set(re.findall(r'\bid\s*=\s*["\']([^"\']+)', fragment))
+                       & set(re.findall(r'\bid\s*=\s*["\']([^"\']+)', before)))
+        clash = (f" It also reuses id {', '.join(taken)}, which the page already has: give the new part its own "
+                 f"ids (for example {taken[0]}-2).") if taken else ""
+        if self._refused_fragments.get(name) != key:
+            self._refused_fragments[name] = key
+            raise PermissionError(
+                f"Refused: this write holds only a new part, and writing it would replace all of {name}. To add it, "
+                f'call edit instead: {{"path": "{name}", "edits": [{{"old": "{anchor}", "new": "<your new part>\\n'
+                f'{anchor}"}}]}}. If you send the same part as a write again, MODAI inserts it before {anchor} for '
+                f"you.{clash}")
+        if " ".join(fragment.split()) in " ".join(before.split()):
+            raise ValueError(f"this part is already in {name}; return your final summary.")
+        if taken:
+            raise PermissionError(f"Refused: the new part reuses id {', '.join(taken)}, which {name} already has. "
+                                  f"Give it its own ids (for example {taken[0]}-2) and send it again.")
+        at = before.index(anchor)
+        updated = before[:at] + fragment + "\n" + before[at:]
+        self._atomic_write(target, updated.encode("utf-8"))
+        self.mutated_paths.add(name)
+        return {"path": name, "changed": True, "bytes": len(updated.encode("utf-8")),
+                "summary": f"MODAI inserted this part before {anchor} instead of replacing the page, because the "
+                           "task adds to it. The rest of the page is unchanged."}
 
     def make_directory(self, path: str) -> dict[str, Any]:
         target = self._path(path)

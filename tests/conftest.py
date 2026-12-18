@@ -29,3 +29,9 @@ def _session_context():
             context.reset(token)
         except ValueError:  # set in another context; restore the value instead
             context.set(token.old_value if token.old_value is not token.MISSING else context.get())
+
+
+@pytest.fixture(autouse=True)
+def _no_browser_windows(monkeypatch):
+    """The art-direction preview opens a browser window in a real terminal; never during tests."""
+    monkeypatch.setenv("MODAI_NO_PREVIEW", "1")

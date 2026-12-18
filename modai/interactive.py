@@ -819,6 +819,7 @@ def art_direction(agent, ui, dashboard, task):
     if facts is None:
         ui.event("hint", tx("Vazgeçildi · hiçbir dosya değişmedi", "Cancelled · no file changed"))
         return False
+    refresh_stale_trends(agent, ui, dashboard)
     trends = design.trends_path()
     ui.event("hint", tx(f"Sanat yönetimi · güncel trendler: {design._updated(trends) or '?'} · /design trends yeniler",
                         f"Art direction · current trends: {design._updated(trends) or '?'} · /design trends refreshes"))
@@ -832,6 +833,7 @@ def art_direction(agent, ui, dashboard, task):
         return None
     for number, concept in enumerate(options, 1):
         ui.event("detail", f"{number} · {concept['name']} — {design.describe(concept)}")
+    show_previews(ui, options, task)
     chosen = options[0]
     if dashboard is not None and interactive_terminal():
         rows = [(concept["name"], design.describe(concept)) for concept in options]
@@ -844,9 +846,87 @@ def art_direction(agent, ui, dashboard, task):
             return False
         chosen = options[picked]
     agent.design_brief = design.brief(chosen, facts)
+    # The answers stay with the site: a later edit, often by a local model, uses them instead of guessing.
+    design.save_facts(get_workspace(), facts)
     ui.event("ok", tx("Sanat yönetimi", "Art direction") + f" · {chosen['name']} · {chosen['fonts']['display']} + "
              f"{chosen['fonts']['text']}")
     return chosen
+
+
+def refresh_stale_trends(agent, ui, dashboard):
+    """A trends reference older than a month is offered a refresh before it shapes three art directions."""
+    from modai import design
+    tx, age = ui.t, design.trends_age()
+    if age is None or age <= design.STALE_TRENDS_DAYS:
+        return False
+    online = getattr(agent.settings, "internet_enabled", False) and internet_enabled()
+    if not online or dashboard is None or not interactive_terminal():
+        ui.event("hint", tx(f"Trend kaynağı {age} günlük · /design trends yeniler",
+                            f"The trends reference is {age} days old · /design trends refreshes it"))
+        return False
+    choice = dashboard.choose(tx(f"TREND KAYNAĞI {age} GÜNLÜK", f"TRENDS REFERENCE IS {age} DAYS OLD"), [
+        (tx("Önce trendleri yenile", "Refresh the trends first"),
+         tx("üç arama, kaynaklarıyla · yaklaşık bir dakika", "three searches, with sources · about a minute")),
+        (tx("Mevcut kaynakla devam et", "Continue with the current reference"),
+         design._updated(design.trends_path()) or "?"),
+    ], show_logo=False)
+    dashboard.clear()
+    if choice != 0:
+        return False
+    try:
+        design_command(agent, ui, "trends")
+    except (RuntimeError, ValueError, httpx.HTTPError) as exc:
+        ui.event("warn", tx(f"Trendler yenilenemedi ({exc}); mevcut kaynakla sürüyor",
+                            f"The trends could not be refreshed ({exc}); continuing with the current reference"))
+        return False
+    return True
+
+
+def show_previews(ui, options, task):
+    """Write the three directions as one preview page and open it, so the choice is made by sight."""
+    import os
+    import webbrowser
+    from modai import design
+    try:
+        page = design.write_preview(get_workspace(), options, design.business_name(task))
+    except OSError:
+        return None
+    ui.event("hint", ui.t(f"Önizleme · {page.relative_to(get_workspace())}", f"Preview · {page.relative_to(get_workspace())}"))
+    if interactive_terminal() and not os.environ.get("MODAI_NO_PREVIEW"):
+        try:
+            webbrowser.open(page.as_uri())
+        except webbrowser.Error:
+            pass
+    return page
+
+
+def fact_question(agent, ui, dashboard, task):
+    """Before a change to a site MODAI designed asks for things it does not name: one question, not a guess.
+
+    Returns the task (with the owner's answer added), or None when the user pressed Esc.
+    Observed (qwen2.5-coder 7B, "… with three seasonal bakes"): three made-up bakes with prices on a page whose every
+    other price came from the owner.
+    """
+    from modai import design
+    workspace = get_workspace()
+    if not design.is_website_task(task) or design.wants_new_design(task, workspace):
+        return task
+    if not ((workspace / "DESIGN.md").is_file() or (workspace / design.FACTS).is_file()):
+        return task
+    phrase = design.unnamed_items(task)
+    if not phrase or dashboard is None or not interactive_terminal():
+        return task
+    tx = ui.t
+    ui.event("hint", tx(f"Görev “{phrase}” istiyor ama adlarını vermiyor · Enter: fiyatsız örnek içerik · Esc vazgeçer",
+                        f"The task asks for “{phrase}” without naming them · Enter: sample items, no prices · "
+                        "Esc cancels"))
+    answer = dashboard.edit_task(prompt=tx("Hangileri? Adları, fiyatları › ", "Which ones? Names, prices › "))
+    if answer is None:
+        ui.event("hint", tx("Vazgeçildi · hiçbir dosya değişmedi", "Cancelled · no file changed"))
+        return None
+    if not answer.strip():
+        return task
+    return f"{task}\nFacts from the owner: {answer.strip()}"
 
 
 def design_command(agent, ui, value):
@@ -855,7 +935,12 @@ def design_command(agent, ui, value):
     tx = ui.t
     path = design.trends_path()
     if value.strip().lower() != "trends":
-        ui.event("ok", tx("Tasarım trendleri", "Design trends") + f" · {design._updated(path) or '?'} · {path}")
+        age = design.trends_age()
+        # Never a full path on screen: it names the user's folders (and ends up in screenshots and recordings).
+        where = (tx("MODAI ile gelen kaynak", "bundled with MODAI") if path == design.BUNDLED_TRENDS
+                 else "~/" + path.relative_to(Path.home()).as_posix() if path.is_relative_to(Path.home()) else path.name)
+        ui.event("ok", tx("Tasarım trendleri", "Design trends") + f" · {design._updated(path) or '?'}"
+                 + (tx(f" ({age} günlük)", f" ({age} days old)") if age is not None else "") + f" · {where}")
         ui.event("hint", tx("/design trends güncel kaynaklardan yeniler (internet ve /model claude gerekir)",
                             "/design trends refreshes it from current sources (needs internet and /model claude)"))
         return
@@ -866,7 +951,8 @@ def design_command(agent, ui, value):
     with egress.purpose("design trends"):
         target, urls = design.refresh_trends(claude_chat(agent, ui, tx("Trendler yeniden yazılıyor",
                                                                       "Rewriting the trends")), live.gather)
-    ui.event("ok", tx("Tasarım trendleri güncellendi", "Design trends updated") + f" · {design._updated(target)} · {target}")
+    shown = "~/" + target.relative_to(Path.home()).as_posix() if target.is_relative_to(Path.home()) else target.name
+    ui.event("ok", tx("Tasarım trendleri güncellendi", "Design trends updated") + f" · {design._updated(target)} · {shown}")
     for url in urls:
         ui.event("detail", url)
 

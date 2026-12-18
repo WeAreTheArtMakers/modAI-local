@@ -46,7 +46,8 @@ from modai.interactive import (about_text, advice_hint, answer_from_docs, answer
                                render_ledger, report_unloaded, request_intent, resume_greeting, run_changes,
                                transforms_answer, work_on_text,
                                run_marks, switch_model, truncated_hint, undo_run, unload_models,
-                               claude_active, shown_model, use_claude, art_direction, design_command)
+                               claude_active, shown_model, use_claude, art_direction, design_command,
+                               fact_question)
 from modai.core.harness import CodingHarness
 from modai import egress
 from modai.live import live_kind
@@ -4526,6 +4527,10 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
         else:
             if write_allowed is not False and art_direction(agent, ui, dashboard, task) is False:
                 return True  # the user cancelled at the art direction; nothing ran
+            if write_allowed is not False:
+                task = fact_question(agent, ui, dashboard, task)
+                if task is None:
+                    return True  # cancelled at the question about missing facts; nothing ran
             ui.event("ok", tx("Görev başlıyor", "Starting task") + f" · {shown_model(agent)}")
             result = agent.run_task(task, write_allowed=write_allowed, allow_cloud=allow_cloud or claude_active(agent))
         ui.final(result, status=getattr(agent, "_last_harness_status", None))

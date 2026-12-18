@@ -124,8 +124,12 @@ def crude_placeholders(page: str) -> list[str]:
         ("“Placeholder” labels", len(re.findall(r"\bplaceholder\b", shown, re.I)) >= 2),
         ("“00:00” times", bool(re.search(r"\b00[:.]00\b", shown))),
         ("“00” figures", len(re.findall(r"(?<![\w.,:])00(?![\w.,:])", shown)) >= 2),
+        # Observed (qwen2.5-coder 7B): "Note to self — Replace with actual notes." under a new section.
         ("“… goes here” notes", bool(re.search(r"\b(?:goes|go|will go) here\b|\badd your [^.]{0,50}? here\b|"
-                                               r"\blorem ipsum\b|\byour (?:street|town|city|address)\b", shown, re.I))),
+                                               r"\blorem ipsum\b|\byour (?:street|town|city|address)\b|"
+                                               r"\breplace (?:this |it )?with (?:actual|real|your)\b|"
+                                               r"\b(?:goes|go) in this (?:space|box|spot|pull quote|section)\b|"
+                                               r"\b(?:to be|will be) (?:added|written|replaced)\b", shown, re.I))),
         # Observed (qwen2.5-coder 7B): a second "Sample content" note, as a big card, under the page's own note.
         ("repeated “Sample content” notes", len(re.findall(r"\bsample content\b", shown, re.I)) >= 2),
     ) if found]
@@ -176,6 +180,65 @@ def _fonts(text: str) -> set[str]:
     return names
 
 
+_H2 = re.compile(r"<h2\b([^>]*)>(.*?)</h2>", re.I | re.S)
+_ACCENTS = ("em", "i", "mark", "strong", "span")
+
+
+def heading_style(page: str) -> tuple[set[str], str]:
+    """The classes every section heading shares and the inline accent tag every one of them uses, if any.
+
+    Needs at least two headings: one heading is not yet a pattern.
+    """
+    headings = _H2.findall(page or "")
+    if len(headings) < 2:
+        return set(), ""
+    classes = [set(re.findall(r"""class\s*=\s*["']([^"']*)["']""", attrs, re.I)[0].split())
+               if re.search(r"""class\s*=\s*["']""", attrs, re.I) else set() for attrs, _ in headings]
+    common = set.intersection(*classes) if classes else set()
+    def accented(tag: str, inner: str) -> bool:  # a word set apart, not a wrapper around the whole heading
+        found = re.search(rf"<{tag}\b[^>]*>(.*?)</{tag}>", inner, re.I | re.S)
+        whole = " ".join(_TAG.sub(" ", inner).split())
+        return bool(found) and 0 < len(" ".join(_TAG.sub(" ", found.group(1)).split())) < len(whole)
+    tag = next((tag for tag in _ACCENTS if all(accented(tag, inner) for _, inner in headings)), "")
+    if not tag:
+        return common, ""
+    # The accent as the page writes it, class included (<span class="out">), when every heading writes it the same.
+    opening = {re.search(rf"<{tag}\b[^>]*>", inner, re.I).group(0) for _, inner in headings}
+    return common, opening.pop() if len(opening) == 1 else f"<{tag}>"
+
+
+def _tag_name(opening: str) -> str:
+    return re.match(r"<(\w+)", opening).group(1)
+
+
+def heading_mismatches(page: str, before: str) -> list[str]:
+    """New section headings that do not look like the page's own: a missing shared class or the missing accent.
+
+    Observed (qwen2.5-coder 7B on the "Morning Paper" site): every heading set one word in <em> ("Today's
+    <em>bakes</em>"); the added "This week's specials" heading had the right class but no accent, so it looked plainer.
+    """
+    common, accent = heading_style(before)
+    if not (common or accent):
+        return []
+    old = {" ".join(_TAG.sub(" ", inner).split()) for _, inner in _H2.findall(before)}
+    problems = []
+    for attrs, inner in _H2.findall(page):
+        text = " ".join(_TAG.sub(" ", inner).split())
+        if text in old:
+            continue
+        found = re.search(r"""class\s*=\s*["']([^"']*)["']""", attrs, re.I)
+        missing = sorted(common - set(found.group(1).split() if found else []))
+        if missing:
+            problems.append(f"the heading “{text[:50]}” lacks the class {' '.join(missing)} that every other section "
+                            "heading uses")
+        elif accent and not re.search(rf"<{_tag_name(accent)}\b", inner, re.I):
+            close = f"</{_tag_name(accent)}>"
+            problems.append(f"every other section heading sets one word in {accent}…{close}; the heading "
+                            f"“{text[:50]}” does not (for example: {text.rsplit(' ', 1)[0]} {accent}"
+                            f"{text.rsplit(' ', 1)[-1]}{close})")
+    return problems
+
+
 def design_system(workspace: Path, changed_paths, originals=None) -> CheckResult | None:
     """Edits to a site with a DESIGN.md stay on its tokens: no new colours or fonts outside the system.
 
@@ -203,7 +266,62 @@ def design_system(workspace: Path, changed_paths, originals=None) -> CheckResult
         if fonts:
             errors.append(f"{path} adds fonts outside the design system in DESIGN.md: {', '.join(fonts[:4])}. "
                           "Use the font tokens from :root.")
+        if path.lower().endswith((".html", ".htm")) and before_text:
+            for problem in heading_mismatches(now, before_text)[:3]:
+                errors.append(f"{path}: {problem}. Copy the page's own heading pattern.")
     return CheckResult("design_system", "FAIL" if errors else "PASS", errors, {"design": "DESIGN.md"})
+
+
+def invented_figures(workspace: Path, page: str, before: str, task: str) -> list[str]:
+    """Prices, times and phone numbers a run put on a designed site's page that the owner never gave.
+
+    Only for sites MODAI designed (DESIGN.md or saved interview answers), whose rule is to use the owner's facts. A
+    page that labels its examples with a 'Sample content' note is honest about them and passes.
+    Observed (qwen2.5-coder 7B on the "Morning Paper" site): three made-up specials with prices on a page whose every
+    other price came from the owner.
+    """
+    from modai import design
+    workspace = Path(workspace)
+    if not ((workspace / "DESIGN.md").is_file() or (workspace / design.FACTS).is_file()):
+        return []
+    def parts(html: str) -> list[str]:  # every text run, figures included (_visible keeps only wordy ones)
+        return [part for part in (" ".join(p.split()) for p in _TAG.split(_HIDDEN.sub(" ", html))) if part]
+    shown = " ".join(parts(page))
+    if re.search(r"\bsample content\b|\bexample (?:prices|items|content)\b", shown, re.I):
+        return []
+    earlier = set(parts(before))
+    added = " ".join(part for part in parts(page) if part not in earlier)
+    known = "\n".join([task, *design.load_facts(workspace).values(), " ".join(earlier)])
+    return design.invented_facts(added, known)
+
+
+_FACT_STOP = {"with", "from", "that", "this", "your", "their", "each", "only", "into", "about", "some", "very"}
+
+
+def unused_facts(page: str, before: str, task: str) -> list[str]:
+    """The owner's facts in the task ("Facts from the owner: …") that the part a run added does not show.
+
+    Observed (qwen2.5-coder 7B, "add a Recent projects section … with three projects" and the owner's three projects):
+    the new section copied the page's existing project cards under a new heading and counted as done.
+    """
+    found = re.search(r"Facts from the owner:\s*(.+)", task, re.S)
+    if not found:
+        return []
+    text = found.group(1).strip()
+    items = [item.strip() for item in re.split(r";|\n", text) if item.strip()]
+    if len(items) == 1:
+        items = [item.strip() for item in re.split(r",(?![^(]*\))", text) if item.strip()]
+
+    def parts(html: str) -> list[str]:
+        return [part for part in (" ".join(p.split()) for p in _TAG.split(_HIDDEN.sub(" ", html))) if part]
+    earlier = set(parts(before))
+    added = " ".join(part for part in parts(page) if part not in earlier).casefold()
+    missing = []
+    for item in items:
+        words = [w for w in re.findall(r"[^\W\d_]{4,}", item) if w.casefold() not in _FACT_STOP]
+        if words and not any(word.casefold() in added for word in words):
+            missing.append(item[:60])
+    return missing
 
 
 def page_wiring(workspace: Path, changed_paths, task: str, originals=None) -> CheckResult | None:
@@ -258,6 +376,14 @@ def page_wiring(workspace: Path, changed_paths, task: str, originals=None) -> Ch
             errors.append(f"{path} shows unfinished placeholder text ({', '.join(crude)}). Write natural sample copy, "
                           "leave out facts you cannot know, and label example facts once in a small 'Sample content' "
                           "note.")
+        if before and _ADDS.search(task) and (unused := unused_facts(page, before, task)):
+            errors.append(f"{path} does not show the owner's facts the task gives: {'; '.join(unused[:4])}. Put them "
+                          "in the new part, as written; do not copy the page's existing items instead.")
+        made_up = invented_figures(workspace, page, before, task)
+        if made_up:
+            errors.append(f"{path} shows prices, times or phone numbers nobody gave: {', '.join(made_up[:6])}. Use "
+                          "only the owner's facts (the task and .modai/design/facts.json); leave the rest out, or "
+                          "label them once in a small 'Sample content, replace before publishing' note.")
     # Observed (Gemma 4 E2B, "add a dark mode toggle button to index.html"): the edit replaced the page's
     # header, its h1 and tagline, with the button; and no script handled the button. Both passed every check.
     additive = bool(_ADDS.search(task)) and not _TAKES.search(task)
@@ -265,6 +391,11 @@ def page_wiring(workspace: Path, changed_paths, task: str, originals=None) -> Ch
     for path in edited:
         before = originals[path].decode("utf-8", errors="replace")
         page = texts.get(path) or (workspace / path).read_text(encoding="utf-8", errors="replace")
+        if additive and " ".join(page.split()) == " ".join(before.split()):
+            # Observed (qwen2.5-coder 7B, "add a Treatments section … with three treatments"): the model added the
+            # section, then removed it again; only a line break was left, and the run counted as done.
+            errors.append(f"{path} has nothing new: the task asks to add something, and the page is the same as "
+                          "before apart from spacing. Add it with one edit before </main>.")
         if additive:
             now = " ".join(_visible(page))
             lost = [part for part in dict.fromkeys(_visible(before)) if part not in now]
@@ -312,8 +443,9 @@ def project_instructions(workspace: Path) -> str:
     for name in ("AGENTS.md", "MODAI.md", "DESIGN.md"):
         candidate = workspace / name
         if candidate.is_file():
-            # DESIGN.md is the site's design system, written when the site was built; later edits stay on it.
-            limit = 4000 if name == "DESIGN.md" else 12000
+            # DESIGN.md is the site's design system, written when the site was built; later edits stay on it. It
+            # now carries copyable component snippets, hence the larger room.
+            limit = 6000 if name == "DESIGN.md" else 12000
             blocks.append(f"## {name}\n{candidate.read_text(encoding='utf-8', errors='replace')[:limit]}")
     return "\n\n".join(blocks)
 

@@ -117,7 +117,7 @@ def test_a_failed_cli_answer_is_a_classified_error(monkeypatch):
     assert caught.value.code == "usage_limit"
 
 
-def test_a_tool_call_wrapped_in_prose_is_asked_again_once_and_never_run_as_shown():
+def test_a_tool_call_wrapped_in_prose_is_asked_again_and_never_run_as_shown():
     """Observed (Claude Sonnet, "add a dark mode toggle button to index.html"): a sentence, then the JSON call."""
     from modai.models.cloud_coder import CloudCoder
     from modai.models.ollama import ToolCompatibilityError
@@ -127,6 +127,9 @@ def test_a_tool_call_wrapped_in_prose_is_asked_again_once_and_never_run_as_shown
         '{"tool": "read", "args": {"path": "index.html"}}',
         'Sure.\n{"tool": "read", "args": {"path": "index.html"}}',
         'Again.\n{"tool": "read", "args": {"path": "index.html"}}',
+        'And again.\n{"tool": "read", "args": {"path": "index.html"}}',
+        '{"tool": "edit", "args": {"path": "index.html", "edits": [{"old": "a", "new": "b"]}',
+        '{"tool": "read", "args": {"path": "index.html"}}',
     ])
     sent = []
 
@@ -143,8 +146,12 @@ def test_a_tool_call_wrapped_in_prose_is_asked_again_once_and_never_run_as_shown
     response = coder._compatibility([{"role": "user", "content": "add a toggle"}], tools, {}, False, None)
     assert [(call.name, call.arguments) for call in response.tool_calls] == [("read", {"path": "index.html"})]
     assert "no words before or after it" in sent[1][-2]["content"] or "no words before or after it" in str(sent[1])
-    with pytest.raises(ToolCompatibilityError):  # prose twice: still nothing runs
+    with pytest.raises(ToolCompatibilityError):  # prose three times: still nothing runs
         coder._compatibility([{"role": "user", "content": "add a toggle"}], tools, {}, False, None)
+    # Broken JSON (observed mid-repair on a bakery site) is named and asked again, instead of ending the run.
+    response = coder._compatibility([{"role": "user", "content": "fix it"}], tools, {}, False, None)
+    assert [call.name for call in response.tool_calls] == ["read"]
+    assert "was not one valid JSON tool call" in str(sent[-1])
 
 
 def test_an_xml_tool_call_is_never_taken_for_the_final_answer():
@@ -282,6 +289,9 @@ def test_the_visual_review_uses_claude_when_claude_writes(tmp_path):
     ("Prompt is too long", "context_overflow"),
     ("Claude's response exceeded the 32000 output token maximum", "output_limit"),
     ("Please run /login · Invalid API key", "authentication"),
+    # Observed during a long design benchmark: the spent allowance came back as "transient" and was retried.
+    ("You've hit your limit · resets 11am (Europe/Istanbul)", "usage_limit"),
+    ("5-hour limit reached", "usage_limit"),
 ])
 def test_cli_failures_are_classified_without_keeping_the_text(text, code):
     assert providers.classify_claude_failure(text) == code
@@ -307,3 +317,46 @@ def test_a_busy_answer_is_asked_again_and_a_spent_quota_is_not(monkeypatch):
     with pytest.raises(providers.CloudRequestError) as caught:
         providers.CloudClient("claude-code", "sonnet").chat(messages=[{"role": "user", "content": "hi"}])
     assert caught.value.code == "usage_limit" and len(calls) == 1
+
+
+def test_a_plain_text_cli_error_is_still_classified(monkeypatch):
+    """A CLI that prints its own error instead of JSON: its words decide, not a blanket "transient"."""
+    import modai.models.logins as logins
+    monkeypatch.setattr(logins, "native_session", lambda client, workspace: ("claude.ai", "/bin/claude", {}))
+    monkeypatch.setattr(providers.CloudClient, "retry_scale", 0)
+    calls = []
+    monkeypatch.setattr(providers.subprocess, "run", lambda argv, **k: calls.append(1) or SimpleNamespace(
+        returncode=1, stdout="You've hit your limit · resets 11am", stderr=""))
+    with pytest.raises(providers.CloudRequestError) as caught:
+        providers.CloudClient("claude-code", "sonnet").chat(messages=[{"role": "user", "content": "hi"}])
+    assert caught.value.code == "usage_limit" and len(calls) == 1
+
+
+def test_two_complete_tool_calls_in_one_reply_run_in_order():
+    """Observed (Claude after a design-jury defect): two edits as two JSON objects in one reply were read as
+    "malformed" three times over, and the run ended."""
+    from modai.models.cloud_coder import CloudCoder
+    replies = iter([
+        '{"tool": "read", "args": {"path": "index.html"}}\n{"tool": "read", "args": {"path": "styles.css"}}',
+        '{"tool": "write", "args": {"path": "index.html", "content": "x"}}',
+        '{"tool": "write", "args": {"path": "index.html", "content": "x"}}',
+        '{"tool": "read", "args": {"path": "index.html"}}',
+    ])
+    sent = []
+
+    class Transport:
+        def chat(self, **kwargs):
+            sent.append(kwargs["messages"])
+            return {"message": {"content": next(replies), "tool_calls": []}, "prompt_eval_count": 5, "eval_count": 5,
+                    "done": True, "done_reason": "stop"}
+
+    coder = CloudCoder.__new__(CloudCoder)
+    coder.client, coder.model, coder.options, coder.keep_alive, coder.stream = Transport(), "sonnet", {}, None, False
+    tools = [{"type": "function", "function": {"name": "read", "parameters": {
+        "type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}}]
+    response = coder._compatibility([{"role": "user", "content": "fix it"}], tools, {}, False, None)
+    assert [call.arguments["path"] for call in response.tool_calls] == ["index.html", "styles.css"]
+    # A tool that is not granted in this phase is named with the ones that are.
+    response = coder._compatibility([{"role": "user", "content": "fix it"}], tools, {}, False, None)
+    assert "called a tool that is not available now (available: read)" in str(sent[-1])
+    assert [call.name for call in response.tool_calls] == ["read"]

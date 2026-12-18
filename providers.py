@@ -97,7 +97,11 @@ def classify_claude_failure(text: str) -> str:
     folded = str(text).casefold()
     if any(word in folded for word in ("log in", "login", "not authenticated", "invalid api key", "oauth")):
         return "authentication"
-    if re.search(r"usage limit|limit reached|limit will reset|resets at|quota|credit balance", folded):
+    # Observed: a spent subscription allowance during a long design benchmark came back as "transient", and each
+    # request was retried twice for nothing. The CLI words it in several ways ("hit your limit · resets 11am").
+    if re.search(r"usage limit|limit reached|limit will reset|resets? (?:at|in|on)?\s*\d|quota|credit balance|"
+                 r"(?:hit|reached) (?:your|the) (?:\w+ )?limit|out of (?:extra )?usage|(?:weekly|session|5-hour) limit",
+                 folded):
         return "usage_limit"  # the subscription's own allowance: retrying will not help
     if re.search(r"prompt is too long|context (?:window|length)|too many tokens", folded):
         return "context_overflow"
@@ -116,9 +120,10 @@ def claude_cli_failure(proc: Any, stream: bool) -> str | None:
         data = next(event for event in reversed(events) if isinstance(event, dict)
                     and (event.get("type") == "result" or not stream))
     except (json.JSONDecodeError, ValueError, StopIteration):
-        return "transient" if proc.returncode else None
+        # Not JSON: the CLI printed its own error. Its words still say whether asking again can help.
+        return classify_claude_failure(f"{proc.stdout}\n{getattr(proc, 'stderr', '')}") if proc.returncode else None
     if proc.returncode or data.get("is_error") or data.get("subtype") not in (None, "success"):
-        return classify_claude_failure(str(data.get("result") or ""))
+        return classify_claude_failure(f"{data.get('result') or ''} {data.get('error') or ''}")
     return None
 
 
@@ -333,7 +338,8 @@ class CloudClient:
             else:
                 data = json.loads(proc.stdout)
         except (json.JSONDecodeError, ValueError, StopIteration) as exc:
-            raise CloudRequestError(self.provider, "invalid_response") from exc
+            # A failed run that printed plain text carries its classified code (a spent quota, a login problem).
+            raise CloudRequestError(self.provider, code if proc.returncode and code else "invalid_response") from exc
         if not isinstance(data, dict):
             raise CloudRequestError(self.provider, "invalid_response")
         text = str(data.get("result") or "")

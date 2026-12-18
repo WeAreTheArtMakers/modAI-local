@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +66,13 @@ DESIGN_JURY = (
     'Reply {"score":0-10,"defects":[...],"elevations":[...]} only.')
 
 
+_BREAKAGE = re.compile(r"\b(?:clip\w*|cut(?:s| off)?|cropp\w*|truncat\w*|overlap\w*|cover\w*|obscur\w*|hidden|hides|"
+                       r"unreadable|illegible|hard to read|contrast|overflow\w*|scroll\w*|off[- ]screen|off the edge|"
+                       r"outside the|collid\w*|broken|breaks?|missing|blank|invisible|squash\w*|squeez\w*|stretch\w*|"
+                       r"distort\w*|misalign\w*|spill\w*|bleed\w* (?:off|out)|wrap\w* (?:badly|mid)|"
+                       r"mid-word|tap target|too small to)\b", re.I)
+
+
 def _jury(text: str) -> dict[str, Any]:
     """The jury's reply as a verdict: defects block; elevations are polish that MODAI may ask for once or twice."""
     raw = text.strip().removeprefix('```json').removeprefix('```').removesuffix('```').strip()
@@ -81,11 +89,18 @@ def _jury(text: str) -> dict[str, Any]:
         raise ValueError('Invalid design jury schema') from None
     if not isinstance(defects, list) or not isinstance(elevations, list) or not 0 <= score <= 10:
         raise ValueError('Invalid design jury schema')
+    # Observed (Sonnet as a later juror on a dental site): "defects" that were the elevations word for word ("the
+    # right third is empty: make the hero a 12-col grid …"), and taste blocked delivery. A defect must name breakage
+    # a visitor sees; anything else is taste and moves to the elevations.
+    defects, elevations = [str(item) for item in defects], [str(item) for item in elevations]
+    taste = [item for item in defects if item in elevations or not _BREAKAGE.search(item)]
+    defects = [item for item in defects if item not in taste]
+    elevations = elevations + [item for item in taste if item not in elevations]
     return {"verdict": "FAIL" if defects else "PASS", "score": score,
-            "blocking_changes": [str(item) for item in defects][:3], "elevations": [str(item) for item in elevations][:3]}
+            "blocking_changes": defects[:3], "elevations": elevations[:3]}
 
 
-def _cloud_review(client: Any, workspace: Path, task: str) -> tuple[dict[str, Any], Any]:
+def _cloud_review(client: Any, workspace: Path, task: str, attempt: int = 0) -> tuple[dict[str, Any], Any]:
     """The cloud model that wrote the page also sees it: mobile and desktop screenshots, inside the message.
 
     Observed: with Claude selected every review said "Local vision capability not available", although the
@@ -105,8 +120,9 @@ def _cloud_review(client: Any, workspace: Path, task: str) -> tuple[dict[str, An
                     {"role": "user", "images": [str(p) for p in images], "content": "Task: " + task[:1200] + criteria}]
         data = None
         juror = DESIGN_MODEL.get(getattr(client, "provider", ""))
-        if criteria is DESIGN_JURY and juror and juror != getattr(client, "model", None):
-            # The design jury sits on the stronger model; the writer's own model is the fallback.
+        if criteria is DESIGN_JURY and juror and juror != getattr(client, "model", None) and attempt == 0:
+            # The first, taste-setting review sits on the stronger model; the writer's own model is the fallback
+            # and checks the later rounds, which mostly confirm that defects were fixed and polish applied.
             try:
                 data = CloudClient(client.provider, juror, getattr(client, "timeout", 600.0)).chat(
                     messages=messages, options={})
@@ -121,12 +137,12 @@ def _cloud_review(client: Any, workspace: Path, task: str) -> tuple[dict[str, An
         return {'verdict': 'UNAVAILABLE', 'reason': f'{type(exc).__name__}: {exc}'}, response
 
 
-def review(runtime: Any, workspace: Path, task: str) -> tuple[dict[str, Any], Any]:
+def review(runtime: Any, workspace: Path, task: str, attempt: int = 0) -> tuple[dict[str, Any], Any]:
     response = None
     client = getattr(runtime, 'client', None)
     from providers import VISION_PROVIDERS
     if getattr(runtime, 'provider', '') == 'cloud' and getattr(client, 'provider', '') in VISION_PROVIDERS:
-        return _cloud_review(client, workspace, task)
+        return _cloud_review(client, workspace, task, attempt)
     if not callable(getattr(client, 'show', None)) or runtime.provider != 'local':
         return {'verdict': 'UNAVAILABLE', 'reason': 'Local vision capability not available'}, None
     try:

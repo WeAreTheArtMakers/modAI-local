@@ -7,6 +7,7 @@ import json
 import hashlib
 import os
 import time
+from pathlib import Path
 from modai.quality.test_plan import discover_commands
 
 VISUAL_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".svg",
@@ -149,27 +150,52 @@ class VerificationPhase:
                 visual_check = CheckResult("visual_design", "UNAVAILABLE")
                 report.checks.append(visual_check)
             digest = screenshot_digest(self.workspace)
+            polish = getattr(self, "_polish_pending", None)
             if not digest:
                 self._visual_result = {"verdict": "UNAVAILABLE", "reason": "Screenshots unavailable"}
                 self._visual_digest = None
+            elif polish is not None and (getattr(self, "_polish_finished", False)
+                                         or digest == getattr(self, "_visual_digest", None) or self._looks_unchanged()):
+                # The polish round left the page looking the same: asking the jury again would cost a review and
+                # return the same notes. Deliver with them instead.
+                self._polish_pending = None
+                self._visual_digest = digest
+                self._visual_result = {"verdict": "PASS", "score": polish.get("score"), "blocking_changes": [],
+                                       "notes": list(polish.get("elevations", [])),
+                                       "reason": ("The polish round is over; the jury's notes stay."
+                                                  if getattr(self, "_polish_finished", False) else
+                                                  "The polish round changed nothing visible; the jury's notes stay.")}
+                self.events.emit('visual_review_finished', **self._visual_result)
             elif digest != getattr(self, "_visual_digest", None):
                 self._visual_digest = digest
                 # Two reviews for a local vision model (each costs this computer); four for a cloud reviewer.
                 limit = 4 if getattr(self.runtime, "provider", "") == "cloud" else 2
                 if self._visual_attempts < limit:
                     self.events.emit('visual_review_started', attempt=self._visual_attempts + 1)
-                    self._visual_result, response = review(self.runtime, self.workspace, self.task)
+                    self._visual_result, response = review(self.runtime, self.workspace, self.task,
+                                                                attempt=self._visual_attempts)
                     self._visual_attempts += 1
+                    self._polish_pending = None
+                    self._keep_reviewed_screens()
                     result = self._visual_result
                     polished = getattr(self, "_polish_rounds", 0)
                     if (result.get("verdict") == "PASS" and result.get("elevations")
                             and isinstance(result.get("score"), int) and result["score"] < 8 and polished < 2):
                         # No defects, but the jury sees a better page: one polish round, at most two.
                         self._polish_rounds = polished + 1
+                        self._polish_pending = dict(result)
                         self._visual_result = result = {**result, "verdict": "FAIL",
                                                         "blocking_changes": list(result["elevations"])}
                     elif result.get("verdict") == "PASS" and result.get("elevations"):
                         self._visual_result = result = {**result, "notes": list(result["elevations"])}
+                    if (result.get("verdict") == "FAIL" and self._visual_attempts >= limit
+                            and getattr(self.runtime, "provider", "") == "cloud"):
+                        # The last review the run may have. Observed (a dental site): the repair turns ran out
+                        # after it, before any later check could apply the past-the-limit rule, and a page whose
+                        # deterministic checks all passed ended as NEEDS ATTENTION. Deliver it now, with the notes.
+                        self._visual_result = result = {
+                            "verdict": "PASS", "score": result.get("score"), "blocking_changes": [],
+                            "notes": list(result.get("blocking_changes", [])) + list(result.get("elevations", []))}
                     if (self._visual_attempts >= 2 and result.get("verdict") == "FAIL" and "elevations" not in result
                             and isinstance(result.get("score"), int) and result["score"] >= 7):
                         # After one polish round a good page is delivered; the jury's remaining taste notes stay
@@ -254,6 +280,29 @@ class VerificationPhase:
         self._verification_cache = (key, time.monotonic(), report)
         return report
 
+
+    def _keep_reviewed_screens(self) -> None:
+        """Copy the screenshots the jury just saw, to tell later whether a polish round changed anything visible."""
+        import shutil
+        target = Path(self.run_dir) / "visual-reviewed"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            for name in ("mobile.png", "desktop.png"):
+                shutil.copyfile(self.workspace / ".modai" / "browser" / name, target / name)
+        except OSError:
+            pass
+
+    def _looks_unchanged(self, tolerance: float = 0.005) -> bool:
+        """True when both screenshots differ from the reviewed ones in under half a percent of their pixels."""
+        from tools.browser_gate import image_difference
+        reviewed = Path(self.run_dir) / "visual-reviewed"
+        for name in ("mobile.png", "desktop.png"):
+            if not (reviewed / name).is_file():
+                return False
+            difference = image_difference(reviewed / name, self.workspace / ".modai" / "browser" / name)
+            if difference is None or difference >= tolerance:
+                return False
+        return True
 
     def _verification_message(self, report: Any, *, proactive: bool = False) -> dict[str, Any]:
         if report.verdict == "PASS":

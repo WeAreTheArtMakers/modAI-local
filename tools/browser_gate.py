@@ -39,6 +39,12 @@ def overflow_fix(offender: dict[str, Any]) -> str:
         return (f"Cause: padding and border add {box['extra']}px to its width (box-sizing: content-box), so it is "
                 f"wider than its container ({box['inner']}px). Fix: add box-sizing: border-box to {item}, "
                 "or to *, *::before, *::after.")
+    if offender.get("turned") and not row:
+        # Observed (Claude, a bakery "stamp" rotated -6deg): three repairs set max-width and box-sizing, yet the
+        # rotated box stayed 26px wider than the phone; a transform widens the drawn box, not the layout box.
+        return (f"Cause: {item} is transformed ({offender['turned']}), and the turned box is wider than its "
+                f"layout width. Fix: make {item} narrower (for example width: min(100%, 16rem)), reduce the "
+                "rotation on small screens, or set overflow-x: clip on its section.")
     if not row:
         return "Fix: add max-width:100%; overflow-x:auto or clip with overflow:hidden."
     minimum = str(offender.get("minWidth") or "")
@@ -138,6 +144,42 @@ def _probe_theme_toggle(page: Any) -> list[str]:
     return []
 
 
+_COMPARE = """async ([a, b]) => {
+  const load = src => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = src; });
+  const [x, y] = await Promise.all([load(a), load(b)]);
+  if (x.naturalWidth !== y.naturalWidth || Math.abs(x.naturalHeight - y.naturalHeight) > 2) return 1;
+  const w = 240, h = Math.max(1, Math.round(x.naturalHeight * w / x.naturalWidth));
+  const pixels = img => { const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+  const p = pixels(x), q = pixels(y);
+  let differ = 0;
+  for (let i = 0; i < p.length; i += 4) {
+    if (Math.abs(p[i]-q[i]) + Math.abs(p[i+1]-q[i+1]) + Math.abs(p[i+2]-q[i+2]) > 24) differ++;
+  }
+  return differ / (p.length / 4);
+}"""
+
+
+def image_difference(first: Path, second: Path) -> float | None:
+    """The share of pixels (0..1) that differ between two screenshots, compared at 240 px wide; None if unknown.
+
+    Pillow is not a MODAI dependency; the browser that took the screenshots compares them.
+    """
+    import base64
+    try:
+        from playwright.sync_api import sync_playwright
+        urls = ["data:image/png;base64," + base64.b64encode(Path(path).read_bytes()).decode("ascii")
+                for path in (first, second)]
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                return float(browser.new_page().evaluate(_COMPARE, urls))
+            finally:
+                browser.close()
+    except Exception:
+        return None
+
+
 def validate_browser_quality(path: str = ".") -> str:
     """Render a local static site and enforce visual/runtime quality gates."""
     workspace = get_workspace().resolve()
@@ -209,13 +251,75 @@ def validate_browser_quality(path: str = ".") -> str:
                           const inner = parent ? parent.clientWidth - px(ps.paddingLeft) - px(ps.paddingRight) : vw;
                           const box = cs.boxSizing === 'content-box' && extra >= 2 && r.width > inner + 1
                             && r.width - extra <= inner + 1 ? { extra: Math.round(extra), inner: Math.round(inner) } : null;
+                          const turned = cs.transform && cs.transform !== 'none' && !/^matrix\\(1, 0, 0, 1,/.test(cs.transform)
+                            ? cs.transform.slice(0, 40) : null;
                           return { selector: name(el), width: Math.round(r.width), overflow, row, box,
-                                   minWidth: cs.minWidth };
+                                   minWidth: cs.minWidth, turned };
                         })
                         .filter(Boolean)
                         .sort((a,b) => b.overflow - a.overflow)
                         .slice(0, 5);
+                      // Text a visitor cannot read: cut off by a box that hides overflow, or lying on other text.
+                      // Deliberate effects are left alone: tickers, carousels and flip cards move or transform,
+                      // stickers and badges are positioned, decorations are aria-hidden.
+                      const ownText = el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim().length > 1);
+                      const leaves = [...document.body.querySelectorAll(
+                          'h1,h2,h3,h4,h5,h6,p,li,a,button,label,span,em,strong,dt,dd,td,th,figcaption,blockquote,small')]
+                        .filter(el => visible(el) && ownText(el) && !el.closest('[aria-hidden="true"]'));
+                      const still = (from, to) => { for (let n = from; n && n !== to; n = n.parentElement) {
+                          const s = getComputedStyle(n);
+                          if (s.transform !== 'none' || s.animationName !== 'none' || s.position === 'absolute'
+                              || s.position === 'fixed' || s.position === 'sticky') return false; }
+                        return true; };
+                      const clipped = [];
+                      for (const el of leaves) {
+                        let node = el;
+                        for (let depth = 0; node && depth < 5 && node !== document.body; depth++, node = node.parentElement) {
+                          const s = getComputedStyle(node);
+                          if (!/hidden|clip/.test(s.overflowX + ' ' + s.overflowY)) continue;
+                          const r = node.getBoundingClientRect();
+                          if (s.textOverflow === 'ellipsis' || (s.webkitLineClamp && s.webkitLineClamp !== 'none')
+                              || r.width < 4 || r.height < 4 || !still(el, node.parentElement)) break;
+                          const range = document.createRange(); range.selectNodeContents(el);
+                          const t = range.getBoundingClientRect();
+                          // A text box is the font's full ascent and descent, taller than its letters; a tight
+                          // line-height lets it pass the box edge by up to a third of the font size harmlessly.
+                          const cutX = Math.max(r.left - t.left, t.right - r.right);
+                          const cutY = Math.max(r.top - t.top, t.bottom - r.bottom);
+                          const size = parseFloat(getComputedStyle(el).fontSize) || 16;
+                          if (t.width > 0 && (cutX > 4 || cutY > Math.max(4, size * 0.34)))
+                            clipped.push({ selector: name(el), by: name(node), cut: Math.round(Math.max(cutX, cutY)) });
+                          break;
+                        }
+                        if (clipped.length >= 5) break;
+                      }
+                      // Text pushed past the left edge makes no scrollbar, so the overflow check cannot see it.
+                      for (const el of leaves) {
+                        if (clipped.length >= 5) break;
+                        const range = document.createRange(); range.selectNodeContents(el);
+                        const t = range.getBoundingClientRect();
+                        if (t.width > 0 && t.left < -4 && t.right > 0 && still(el, document.body)
+                            && !clipped.some(c => c.selector === name(el)))
+                          clipped.push({ selector: name(el), by: 'the left edge of the window', cut: Math.round(-t.left) });
+                      }
+                      const blocks = leaves.filter(el => getComputedStyle(el).display !== 'inline' && still(el, document.body));
+                      const overlaps = [];
+                      for (let i = 0; i < blocks.length && overlaps.length < 5; i++) {
+                        const a = blocks[i].getBoundingClientRect();
+                        for (let j = i + 1; j < blocks.length; j++) {
+                          if (blocks[i].contains(blocks[j]) || blocks[j].contains(blocks[i])) continue;
+                          const b = blocks[j].getBoundingClientRect();
+                          const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+                          const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+                          const smaller = Math.min(a.width * a.height, b.width * b.height);
+                          if (w > 2 && h > 2 && smaller > 100 && w * h > 0.25 * smaller) {
+                            overlaps.push({ first: name(blocks[i]), second: name(blocks[j]), height: Math.round(h) });
+                            break;
+                          }
+                        }
+                      }
                       return {
+                        clipped, overlaps,
                         scrollWidth: document.documentElement.scrollWidth,
                         innerWidth: window.innerWidth,
                         textLength: (document.body?.innerText || '').trim().length,
@@ -241,6 +345,14 @@ def validate_browser_quality(path: str = ".") -> str:
                         else:
                             hint = f"horizontal overflow {metrics['scrollWidth']}>{metrics['innerWidth']}"
                         errors.append(hint)
+                    for item in metrics.get("clipped", [])[:3]:
+                        errors.append(f"text cut off: {item['selector']} is clipped by {item['by']} ({item['cut']}px "
+                                      "hidden). Give the box room: remove its fixed height or width, or its "
+                                      "overflow:hidden.")
+                    for item in metrics.get("overlaps", [])[:3]:
+                        errors.append(f"text overlaps: {item['first']} and {item['second']} cover each other "
+                                      f"({item['height']}px). Check negative margins, fixed heights and grid "
+                                      "placement.")
                     if metrics["textLength"] == 0 or metrics["visibleElements"] == 0:
                         errors.append("page has no visible content")
                     if metrics["brokenAnchors"]:
@@ -258,12 +370,23 @@ def validate_browser_quality(path: str = ".") -> str:
                     if name == "desktop":
                         errors.extend(_probe_theme_toggle(page))
                     # Existence of #targets alone does not prove JS navigation works.
+                    # Observed (Claude's "Morning Paper" site): the check clicked the visually hidden skip link
+                    # first; focused, it grew over the menu and the next clicks on "Menu" and "Moda" timed out. A
+                    # visitor never has it focused while tapping the menu, and nobody clicks a hidden skip link:
+                    # keyboard users reach it with Tab. So focus is released after every click and such links (and
+                    # one parked off the top of the page, as on Claude's "Ink Riot" site) are not clicked.
                     for anchor in page.locator('a[href^="#"]').all()[:30]:
                         if anchor.is_visible():
+                            # Skip links hide as a 1-pixel box or above or left of the page (top:-6rem) until focused.
+                            if anchor.evaluate("e => { const r = e.getBoundingClientRect(); return r.width <= 2 || "
+                                               "r.height <= 2 || r.bottom + scrollY <= 0 || r.right + scrollX <= 0; }"):
+                                continue
                             try:
                                 anchor.click(timeout=1500)
                             except Exception as exc:
                                 errors.append(f"navigation click failed: {anchor.get_attribute('href')} ({type(exc).__name__})")
+                            page.evaluate("() => document.activeElement && document.activeElement.blur && "
+                                          "document.activeElement.blur()")
                     page.wait_for_timeout(50)
                     errors.extend(f"console: {item}" for item in console_errors)
                     errors.extend(f"javascript: {item}" for item in runtime_errors)

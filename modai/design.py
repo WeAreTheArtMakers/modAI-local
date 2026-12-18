@@ -57,6 +57,18 @@ def trends_text(limit: int = 9000) -> str:
         return ""
 
 
+STALE_TRENDS_DAYS = 30
+
+
+def trends_age(today: date | None = None) -> int | None:
+    """Days since the trends reference in use was written, or None when it carries no date."""
+    stamp = _updated(trends_path())
+    try:
+        return ((today or date.today()) - date.fromisoformat(stamp)).days
+    except ValueError:
+        return None
+
+
 CONCEPT_SYSTEM = (
     "You are an award-winning art director. You turn a short website request into distinct, current, memorable "
     "directions grounded in the trends reference you are given. You never invent facts about the business: names, "
@@ -114,6 +126,82 @@ def facts_text(facts: dict[str, str] | None) -> str:
     return ("Facts from the owner (use them; never invent other facts):\n" + "\n".join(rows) + "\n") if rows else ""
 
 
+FACTS = Path(".modai") / "design" / "facts.json"
+
+
+def save_facts(workspace: Path, facts: dict[str, str] | None) -> None:
+    """Keep the owner's answers with the site, so later edits (often by a local model) use them instead of guessing."""
+    if not facts:
+        return
+    target = Path(workspace) / FACTS
+    target.parent.mkdir(parents=True, exist_ok=True)
+    known = load_facts(workspace)
+    known.update({key: str(value).strip() for key, value in facts.items() if str(value).strip()})
+    target.write_text(json.dumps(known, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def load_facts(workspace: Path) -> dict[str, str]:
+    try:
+        data = json.loads((Path(workspace) / FACTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(key): str(value) for key, value in data.items()} if isinstance(data, dict) else {}
+
+
+_COUNT = (r"(?:one|two|three|four|five|six|seven|eight|a few|a couple of|some|several|\d{1,2}|bir|iki|üç|dört|beş|"
+          r"altı|birkaç|birkac)")
+_ITEMS = (r"(?:bakes?|items?|products?|dishes|specials?|drinks?|cakes?|breads?|pastr(?:y|ies)|cookies|coffees?|"
+          r"services?|plans?|packages?|events?|reviews?|testimonials?|quotes?|team members?|people|staff|courses?|"
+          r"classes|workshops?|treatments?|menu items?|offers?|deals?|projects?|"
+          r"ürün\w*|tatlı\w*|ekmek\w*|pasta\w*|kurabiye\w*|yemek\w*|içecek\w*|hizmet\w*|paket\w*|etkinlik\w*|"
+          r"yorum\w*|çalışan\w*|kurs\w*|ders\w*|atölye\w*|kampanya\w*|proje\w*)")
+_UNNAMED = re.compile(rf"\b{_COUNT}\s+(?:[\w'’-]+\s+){{0,3}}?{_ITEMS}\b", re.I)
+_GIVEN = re.compile(r":\s*\S|[\"“«][^\"”»]{2,}[\"”»]|\b(?:called|named|such as|like|e\.g\.|adlı|isimli|örneğin)\b|"
+                    r"\d+[.,]\d{2}|[$€£₺]\s?\d", re.I)
+
+
+def unnamed_items(task: str) -> str:
+    """The phrase in a change task that asks for things without naming them ("three seasonal bakes"), else "".
+
+    Observed (qwen2.5-coder 7B, "add a This week's specials section … with three seasonal bakes"): the model made
+    up three bakes and their prices on a page whose every other fact came from the owner.
+    """
+    match = _UNNAMED.search(str(task))
+    if not match or _GIVEN.search(str(task)[match.end():]) or "Facts from the owner" in str(task):
+        return ""
+    return " ".join(match.group(0).split())
+
+
+# Prices with two decimals or a currency, clock times and phone numbers: the facts a page must not make up.
+_PRICE = re.compile(r"(?<!\w)(?<!\d[.,])(?:[$€£₺]\s?\d{1,5}(?:[.,]\d{1,2})?|\d{1,5}[.,]\d{2}(?!\d|[.,]\d)"
+                    r"(?:\s?(?:TL|₺|€|\$|£|USD|EUR|GBP|tl))?|\d{1,5}\s?(?:TL|₺|€|USD|EUR|GBP)\b)")
+_CLOCK = re.compile(r"(?<!\w)(?<!\d[.:])(?:[01]?\d|2[0-3])[:.][0-5]\d(?!\w|[.:]\d)")
+_PHONE = re.compile(r"(?<![\w+])\+?\d[\d ()-]{8,}\d(?!\w)")
+
+
+def _figures(text: str) -> set[str]:
+    found = set()
+    for pattern in (_PRICE, _CLOCK, _PHONE):
+        for match in pattern.findall(text):
+            found.add(re.sub(r"[^\d]", "", match).lstrip("0") or "0")
+    return found
+
+
+def invented_facts(new_text: str, known: str) -> list[str]:
+    """Prices, times and phone numbers in text a run added that appear nowhere the owner gave facts.
+
+    `known` is everything the owner said (the task, the saved interview answers) plus the page before the run.
+    Figures are compared by their digits, so "7,50 TL" matches "7.50".
+    """
+    allowed = _figures(known)
+    shown = []
+    for pattern in (_PRICE, _CLOCK, _PHONE):
+        for match in pattern.findall(new_text):
+            if (re.sub(r"[^\d]", "", match).lstrip("0") or "0") not in allowed and match.strip() not in shown:
+                shown.append(match.strip())
+    return shown
+
+
 def concepts(chat: Callable[[list[dict[str, Any]]], str], task: str, trends: str | None = None,
              facts: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Three art directions from the cloud model; raises ValueError when none is usable."""
@@ -151,15 +239,110 @@ def brief(concept: dict[str, Any], facts: dict[str, str] | None = None) -> str:
         "or '00:00' hours.",
         "Put every colour, font, spacing step and radius in :root custom properties and use only those.",
         "Finish by writing DESIGN.md: the direction name and mood, the tokens (names and values), the type scale, "
-        "each component with its class names, layout rules, the signature moment and how it works, and an "
-        "'Adding a section' recipe: the exact HTML skeleton of a section with its heading classes, to copy. Keep it "
-        "under 3,500 characters.",
+        "layout rules, the signature moment and how it works, then '## Components': for each reusable component "
+        "(section heading with its accent, card, list or price row, button, note) the exact HTML as used on the page, "
+        "in a ```html block of at most six lines, so a small model can copy it, and '## Adding a section': the exact "
+        "HTML skeleton of a section with its heading classes. Keep it under 5,000 characters.",
     ]
     return "\n".join(lines)
 
 
+def components(design_text: str) -> str:
+    """The '## Components' and '## Adding a section' parts of DESIGN.md: the snippets a local model should copy."""
+    parts = re.split(r"(?m)^(?=## )", str(design_text))
+    keep = [part.strip() for part in parts if re.match(r"## (?:Components|Adding a section)\b", part, re.I)]
+    return "\n\n".join(keep)[:3500]
+
+
 def describe(concept: dict[str, Any]) -> str:
     return f"{concept['mood']} · {concept['fonts']['display']} + {concept['fonts']['text']} · {concept['signature']}"
+
+
+PREVIEW = Path(".modai") / "design" / "directions.html"
+
+
+def _escape(value: Any) -> str:
+    import html
+    return html.escape(str(value), quote=True)
+
+
+def preview_html(options: list[dict[str, Any]], title: str = "") -> str:
+    """One page that shows each art direction as a small hero in its own palette and fonts, to choose by sight.
+
+    The text in each card comes from the directions themselves (and the business name, if known); nothing is
+    fetched but the Google Fonts the directions name.
+    """
+    families = sorted({concept["fonts"][key] for concept in options for key in ("display", "text")})
+    font_link = ("https://fonts.googleapis.com/css2?" + "&".join(
+        "family=" + re.sub(r"\s+", "+", family.strip()) + ":ital,wght@0,400;0,700;1,400" for family in families)
+        + "&display=swap")
+    name = _escape(title or "Your site")
+    cards = []
+    for number, concept in enumerate(options, 1):
+        palette, fonts = concept["palette"], concept["fonts"]
+        bg, ink, accent = palette.get("bg", "#ffffff"), palette.get("ink", "#111111"), palette.get("accent", "#333333")
+        surface, accent2 = palette.get("surface", bg), palette.get("accent2", accent)
+        swatches = "".join(f'<span class="sw" style="background:{_escape(value)}" title="{_escape(key)} {_escape(value)}">'
+                           f'</span>' for key, value in palette.items() if _HEX.match(str(value)))
+        sections = " → ".join(_escape(item) for item in (concept.get("sections") or [])[:6])
+        cards.append(f"""
+<article class="card" style="--bg:{_escape(bg)};--ink:{_escape(ink)};--accent:{_escape(accent)};--surface:{_escape(surface)};
+  --accent2:{_escape(accent2)};--display:'{_escape(fonts['display'])}';--text:'{_escape(fonts['text'])}'">
+  <p class="num">{number}</p>
+  <h2 class="name">{_escape(concept['name'])}</h2>
+  <div class="hero">
+    <p class="biz">{name}</p>
+    <p class="mood">{_escape(concept['mood'])}</p>
+    <a class="btn">Visit us</a>
+  </div>
+  <div class="swatches">{swatches}</div>
+  <p class="fonts">{_escape(fonts['display'])} + {_escape(fonts['text'])}</p>
+  <dl><dt>Layout</dt><dd>{_escape(concept['layout'])}</dd>
+      <dt>Signature moment</dt><dd>{_escape(concept['signature'])}</dd>
+      {f'<dt>Sections</dt><dd>{sections}</dd>' if sections else ''}</dl>
+</article>""")
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{name} · three art directions</title>
+<link rel="stylesheet" href="{_escape(font_link)}">
+<style>
+*{{box-sizing:border-box}} body{{margin:0;font:15px/1.5 system-ui,sans-serif;background:#f4f2ee;color:#1d1d1d}}
+header{{padding:28px 32px 8px}} header h1{{margin:0;font-size:20px}} header p{{margin:4px 0 0;color:#555}}
+main{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;padding:20px 32px 40px}}
+.card{{background:var(--bg);color:var(--ink);border-radius:14px;padding:22px;font-family:var(--text),serif;
+  box-shadow:0 1px 2px rgba(0,0,0,.08),0 8px 24px rgba(0,0,0,.06)}}
+.num{{margin:0;font:600 12px/1 system-ui;letter-spacing:.12em;color:var(--accent)}}
+.name{{margin:6px 0 14px;font:700 15px/1.2 system-ui;text-transform:uppercase;letter-spacing:.08em}}
+.hero{{background:var(--surface);border-radius:10px;padding:26px 20px;margin-bottom:14px}}
+.biz{{margin:0;font-family:var(--display),serif;font-size:clamp(34px,4vw,48px);line-height:1;font-weight:700}}
+.mood{{margin:12px 0 16px;font-size:15px}}
+.btn{{display:inline-block;background:var(--accent);color:var(--bg);padding:9px 16px;border-radius:999px;
+  font:600 13px/1 system-ui}}
+.swatches{{display:flex;gap:6px;margin-bottom:8px}} .sw{{width:28px;height:28px;border-radius:50%;
+  border:1px solid rgba(0,0,0,.15)}}
+.fonts{{margin:0 0 10px;font:600 13px system-ui}} dl{{margin:0;font-size:13px}} dt{{font:600 11px system-ui;
+  text-transform:uppercase;letter-spacing:.08em;margin-top:8px;color:var(--accent)}} dd{{margin:2px 0 0}}
+</style></head>
+<body><header><h1>{name} · three art directions</h1>
+<p>Pick one in the terminal (1, 2 or 3). MODAI made this page from the directions; nothing here is final copy.</p></header>
+<main>{''.join(cards)}</main></body></html>
+"""
+
+
+def write_preview(workspace: Path, options: list[dict[str, Any]], title: str = "") -> Path:
+    target = Path(workspace) / PREVIEW
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(preview_html(options, title), encoding="utf-8")
+    return target
+
+
+_BUSINESS = re.compile(r"\b(?:for|called|named)\s+(?:my\s+[\w\s]{1,40}?,\s*)?([A-Z][\w'’&-]*(?:\s+[A-Z][\w'’&-]*){0,3})")
+
+
+def business_name(task: str) -> str:
+    """"make me a website for my bakery, Sunrise Bakery" → "Sunrise Bakery"; "" when no proper name is given."""
+    match = _BUSINESS.search(str(task))
+    return match.group(1).strip() if match else ""
 
 
 # ----------------------------------------------------------------------------------------------- /design trends --

@@ -222,7 +222,7 @@ def test_polish_rounds_are_capped_and_a_working_site_is_delivered_with_notes(tmp
         {"verdict": "PASS", "score": 6, "blocking_changes": [], "elevations": ["Scale the pretzel up"]},
         {"verdict": "PASS", "score": 7, "blocking_changes": [], "elevations": ["Tighten the tracking"]},
     ])
-    monkeypatch.setattr(visual, "review", lambda runtime, workspace, task: (next(verdicts), None))
+    monkeypatch.setattr(visual, "review", lambda runtime, workspace, task, **k: (next(verdicts), None))
     runtime = ScriptedRuntime([])
     runtime.provider = "cloud"
     harness = CodingHarness(runtime=runtime, workspace=tmp_path, run_dir=tmp_path / ".run",
@@ -320,7 +320,7 @@ def test_past_the_review_limit_a_cloud_site_with_passing_checks_is_delivered(tmp
     from modai.quality import visual
     from modai.quality.project import CheckResult, VerificationReport
 
-    monkeypatch.setattr(visual, "review", lambda runtime, workspace, task: (
+    monkeypatch.setattr(visual, "review", lambda runtime, workspace, task, **k: (
         {"verdict": "FAIL", "score": 7, "blocking_changes": ["The footer's right side is empty"], "elevations": []}, None))
     runtime = ScriptedRuntime([])
     runtime.provider = "cloud"
@@ -334,7 +334,8 @@ def test_past_the_review_limit_a_cloud_site_with_passing_checks_is_delivered(tmp
     for version in range(6):
         (folder / "desktop.png").write_bytes(str(version).encode())
         verdicts.append(harness._verify().verdict)
-    assert verdicts[:4] == ["FAIL"] * 4 and verdicts[4] == "PASS"
+    # The fourth review is the last one a cloud run may have: the page is delivered on it, with the notes.
+    assert verdicts[:3] == ["FAIL"] * 3 and verdicts[3] == "PASS"
     assert "The footer's right side is empty" in harness._verify().checks[-1].details["notes"]
 
 
