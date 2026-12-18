@@ -70,6 +70,7 @@ def test_A_intermediate_pass_does_not_stop_coding():
         "<meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>MODAI</title>"
+        "<link rel='stylesheet' href='styles.css'>"  # page_wiring: a stylesheet no page loads fails the task
         "</head><body><main><h1>MODAI</h1><p>Local AI agent.</p></main></body></html>"
     )
     with tempfile.TemporaryDirectory() as d:

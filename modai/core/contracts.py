@@ -201,3 +201,54 @@ def infer_contract(task: str, workspace: Path | None = None) -> ArtifactContract
             if "index.html" not in files:
                 files.insert(0, "index.html")
     return ArtifactContract(files, static, static, [path for path in sources if path not in files])
+
+
+# "Create hello.txt containing the line: Hello from MODAI" names one file and its exact text.
+# MODAI can check that itself, so a small model that keeps working after the goal is met
+# (observed: Qwen2.5-Coder 1.5B rewrote hello.txt twice, then tried to replace index.html)
+# is stopped with the work verified instead of reported as a loop.
+_Q = "[\"'“‘`]"
+_LITERAL_GOALS = (
+    # The text must be marked as literal: a noun such as "the line:", "that says", or quotes.
+    re.compile(r"^(?:please\s+)?(?:create|write|make|add)\s+(?:a\s+|the\s+|new\s+)*(?:file\s+)?(?P<path>[\w./-]+\.\w{1,8})\s+"
+               r"(?:(?:containing|with|that\s+contains)\s+(?:just\s+|only\s+|exactly\s+)?(?:the\s+|a\s+)?(?:single\s+)?"
+               r"(?:text|line|content|contents|sentence|words?)\s*:?\s*|that\s+says\s*:?\s*|(?:containing|with)\s+(?=" + _Q + r"))"
+               r"(?P<text>.+?)\s*$", re.I),
+    re.compile(r"^(?P<path>[\w./-]+\.\w{1,8})\s+(?:adlı\s+|isimli\s+)?(?:bir\s+)?(?:dosya(?:sı|yı)?\s+)?(?:oluştur|yarat|yaz)\w*"
+               r"(?:\s+ve)?\s+içine\s+(?:şu\s+(?:satırı|metni|yazıyı)\s*:?\s*|(?=" + _Q + r"))(?P<text>.+?)\s+(?:yaz|ekle)\w*\W*$",
+               re.I),
+    re.compile(r"^(?P<path>[\w./-]+\.\w{1,8})\s+(?:adlı\s+|isimli\s+)?(?:bir\s+)?(?:dosya(?:sı|yı)?\s+)?(?:oluştur|yarat)\w*"
+               r"(?:\s+ve)?\s+içine\s+şu\s+(?:satırı|metni|yazıyı)\s+(?:yaz|ekle)\w*\s*:\s*(?P<text>.+?)\s*$", re.I),
+    re.compile(r"^içeriği\s*:?\s*(?=" + _Q + r")(?P<text>.+?)\s+olan\s+(?:bir\s+)?(?P<path>[\w./-]+\.\w{1,8})\s+"
+               r"(?:dosyası\s+)?(?:oluştur|yarat|yaz)\w*\W*$", re.I),
+)
+
+
+def literal_goal(task: str) -> tuple[str, str] | None:
+    """(path, text) when the whole task is to create one named file holding an exact text, else None."""
+    text = " ".join(str(task).split())
+    if len(text) > 400 or "\n" in str(task).strip():
+        return None
+    for pattern in _LITERAL_GOALS:
+        match = pattern.match(text)
+        if match:
+            path, literal = match.group("path").lstrip("./"), match.group("text").strip()
+            literal = literal.rstrip(".") if literal.count(".") == 1 and literal.endswith(".") else literal
+            if len(literal) >= 2 and literal[0] == literal[-1] and literal[0] in "\"'`“”‘’":
+                literal = literal[1:-1]
+            literal = literal.strip("“”‘’").strip()
+            if literal and ".." not in path and not path.startswith("/"):
+                return path, literal
+    return None
+
+
+def literal_goal_met(workspace: Path, goal: tuple[str, str] | None) -> bool:
+    if not goal:
+        return False
+    path = (workspace / goal[0]).resolve()
+    try:
+        path.relative_to(workspace.resolve())
+        return path.is_file() and goal[1] in path.read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError):
+        return False
+

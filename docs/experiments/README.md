@@ -1,4 +1,6 @@
-# MODAI Local · 12–17 Aralık 2026 deney raporu
+# MODAI Local · 12–18 Aralık 2026 deney raporu
+
+[MODAI 6.9.0 · Siteyi Claude tasarlıyor, yerel model aynı tasarımla sürdürüyor](design-intelligence.md)
 
 [MODAI 6.8.0 · Gerçek terminalde süren sohbet, yanıt kaynağı ve modele sığan istek](conversation.md)
 

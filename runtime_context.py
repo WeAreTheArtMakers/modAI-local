@@ -9,6 +9,7 @@ _workspace_context: ContextVar[Path] = ContextVar("modai_workspace", default=_de
 _internet_context: ContextVar[bool] = ContextVar("modai_internet", default=True)
 _privacy_context: ContextVar[str] = ContextVar("modai_privacy", default="guarded")
 _model_action_context: ContextVar[bool] = ContextVar("modai_model_action", default=False)
+_language_context: ContextVar[str] = ContextVar("modai_language", default="tr")
 
 
 def set_workspace(path: str | Path, create: bool = False) -> Path:
@@ -51,3 +52,16 @@ def reset_model_action(token) -> None:
 
 def is_model_action() -> bool:
     return _model_action_context.get()
+
+
+def set_language(language: str) -> None:
+    _language_context.set("en" if language == "en" else "tr")
+
+
+def language() -> str:
+    return _language_context.get()
+
+
+def say(tr: str, en: str) -> str:
+    """The message in the interface language, for code below the UI (model clients, checks)."""
+    return en if _language_context.get() == "en" else tr

@@ -14,7 +14,15 @@ import re
 _CODER = re.compile(r"cod(?:er|e\b|estral|ellama)|devstral|starcoder|granite[\w.-]*code", re.I)
 _NOT_CHAT = re.compile(r"embed|rerank|whisper|\bclip\b|tts|ocr", re.I)
 # Models whose names say their safety training was removed are never suggested; the user may still pick one.
-_MODIFIED = re.compile(r"abliterat|uncensor|heretic|jailbr", re.I)
+_MODIFIED = re.compile(r"abliterat|uncen[sc]or|heretic|jailbr", re.I)  # "Uncencored" is a real model name
+
+
+def modified(model):
+    return bool(_MODIFIED.search(model))
+
+
+def chat_model(model):
+    return not _NOT_CHAT.search(model)
 _PARAMS = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)b(?![a-z])", re.I)
 BYTES_PER_BILLION = 0.6e9  # a 4-bit quantised model, when the name gives no size
 CLEAR_GAIN = 1.5  # suggest only a clearly better fit

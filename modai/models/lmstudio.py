@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 
 from modai.security import redact
+from runtime_context import say
 
 
 PREFIX = "lmstudio:"
@@ -28,9 +29,11 @@ class ContextOverflow(LMStudioError):
     """The prompt did not fit the context the model was loaded with. Nothing was generated."""
 
     def __init__(self, service: str, prompt_tokens: int | None, context: int | None, status_code=None):
-        size = (f" ({prompt_tokens:,} > {context:,} token)".replace(",", ".")
-                if prompt_tokens and context else "")
-        super().__init__(f"İstek modelin yüklü bağlamına sığmadı{size}. {service} hiçbir yanıt üretmedi.",
+        known = bool(prompt_tokens and context)
+        tr = f" ({prompt_tokens:,} > {context:,} token)".replace(",", ".") if known else ""
+        en = f" ({prompt_tokens:,} > {context:,} tokens)" if known else ""
+        super().__init__(say(f"İstek modelin yüklü bağlamına sığmadı{tr}. {service} hiçbir yanıt üretmedi.",
+                             f"The request did not fit the model's loaded context{en}. {service} generated nothing."),
                          status_code)
         self.prompt_tokens = prompt_tokens
         self.context = context
@@ -62,7 +65,7 @@ def _check(response: httpx.Response, service="LM Studio") -> None:
         return
     error = ""
     if response.status_code in (401, 403):
-        detail = "LM_API_TOKEN erişim anahtarını kontrol edin."
+        detail = say("LM_API_TOKEN erişim anahtarını kontrol edin.", "Check the LM_API_TOKEN access key.")
     else:
         try:
             error = response.json().get("error", "")
@@ -145,9 +148,12 @@ class ChatCompletions:
 
     def _completion_reason(self, reason) -> str:
         if reason is None:
-            raise LMStudioError(f"{self.service} yanıt akışı tamamlanmadan kesildi.", retryable=True)
+            raise LMStudioError(say(f"{self.service} yanıt akışı tamamlanmadan kesildi.",
+                                    f"{self.service} stopped the stream before the answer was complete."),
+                                retryable=True)
         if reason not in {"stop", "tool_calls", "length", "max_tokens", "function_call"}:
-            raise LMStudioError(f"{self.service} yanıtı tamamlanamadı. Araç çağrısı işlenmedi.")
+            raise LMStudioError(say(f"{self.service} yanıtı tamamlanamadı. Araç çağrısı işlenmedi.",
+                                    f"{self.service} could not complete the answer. No tool call was processed."))
         return reason
 
     @staticmethod
@@ -181,12 +187,15 @@ class ChatCompletions:
                         "fetch failed", "connection reset", "server disconnected", "temporarily unavailable",
                     ))
                     if temporary:
-                        raise LMStudioError(f"{self.service} yerel model motoruyla bağlantıyı kaybetti.", retryable=True)
+                        raise LMStudioError(say(f"{self.service} yerel model motoruyla bağlantıyı kaybetti.",
+                                                f"{self.service} lost the connection to the local model engine."),
+                                            retryable=True)
                     exceeded = overflow(error, self.service)
                     if exceeded:
                         raise exceeded
                     reason = redact(str(detail)).strip()[:200]
-                    raise LMStudioError(f"{self.service} yanıt akışı hata ile kesildi"
+                    raise LMStudioError(say(f"{self.service} yanıt akışı hata ile kesildi",
+                                            f"{self.service} stopped the answer with an error")
                                         + (f": {reason}" if reason else "."))
                 usage = raw.get("usage") or usage
                 for choice in raw.get("choices", []):
@@ -223,14 +232,16 @@ class LMStudioClient(ChatCompletions):
         try:
             response = self.http.get("/api/v1/models", timeout=3)
         except httpx.RequestError as exc:
-            raise LMStudioError(f"LM Studio sunucusuna bağlanılamadı ({self.http.base_url}).") from exc
+            raise LMStudioError(say(f"LM Studio sunucusuna bağlanılamadı ({self.http.base_url}).",
+                                    f"Could not connect to the LM Studio server ({self.http.base_url}).")) from exc
         _check(response)
         try:
             catalog = response.json()["models"]
             if not isinstance(catalog, list):
                 raise TypeError
         except (ValueError, TypeError, KeyError) as exc:
-            raise LMStudioError("LM Studio /api/v1/models geçerli bir model listesi döndürmedi.") from exc
+            raise LMStudioError(say("LM Studio /api/v1/models geçerli bir model listesi döndürmedi.",
+                                    "LM Studio /api/v1/models did not return a valid model list.")) from exc
         rows = []
         self.reasoning_optional.clear()
         for model in catalog:
@@ -251,6 +262,7 @@ class LMStudioClient(ChatCompletions):
                              **({"size_bytes": model["size_bytes"], "variant": model.get("selected_variant")}
                                 if model.get("size_bytes") else {}),
                              **({"params": model["params_string"]} if model.get("params_string") else {}),
+                             **({"max_context": model["max_context_length"]} if model.get("max_context_length") else {}),
                              "context": ((instance.get("config") or {}).get("context_length") if instance else None),
                              "capabilities": features if "trained_for_tool_use" in caps else None})
         return {"models": sorted(rows, key=lambda row: not row["loaded"])}
@@ -259,7 +271,8 @@ class LMStudioClient(ChatCompletions):
         for row in self.list()["models"]:
             if row["model"] == (self.instance or model):
                 return row
-        raise LMStudioError(f"LM Studio model kimliği bulunamadı: {model}. Liste için modai --list-models.")
+        raise LMStudioError(say(f"LM Studio model kimliği bulunamadı: {model}. Liste için modai --list-models.",
+                                f"LM Studio model identifier not found: {model}. Run modai --list-models for the list."))
 
     def context_for_run(self, model: str, *, dynamic: bool):
         """Discovery needs no model slot. Defer other runs' aliases to activation."""

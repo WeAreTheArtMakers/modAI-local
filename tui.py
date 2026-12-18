@@ -184,6 +184,16 @@ def completion(usage: str) -> str:
     return name + (" " if args else "")
 
 
+def completed_argument(value: str, usage: str) -> str:
+    """"/model cl" with "/model claude[:MODEL]" → "/model claude"; "" when the argument is a placeholder."""
+    name, _, args = usage.partition(" ")
+    literal = re.split(r"[\[|<]", args, maxsplit=1)[0]
+    typed = value.split(" ", 1)[1] if " " in value else ""
+    if not literal or not re.fullmatch(r"[a-z][a-z0-9-]*", literal) or not literal.startswith(typed.strip().casefold()):
+        return ""
+    return f"{name} {literal}"
+
+
 class Dashboard:
     _alternate_active = False
     CYAN = "\033[38;5;45m"
@@ -386,7 +396,18 @@ class Dashboard:
                     continue
                 if matches and event in ("tab", "enter"):
                     candidate = completion(matches[selected][0])
-                    if event == "tab" or value.strip().casefold() != candidate.strip().casefold():
+                    # Observed: "/model claude" + Enter matched the help line "/model claude[:MODEL]" and was
+                    # replaced by "/model ", losing what was typed. A command with arguments typed runs as typed;
+                    # Tab completes a literal argument ("/model cl" → "/model claude").
+                    typed_args = (len(value.split()) > 1
+                                  and value.split(" ", 1)[0].casefold() == candidate.split(" ", 1)[0].casefold())
+                    if typed_args:
+                        if event == "tab":
+                            literal = completed_argument(value, matches[selected][0])
+                            if literal:
+                                value, cursor, selected = literal, len(literal), 0
+                            continue
+                    elif event == "tab" or value.strip().casefold() != candidate.strip().casefold():
                         value, cursor, selected = candidate, len(candidate), 0
                         continue
                 selected = 0

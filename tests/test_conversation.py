@@ -17,6 +17,12 @@ from runtime_context import internet_enabled, set_internet_enabled
 
 
 @pytest.fixture(autouse=True)
+def no_local_docs(monkeypatch):
+    """These tests are about the conversation, not documentation answers (see test_docs.py)."""
+    monkeypatch.setattr(orchestrator, "local_docs", lambda question: [])
+
+
+@pytest.fixture(autouse=True)
 def online():
     previous = internet_enabled()
     set_internet_enabled(True)
@@ -234,3 +240,24 @@ def test_a_command_typed_in_full_is_not_replaced_by_a_longer_one():
     hints = orchestrator.command_hints("tr")
     assert command_matches("/model", hints)[0][0].startswith("/model ")
     assert [usage.split()[0] for usage, _ in command_matches("/mo", hints)][:2] == ["/models", "/model"]
+
+
+def test_the_shown_rewrite_uses_the_interface_language():
+    from modai import live as live_module
+    talk = Conversation()
+    _weather(talk, "Kadıköy", 3)
+    question, kind = talk.followup("what about Ankara?", "en")
+    assert (question, kind) == ("Ankara 3-day weather forecast", "weather")
+    assert live_module.weather_request(question) == ("Ankara", 3)
+    talk.add("100 dollars in euros", "…", "live", meta={"kind": "fx", "amount": 100, "base": "USD", "quotes": ["EUR"]})
+    question, kind = talk.followup("and 250?", "en")
+    assert question == "250 USD in EUR" and live_module.fx_request(question, "en")[:2] == (250.0, "USD")
+
+
+def test_a_whole_question_after_a_forecast_is_not_a_follow_up():
+    talk = Conversation()
+    _weather(talk, "London", 3)
+    assert talk.followup("what is a list in Python?", "en") is None  # observed: "list Python 3-day weather forecast"
+    assert talk.followup("Python'da liste nasıl sıralanır?") is None
+    assert talk.followup("what about Ankara?", "en") == ("Ankara 3-day weather forecast", "weather")
+    assert talk.followup("İzmir?") == ("İzmir 3 günlük hava durumu", "weather")

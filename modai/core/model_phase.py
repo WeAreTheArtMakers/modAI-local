@@ -84,7 +84,7 @@ class ModelPhase:
                     prompt = [*prompt, {"role": "user", "content": recovery}]
                     gen_kw.update(think_override=False, stream_override=False)
                     if inspect_only or (invalid_tool and schemas and
-                                        str(getattr(self.runtime, "model", "")).startswith(("llamacpp:", "lmstudio:"))):
+                                        not str(getattr(self.runtime, "model", "")).startswith("cloud:")):
                         # Small local models may print a sample tool call as Markdown.
                         # Constrain the fresh reply, never parse the discarded example.
                         gen_kw["response_format"] = inspection_format(schemas)
@@ -122,7 +122,9 @@ class ModelPhase:
                                     or bool(recover_tools and response.truncated and response.tool_calls))
                     # A displayed function envelope is not a tool call. Never
                     # execute or extract the apparent arguments from this reply.
-                    if (live and recover_tools and schemas and not response.tool_calls
+                    # Observed without live routing too: an Ollama Qwen 1.5B printed {"name": "write", ...} in a
+                    # Markdown block three turns in a row and the run ended without writing anything.
+                    if (recover_tools and schemas and not response.tool_calls
                             and not self.coding_tools.mutated_paths
                             and re.match(r'^\s*(?:```(?:json)?\s*)?\{\s*"name"\s*:', response.content)
                             and re.search(r'"arguments"\s*:', response.content)):

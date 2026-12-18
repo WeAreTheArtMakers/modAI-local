@@ -29,7 +29,7 @@ from evidence_cache import EvidenceCache
 from model_advisor import detect_hardware, recommend_model, recommendation as model_recommendation
 from providers import CloudClient, contains_obvious_secret, save_api_key
 from roles import ENGLISH_TITLES, PLANNABLE_ROLES, RESERVED_ORCHESTRATION_ROLES, ROLES, role_prompt
-from runtime_context import get_workspace, set_internet_enabled, set_privacy_profile, set_workspace
+from runtime_context import get_workspace, set_internet_enabled, set_language, set_privacy_profile, set_workspace
 from tool_registry import ROLE_TOOLS, execute_tool, schemas_for_role
 from tui import Dashboard, interactive_terminal
 from worktree_isolation import IsolatedWorktree
@@ -39,11 +39,14 @@ from task_sources import reference_urls, fetch_reference
 from artifact_writer import decode_artifacts
 from modai import __version__ as HARNESS_VERSION
 from modai.conversation import conversation
-from modai.interactive import (about_text, advice_hint, answer_live, ask_local, ask_project, ensure_model,
+from modai.interactive import (about_text, advice_hint, answer_from_docs, answer_live, ask_local, ask_project,
+                               ensure_model, local_docs,
                                failed_before_inference, gigabytes, greeting, lm_status, loaded_context, model_advice,
                                needs_execution, pending_runs, provenance_text, receipt, refers_to_conversation,
                                render_ledger, report_unloaded, request_intent, resume_greeting, run_changes,
-                               run_marks, switch_model, truncated_hint, undo_run, unload_models)
+                               transforms_answer, work_on_text,
+                               run_marks, switch_model, truncated_hint, undo_run, unload_models,
+                               claude_active, shown_model, use_claude, art_direction, design_command)
 from modai.core.harness import CodingHarness
 from modai import egress
 from modai.live import live_kind
@@ -421,6 +424,7 @@ class Orchestrator:
             workspace = ROOT / workspace
         set_workspace(workspace, create=True)
         set_internet_enabled(settings.internet_enabled)
+        set_language(settings.language)
         set_privacy_profile(settings.privacy_profile)
         self.explicit_model = False
         self.explicit_dynamic = False
@@ -700,10 +704,12 @@ class Orchestrator:
             return redact(message)
         if self.settings.model.startswith(LM_PREFIX):
             if "connection" in lowered or "refused" in lowered:
-                return f"LM Studio sunucusuna bağlanılamadı ({self.settings.lmstudio_host})."
+                return self.t(f"LM Studio sunucusuna bağlanılamadı ({self.settings.lmstudio_host}).",
+                              f"Could not connect to the LM Studio server ({self.settings.lmstudio_host}).")
             return redact(message)
         if "connection" in lowered or "refused" in lowered or "failed to connect" in lowered:
-            return f"Ollama'ya bağlanılamadı ({self.settings.host}). `ollama serve` çalıştırın."
+            return self.t(f"Ollama'ya bağlanılamadı ({self.settings.host}). `ollama serve` çalıştırın.",
+                          f"Could not connect to Ollama ({self.settings.host}). Run `ollama serve`.")
         if "not found" in lowered and "model" in lowered:
             return f"'{self.settings.model}' modeli bulunamadı. `ollama pull {self.settings.model}` çalıştırın."
         return redact(message)
@@ -1398,7 +1404,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         elif event.kind == "tool_started":
             args = data.get('arguments', {})
             target = args.get('path') or ' '.join(str(x) for x in args.get('argv', [])[:8])
-            self.event("tool", f"Kod Virtüözü: {data.get('name')} · {str(target)[:120]}")
+            self.event("tool", self.t("Kod Virtüözü", "Code Virtuoso") + f": {data.get('name')} · {str(target)[:120]}")
+        elif event.kind == "scope_preexisting":
+            self.event("warn", self.t("Bu görevden önce de başarısız olan kontroller değiştirilmedi: ",
+                                      "Checks that failed before this run were left as they were: ")
+                       + ", ".join(data.get("checks", [])))
+        elif event.kind == "goal_met":
+            self.event("ok", self.t("Hedef karşılandı · ", "Goal met · ") + str(data.get("path", ""))
+                       + self.t(" istenen metni içeriyor", " holds the requested text"))
         elif event.kind == "experience_replayed":
             self.event("score", "REPLAY · " + data["target"] + " · " + self.t("Aşama testi geçti", "Stage checks passed"))
         elif event.kind == "targets_discovered":
@@ -1445,7 +1458,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 state["cloud_budget_pause"] = True
                 if self._active_harness is not None:
                     self._active_harness.session.abort()
-            if cloud_used > cloud_budget or (self.cloud_coder and cloud_used >= cloud_budget):
+            from providers import SUBSCRIPTION_PROVIDERS
+            # The token budget guards money on API keys. A subscription has no per-token bill, and MODAI's limits
+            # for keeping this computer responsive concern local models only.
+            metered = not (self.cloud_coder and self.settings.cloud_provider in SUBSCRIPTION_PROVIDERS)
+            if metered and (cloud_used > cloud_budget or (self.cloud_coder and cloud_used >= cloud_budget)):
                 extension = self.cloud_budget_handler(cloud_used, cloud_budget) if self.cloud_budget_handler else None
                 if extension is None:
                     state["cloud_budget_pause"] = True
@@ -1542,8 +1559,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
     def _check_cloud_writer(self):
         # Avoid creating an isolated checkout and scanning project files if
         # the selected writer cannot even be contacted. Never try other keys.
-        from providers import MissingAPIKey, api_key_for
+        from providers import SUBSCRIPTION_PROVIDERS, MissingAPIKey, api_key_for
         provider = self.settings.cloud_provider
+        if provider in SUBSCRIPTION_PROVIDERS:
+            from modai.models.logins import native_session
+            if native_session(SUBSCRIPTION_PROVIDERS[provider], get_workspace())[0] != "claude.ai":
+                raise ValueError(self.t("Claude Code oturumu yok · terminalde: claude auth login",
+                                        "No Claude Code sign-in · in a terminal: claude auth login"))
+            return
         try:
             api_key_for(provider)
         except MissingAPIKey:
@@ -1595,6 +1618,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         state["isolated"] = self.isolate
         state["finish_on_pass"] = self.finish_on_pass
         state["cloud_coder"] = self.cloud_coder
+        # An art direction the user picked for this task (modai.design); used once.
+        state["design_brief"], self.design_brief = getattr(self, "design_brief", None), None
         if self.parent_job:
             state["parent_job"] = self.parent_job
         if self.candidate and self.comparison_probes:
@@ -2157,7 +2182,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         snapshot = self.resource_probe() if orchestra or adaptive else None
         loaded_context = None
         context_size = min(self.settings.context_size, state.get("context_cap", self.settings.context_size))
-        if isinstance(self.client, LMStudioClient):
+        if isinstance(self.client, LMStudioClient) and not self.cloud_coder:
             try:
                 loaded_context = self.client.context_for_run(self.settings.model, dynamic=slot is not None)
             except RuntimeError as exc:
@@ -2190,6 +2215,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["context_budget"] = dict(selected=context_size, loaded=loaded_context,
                                            free_percent=snapshot.free_percent)
             self.event("score", f"CONTEXT · {context_size} · loaded {loaded_context or 'auto'}")
+        if self.cloud_coder:
+            # The cloud model's window, not the local model's. Observed: Claude ran under the 8,192 tokens LM Studio
+            # had loaded qwen 1.5B with; earlier file reads were compacted away and it re-read files in a loop.
+            from providers import CLOUD_CONTEXT
+            context_size = CLOUD_CONTEXT.get(self.settings.cloud_provider, self.settings.context_size)
         state["effective_context"] = context_size
         profile = state.get("model_plan", {}).get("calibration")
         if self.cloud_coder:
@@ -2273,7 +2303,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             max_turns=self.settings.harness_max_turns,
             invalid_tool_limit=self.settings.invalid_tool_limit,
             model_retries=0 if self.cloud_coder else self.settings.model_retries,
-            max_write_chars=16000,
+            # A local model writes bounded chunks to stay within its window and this computer's memory; a cloud
+            # model writes a whole stylesheet at once.
+            max_write_chars=60000 if self.cloud_coder else local_write_chars(local_runtime.options.get("num_predict")),
             max_auto_skills=self.settings.max_auto_skills,
             trust_project_skills=self.settings.trust_project_skills,
             privacy_profile=self.settings.privacy_profile,
@@ -2289,6 +2321,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if state.get("research"):
             from modai.core.research import brief
             harness.research_brief = brief(state["research"], context_size)
+        harness.design_brief = state.get("design_brief")
         harness.focus_local = bool(self.auto_mode and self.low_memory and not self.cloud_coder
                                    and not state.get("cloud_allowed") and state.get("offline"))
         harness.recover_tools = not self.cloud_coder and bool(self.low_memory or getattr(self, "recover_tools", False))
@@ -3861,6 +3894,13 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
             candidate = local_client(self.settings, name)
             local_http(self.client).close()
             self.client = candidate
+            if name.startswith(LM_PREFIX) and callable(getattr(candidate, "list", None)):
+                # Learn which models can turn reasoning off; without it qwen3.5-9b thought for 95 s after a
+                # switch and returned an empty answer.
+                try:
+                    candidate.list()
+                except (RuntimeError, OSError, httpx.HTTPError):
+                    pass
         self.settings.model = name
         self.native_tools = True
 
@@ -3917,6 +3957,7 @@ HELP_TR = """Komutlar:
   /görev GÖREV             İsteği soru değil görev olarak çalıştır · dosyaları değiştirebilir
   /unut                    Sohbet belleğini temizle · dosyalar değişmez
   /hatırla [aç|kapat]      Bu klasörün sohbetini modai kapanınca da hatırla · yalnızca sizde
+  /selftest [all]          MODAI'yi bu bilgisayarda sına · all: her kurulu modeli sınayıp sıralar
   /boşalt [MODEL]          Modeli bellekten çıkar, RAM'i boşalt · sohbet korunur
   /geri-al [KOŞU_ID]       Görevin yazdığı dosyaları görev öncesine döndür
   /ağ                      Bu oturumda bilgisayar dışına açılan bağlantılar
@@ -3940,6 +3981,8 @@ HELP_TR = """Komutlar:
   /live [KOŞU_ID]          Ajanın ilerlemesini izle
   /recommend-model         Bu donanım için yerel model önerisi
   /model [MODEL]           Modeli değiştir · seçici açar · sohbet korunur
+  /model claude[:MODEL]    Claude'u bulutta kullan · Claude Code oturumu · önce onay ister
+  /design [trends]         Tasarım trendleri · trends: güncel kaynaklardan yeniler
   /workspace PATH          Çalışma klasörünü değiştir
   /internet on|off         İnternet araştırmasını aç/kapat
   /profile PROFİL          fast|balanced|deep|marathon
@@ -3972,6 +4015,7 @@ HELP_EN = """Commands:
   /task TASK               Run the request as a task, not a question · may edit files
   /forget                  Clear the conversation memory · files unchanged
   /keep [on|off]           Keep this folder's conversation after modai closes · owner-only file
+  /selftest [all]          Test MODAI on this computer · all: test and rank every installed model
   /unload [MODEL]          Unload the model and free memory · conversation kept
   /undo [RUN_ID]           Restore the files a run wrote to their state before it
   /network                 Connections opened beyond this computer this session
@@ -3995,6 +4039,8 @@ HELP_EN = """Commands:
   /live [RUN_ID]           Observe agent progress
   /recommend-model         Recommend a local model for this hardware
   /model [MODEL]           Change the model · opens a picker · conversation kept
+  /model claude[:MODEL]    Use Claude in the cloud · your Claude Code sign-in · asks first
+  /design [trends]         Design trends · trends: refresh from current sources
   /workspace PATH          Change working directory
   /internet on|off         Enable/disable internet research
   /profile PROFILE         fast|balanced|deep|marathon
@@ -4248,6 +4294,20 @@ def edit_orchestration_profile(orchestrator, ui, dashboard):
     edit_settings(orchestrator, ui, dashboard, model=False)
 
 
+def local_write_chars(num_predict) -> int:
+    """The largest write a local model can finish within its reply limit (about 2.5 characters per token once JSON
+    escapes and the call around it are counted), between 4,000 and 16,000 characters.
+
+    Observed (qwen2.5-coder 7B and qwen3.5-9b, a bakery stylesheet): told it could write 16,000 characters at once,
+    each model began one large styles.css write, its 4,096-token reply was cut off, and MODAI discarded it.
+    """
+    try:
+        tokens = int(num_predict or 4096)
+    except (TypeError, ValueError):
+        tokens = 4096
+    return max(4000, min(16000, int(tokens * 2.5) // 500 * 500))
+
+
 def setup_cloud(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashboard | None = None) -> None:
     providers = ["openai", "anthropic", "google", "groq"]
     if dashboard is not None:
@@ -4349,9 +4409,13 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
             talk.add(task, text, "about", meta={"kind": "source"})
             return True
         resumed = talk.continues(task) if state is None and not web else None
-        if resumed or (intent == "inspect" and state is None and talk.last and refers_to_conversation(task)):
+        transform = (state is None and not ask and not web and talk.last is not None and bool(talk.last.answer)
+                     and intent in ("chat", "inspect", "change") and transforms_answer(task))
+        if resumed or transform or (intent == "inspect" and state is None and talk.last
+                                    and refers_to_conversation(task)):
             intent = "chat"
-        followup = talk.followup(task) if state is None and intent in ("chat", "live") and not web else None
+        followup = (talk.followup(task, ui.language)
+                    if state is None and intent in ("chat", "live") and not web else None)
         if followup:
             # "peki Ankara?" after a forecast: show how it was read, then answer from sources.
             question, kind = followup
@@ -4385,14 +4449,29 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                 prompt = task if not resumed else tx(
                     "Önceki yanıtına kaldığın yerden devam et; baştan tekrar etme.",
                     "Continue your previous answer where it stopped; do not repeat it.")
-                reply = ask_local(agent, ui, prompt, history)
-                ui.final(reply.content, "completed")
-                talk.add(task, reply.content, "chat", agent.settings.model, {"truncated": getattr(reply, "truncated", False)})
+                # "summarise that": the last answer is the text; no identity in the prompt to confuse its subject.
+                # A question that names a Python or JavaScript API is answered from local documentation.
+                entries = [] if (transform or resumed or ask) else local_docs(task)
+                if transform:
+                    reply = work_on_text(agent, ui, task, talk.last.answer)
+                elif entries:
+                    reply = answer_from_docs(agent, ui, task, entries, history)
+                else:
+                    reply = ask_local(agent, ui, prompt, history)
+                shown = reply.content
+                if entries:
+                    shown = (reply.content.rstrip() + "\n\n" + tx("Kaynaklar (yerel belgeler)", "Sources (local documentation)")
+                             + "\n" + "\n".join(f"[{index}] {entry.source}" for index, entry in enumerate(entries, 1)))
+                ui.final(shown, "completed")
+                meta = {"truncated": getattr(reply, "truncated", False)}
+                if entries:
+                    meta.update(kind="docs", sources=[entry.source for entry in entries])
+                talk.add(task, reply.content, "chat", shown_model(agent), meta)
                 truncated_hint(ui, reply)
-                if history and previous and previous != agent.settings.model:
-                    ui.event("hint", tx(f"Sohbet geçmişi {agent.settings.model} modeline aktarıldı · "
+                if history and previous and previous != shown_model(agent):
+                    ui.event("hint", tx(f"Sohbet geçmişi {shown_model(agent)} modeline aktarıldı · "
                                         f"{len(history) // 2} soru bağlamda",
-                                        f"Conversation handed over to {agent.settings.model} · "
+                                        f"Conversation handed over to {shown_model(agent)} · "
                                         f"{len(history) // 2} questions in context"))
                 if ask and live_kind(task) not in (None, "clock"):
                     ui.event("warn", tx(
@@ -4407,7 +4486,14 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                                         "bu klasör, yalnızca sizde",
                                         "To keep this conversation after modai closes: /keep on · this "
                                         "folder only, owner-only file"))
-                if not ask:
+                if entries:
+                    ui.event("hint", tx("Yerel belgelerden yanıtlandı · internet ve dosya kullanılmadı",
+                                        "Answered from local documentation · no internet, no files touched"))
+                elif transform:
+                    ui.event("hint", tx("Önceki yanıta uygulandı · dosyalara dokunulmadı · dosya için adını yazın",
+                                        "Applied to the previous answer · no files touched · name a file to "
+                                        "change a file"))
+                elif not ask:
                     context = (tx(f" · bağlamda önceki {len(history) // 2} soru · /unut sıfırlar",
                                   f" · {len(history) // 2} earlier questions in context · /forget clears")
                                if history else "")
@@ -4420,7 +4506,7 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
         if intent == "inspect" and state is None and not needs_execution(task):
             reply, used = ask_project(agent, ui, task, talk.messages(1500, turns=2))
             ui.final(reply.content, "completed")
-            talk.add(task, reply.content, "inspect", agent.settings.model,
+            talk.add(task, reply.content, "inspect", shown_model(agent),
                      {"paths": used, "truncated": getattr(reply, "truncated", False)})
             truncated_hint(ui, reply)
             ui.event("hint", tx("Salt okunur yanıt · dosyalar değişmedi · dayanak: ",
@@ -4438,11 +4524,13 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                      (agent.settings.model if agent.explicit_model else model))
             result = agent.resume(str(folder), write_allowed=write_allowed)
         else:
-            ui.event("ok", tx("Görev başlıyor", "Starting task") + f" · {agent.settings.model}")
-            result = agent.run_task(task, write_allowed=write_allowed, allow_cloud=allow_cloud)
+            if write_allowed is not False and art_direction(agent, ui, dashboard, task) is False:
+                return True  # the user cancelled at the art direction; nothing ran
+            ui.event("ok", tx("Görev başlıyor", "Starting task") + f" · {shown_model(agent)}")
+            result = agent.run_task(task, write_allowed=write_allowed, allow_cloud=allow_cloud or claude_active(agent))
         ui.final(result, status=getattr(agent, "_last_harness_status", None))
         # A follow-up such as "ne yaptın?" or "neden olmadı?" can then refer to this run.
-        talk.add(task, str(result)[:1500], "task", agent.settings.model)
+        talk.add(task, str(result)[:1500], "task", shown_model(agent))
         advice_hint(agent, ui, "code")
     except (OSError, RuntimeError, ValueError, httpx.HTTPError) as exc:
         ui.event("error", str(exc))
@@ -4551,6 +4639,12 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                                 f"Conversation cleared · {count} questions forgotten")
                      + (ui.t(" · kayıtlı sohbet de boşaltıldı", " · the saved conversation is empty too")
                         if talk.remembering else ""))
+        elif command in {"/selftest", "/öz-sınama", "/oz-sinama"}:
+            from modai.selftest import render, render_all, run as selftest, run_all
+            if value.strip().lower() in {"all", "tümü", "tumu", "hepsi"}:
+                print(render_all(run_all(orchestrator, ui, report_dir=MEMORY / "selftest"), ui))
+            else:
+                print(render(selftest(orchestrator, ui, report_dir=MEMORY / "selftest"), ui))
         elif command in {"/hatırla", "/hatirla", "/keep"}:
             remember_command(orchestrator, ui, value.strip().lower())
         elif command in {"/boşalt", "/unload"}:
@@ -4704,6 +4798,12 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                         rows.append((item + ui.t("  ← önerilen", "  ← suggested"), detail))
                     else:
                         rows.append((item, ""))
+                names.append("claude")
+                rows.append(("claude", ui.t("aktif · bulut", "active · cloud") if claude_active(orchestrator) else
+                             ui.t("bulut · Claude Code oturumun · önce onay ister",
+                                  "cloud · your Claude Code sign-in · asks first")))
+                if claude_active(orchestrator):
+                    current = "claude"
                 picked = editor.choose(ui.t("MODEL SEÇ · sohbet korunur", "CHOOSE MODEL · conversation kept"),
                                        rows,
                                        selected=names.index(current) if current in names else 0, show_logo=False)
@@ -4716,7 +4816,10 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 ui.event("warn", ui.t("Kullanım: /model MODEL", "Usage: /model MODEL"))
                 continue
             try:
-                switch_model(orchestrator, ui, editor, name)
+                if name.split(":", 1)[0].casefold() == "claude":
+                    use_claude(orchestrator, ui, editor, name.split(":", 1)[1] if ":" in name else "sonnet")
+                else:
+                    switch_model(orchestrator, ui, editor, name)
             except (OSError, ValueError, httpx.HTTPError, subprocess.SubprocessError) as exc:
                 ui.event("error", str(exc))
         elif command == "/workspace":
@@ -4770,6 +4873,7 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
             language = value.strip().lower()
             if language in {"tr", "en"}:
                 orchestrator.settings.language = language
+                set_language(language)
                 ui.language = language
                 ui.event("ok", "Arayüz dili: Türkçe" if language == "tr" else "Interface language: English")
             else:
@@ -4798,6 +4902,11 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 ui.event("warn", ui.t("Kullanım: /new GÖREV", "Usage: /new TASK"))
             else:
                 interactive_request(orchestrator, ui, editor, value.strip())
+        elif command == "/design":
+            try:
+                design_command(orchestrator, ui, value)
+            except (OSError, RuntimeError, ValueError) as exc:
+                ui.event("error", str(exc))
         elif command == "/hybrid":
             if not orchestrator.settings.cloud_enabled:
                 ui.event("warn", ui.t("Önce /cloud setup çalıştırın", "Run /cloud setup first"))
@@ -5093,6 +5202,7 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
             if language_choice is not None:
                 language = "tr" if language_choice == 0 else "en"
                 orchestrator.settings.language = language
+                set_language(language)
                 ui.language = language
                 dashboard.language = language
 
@@ -5161,7 +5271,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--regression-tests", metavar="RUN", help="Kabul hatasından doğrulanmış pytest örneği çıkar")
     parser.add_argument("--patterns", nargs="?", const="", metavar="QUERY", help="Tekrarlanan doğrulanmış onarım örüntüleri")
     parser.add_argument("--estimate", metavar="TASK", help="Görev süresi, token ve RAM planı")
-    parser.add_argument("--recover-tools", action="store_true", help="Bozuk araç yanıtında bir kez yeniden üret")
+    parser.add_argument("--recover-tools", action="store_true",
+                        help="Bozuk araç yanıtında bir kez şemayla yeniden üret (varsayılan olarak açık)")
+    parser.add_argument("--selftest", action="store_true",
+                        help="MODAI'yi bu bilgisayarda seçili modelle geçici bir klasörde sına ve karne yazdır")
+    parser.add_argument("--all-models", action="store_true",
+                        help="--selftest ile: belleğe sığan her kurulu modeli sırayla sına ve sırala")
+    parser.add_argument("--no-recover-tools", action="store_true",
+                        help="Bozuk veya Markdown içinde gösterilen araç çağrısında yeniden deneme yapma")
     parser.add_argument("--alternatives", type=int, choices=(2, 3), help="Sırayla izole çözümler üret, yamaları yeniden test et")
     parser.add_argument("--recall-decision", metavar="QUERY", help="İlgili güncel proje kararlarını getir")
     parser.add_argument("--decision-status", metavar="KEY", help="Inspect test evidence and stale inputs without running code")
@@ -5664,8 +5781,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.long_memory=False
         if args.auto_mode or args.cloud_coder:
             orchestrator.cloud_budget_handler = None
-        orchestrator.recover_tools = args.recover_tools or (
-            not args.task and args.resume is None and (args.shell or interactive_terminal()))
+        # Small local models often print a correct call as a Markdown example; one schema-constrained retry
+        # turns it into a real call. On everywhere, not only in the interactive terminal.
+        orchestrator.recover_tools = not args.no_recover_tools
         orchestrator.low_memory = args.low_memory
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
         orchestrator.counterexamples = args.counterexamples
@@ -5698,6 +5816,16 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                              trusted=args.trust_project_commands, deadline=time.monotonic() + settings.max_hours * 3600)
             print(json.dumps(report, indent=2))
             return 0 if report.get("recovered") else 1
+        if args.selftest and args.all_models:
+            from modai.selftest import render_all, run_all
+            summary = run_all(orchestrator, ui, report_dir=MEMORY / "selftest")
+            print(render_all(summary, ui))
+            return 0 if any("score" in entry for entry in summary["ranking"]) else 1
+        if args.selftest:
+            from modai.selftest import render, run as selftest
+            report = selftest(orchestrator, ui, report_dir=MEMORY / "selftest")
+            print(render(report, ui))
+            return 1 if any(row["verdict"] == "FAIL" for row in report["steps"]) else 0
         if args.panel:
             from modai.orchestration.panel import serve
             serve(RUNS.resolve(), get_workspace().resolve(), args, settings.privacy_profile, orchestrator.model_choices)

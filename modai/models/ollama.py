@@ -249,10 +249,10 @@ class OllamaRuntime:
             think = False
         if tools:
             self._check_native_capability()
-            if (not self.supports_native_tools or
-                    (self.model.startswith("llamacpp:") and response_format is not None)):
-                # llama.cpp cannot reliably mix native functions with a JSON grammar.
-                # Use the same schema-checked single-call path for a constrained retry.
+            if not self.supports_native_tools or response_format is not None:
+                # No local engine reliably mixes native functions with a JSON schema: llama.cpp cannot, and
+                # Ollama refuses ("Cannot use response_format or json_schema with tools"). The schema already
+                # describes the allowed calls, so a constrained retry uses the schema-checked single-call path.
                 return self._compatibility(messages, tools, options, think, on_text, response_format)
         kwargs: dict[str, Any] = {
             "model": self.model,
@@ -317,6 +317,14 @@ class OllamaRuntime:
                 try:
                     value = json.loads(content)
                 except json.JSONDecodeError as exc:
+                    if content.startswith("```"):
+                        # Observed with Qwen2.5-Coder 1.5B: a correct call printed as a Markdown example.
+                        # A displayed call is never run; a schema-constrained retry asks for a real one.
+                        raise ToolCompatibilityError(
+                            "The model printed its tool call as a Markdown example; MODAI never runs a displayed "
+                            "call and executed nothing. Without --no-recover-tools MODAI asks once more under a "
+                            "JSON schema; otherwise choose a tool-capable model."
+                        ) from exc
                     raise ToolCompatibilityError(
                         "JSON tool response was malformed; no tool was executed. "
                         "Resume with one complete JSON tool call or use a tool-capable model."
@@ -326,6 +334,13 @@ class OllamaRuntime:
                     raise ToolCompatibilityError(
                         "JSON tool response must be one complete JSON object without prose; "
                         "no tool was executed."
+                    )
+                if re.search(r"<(?:antml:)?(?:invoke|function_calls)\b", content):
+                    # Observed (Claude Sonnet through Claude Code): the last reply was an XML tool call written as
+                    # text, and MODAI took it for the final summary. A displayed call is never run or reported.
+                    raise ToolCompatibilityError(
+                        "The model wrote its tool call as XML text; MODAI never runs a displayed call and executed "
+                        "nothing. Use one JSON object: {\"tool\":\"name\",\"args\":{...}}."
                     )
                 response.error_code = "COMPATIBILITY_FINAL_TEXT"
                 return response

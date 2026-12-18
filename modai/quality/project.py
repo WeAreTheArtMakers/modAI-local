@@ -50,11 +50,235 @@ def is_static_site_task(task: str, workspace: Path) -> bool:
 
 def requires_artifact_change(task: str) -> bool:
     folded = task.casefold()
+    # Observed (qwen2.5-coder 7B): "add a This week's specials section to index.html" ended "completed" with no file
+    # changed; "add" was not a change verb here.
     return any(marker in folded for marker in (
         "create", "build", "implement", "fix", "repair", "edit", "write", "refactor", "migrate",
         "oluştur", "yap", "uygula", "düzelt", "onar", "yaz", "geliştir", "ekle", "kaldır",
         "code", "kod", "landing", "website", "uygulama",
-    ))
+    )) or bool(re.search(r"\b(?:add|insert|append|remove|delete|replace|rename|update|change|move|put|style|restyle)\b"
+                         r"[^.?!]*\b[\w./-]+\.(?:html?|css|js|mjs|ts|tsx|jsx|py|md|json|txt)\b", folded))
+
+
+_PAGE = r"`?([\w./-]+\.html?)`?"
+_TO_PAGE = re.compile(r"\b(?:add|put|insert|place|append|include|change|update|edit|modify|fix|move|remove|delete)\b"
+                      r"[^.?!\n]*?\b(?:to|in|into|inside|on|from)\s+(?:the\s+)?" + _PAGE, re.I)
+_PAGE_TR = re.compile(_PAGE + r"(?:['’]?(?:y?[ae]|n?[dt][ae]|n[ae])\w*|\s+(?:dosyas|sayfas)\w*)\b[^.?!\n]*?"
+                      r"\b(?:ekle|koy|yerleştir|değiştir|güncelle|düzelt|kaldır|sil|taşı)", re.I)
+_SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".modai", ".run", "dist", ".next"}
+
+
+def target_pages(task: str) -> list[str]:
+    """Pages the task asks to change: "add a toggle to index.html", "index.html'e bir düğme ekle"."""
+    found = [match.group(1) for pattern in (_TO_PAGE, _PAGE_TR) for match in pattern.finditer(str(task))]
+    return list(dict.fromkeys(path.lstrip("./") for path in found))
+
+
+_ADDS = re.compile(r"\b(?:add|insert|append|include|put|ekle|koy|yerleştir)\w*", re.I)
+_TAKES = re.compile(r"\b(?:remove|delete|replace|rewrite|redesign|rename|move|drop|clear|instead|kaldır|sil|"
+                    r"değiştir|yerine|taşı|baştan|sıfırdan|temizle)\w*", re.I)
+_CONTROL = re.compile(r"\b(?:button|toggle|switch|düğme|buton|anahtar)\w*", re.I)
+_HIDDEN = re.compile(r"<(script|style|template)\b.*?</\1>|<!--.*?-->", re.S | re.I)
+_TAG = re.compile(r"<[^>]+>")
+
+
+def _visible(html: str) -> list[str]:
+    parts = (" ".join(part.split()) for part in _TAG.split(_HIDDEN.sub(" ", html)))
+    return [part for part in parts if len(re.findall(r"[^\W\d_]", part)) >= 3]
+
+
+def _new_dead_buttons(page: str, original: str, scripts: str) -> list[str]:
+    """Buttons this run added that no script refers to (by id or class) and no onclick or form handles."""
+    dead = []
+    for match in re.finditer(r"<button\b([^>]*)>", page, re.I):
+        attrs = match.group(1)
+        ident = re.search(r"\bid\s*=\s*[\"']?([\w-]+)", attrs)
+        classes = (re.search(r"\bclass\s*=\s*[\"']([^\"']+)", attrs) or [None, ""])[1].split()
+        names = ([ident.group(1)] if ident else []) + classes
+        label = f"#{ident.group(1)}" if ident else (f".{classes[0]}" if classes else "<button>")
+        if (re.search(r"\bonclick\s*=|\btype\s*=\s*[\"']?submit", attrs, re.I)
+                or any(name and name in original for name in names) or match.group(0) in original
+                or "<form" in page[:match.start()].lower() and "</form>" not in page[:match.start()].lower()
+                or any(name and re.search(r"\b" + re.escape(name) + r"\b", scripts) for name in names)):
+            continue
+        dead.append(label)
+    return dead
+
+
+_PLACEHOLDER_ONLY = re.compile(
+    r"<(section|div|ul|ol|main|article|form|aside|footer|header)\b([^>]*)>\s*"
+    r"<!--\s*((?:(?!-->).){0,200}?(?:will be|to be|goes? here|go here|placeholder|todo|coming soon|lorem)"
+    r"(?:(?!-->).){0,200}?)\s*-->\s*</\1>", re.I | re.S)
+
+
+def crude_placeholders(page: str) -> list[str]:
+    """Labels for the unfinished-looking text a page shows: placeholder labels, 00 figures, "goes here" notes.
+
+    Observed (Claude, "make me a website for my bakery" with no facts given): "Placeholder: …" on every card, "00"
+    statistics, "00:00" hours, and in later runs "Map goes here" and "Your street and number".
+    """
+    if not page:
+        return []
+    shown = " ".join(" ".join(part.split()) for part in _TAG.split(_HIDDEN.sub(" ", page)))
+    return [label for label, found in (
+        ("“Placeholder” labels", len(re.findall(r"\bplaceholder\b", shown, re.I)) >= 2),
+        ("“00:00” times", bool(re.search(r"\b00[:.]00\b", shown))),
+        ("“00” figures", len(re.findall(r"(?<![\w.,:])00(?![\w.,:])", shown)) >= 2),
+        ("“… goes here” notes", bool(re.search(r"\b(?:goes|go|will go) here\b|\badd your [^.]{0,50}? here\b|"
+                                               r"\blorem ipsum\b|\byour (?:street|town|city|address)\b", shown, re.I))),
+        # Observed (qwen2.5-coder 7B): a second "Sample content" note, as a big card, under the page's own note.
+        ("repeated “Sample content” notes", len(re.findall(r"\bsample content\b", shown, re.I)) >= 2),
+    ) if found]
+
+
+def placeholder_sections(page: str, scripts: str) -> list[str]:
+    """Elements whose only content is a note that content will come later, and that no script fills.
+
+    Observed (qwen2.5-coder 7B, the bakery brief): four sections were "<!-- Bread items will be added here -->" and
+    alike, yet requirement coverage passed; Gemma 4 once left "<main><!-- Content will go here --></main>".
+    """
+    found = []
+    for match in _PLACEHOLDER_ONLY.finditer(page):
+        tag, attrs, note = match.group(1).lower(), match.group(2), " ".join(match.group(3).split())
+        names = re.findall(r"""\b(?:id|class)\s*=\s*["']([^"']+)["']""", attrs)
+        words = [word for value in names for word in value.split()]
+        if any(re.search(r"\b" + re.escape(word) + r"\b", scripts) for word in words):
+            continue  # a script fills it at run time
+        label = tag + "".join(("#" if f'id="{w}"' in attrs or f"id='{w}'" in attrs else ".") + w for w in words[:2])
+        found.append(f"{label} (“{note[:60]}”)")
+    return found
+
+
+_COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^)]*\)")
+_FONT_FAMILY = re.compile(r"font-family\s*:\s*([^;}{]+)", re.I)
+_GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif",
+                  "ui-monospace", "inherit", "initial", "unset", "-apple-system", "blinkmacsystemfont", "segoe ui",
+                  "roboto", "helvetica", "helvetica neue", "arial", "georgia", "times new roman", "var"}
+
+
+def _colours(text: str) -> set[str]:
+    found = set()
+    for value in _COLOUR.findall(text):
+        value = re.sub(r"\s+", "", value.lower())
+        if value in {"#fff", "#ffffff", "#000", "#000000"} or re.match(r"rgba?\((0,0,0|255,255,255)[,/]", value):
+            continue  # pure neutrals and their shadows are not brand colours
+        found.add(value)
+    return found
+
+
+def _fonts(text: str) -> set[str]:
+    names = set()
+    for declaration in _FONT_FAMILY.findall(text):
+        for name in declaration.split(","):
+            name = name.strip().strip("'\"").lower()
+            if name and not name.startswith("var(") and name not in _GENERIC_FONTS:
+                names.add(name)
+    return names
+
+
+def design_system(workspace: Path, changed_paths, originals=None) -> CheckResult | None:
+    """Edits to a site with a DESIGN.md stay on its tokens: no new colours or fonts outside the system.
+
+    The site's design system is written when it is built (often by a cloud model); later edits, often by a small
+    local model, must not drift from it. A run that writes DESIGN.md itself is defining the system and is exempt.
+    """
+    workspace, originals = Path(workspace), originals or {}
+    system = workspace / "DESIGN.md"
+    changed = [str(path) for path in changed_paths]
+    styled = [path for path in changed if path.lower().endswith((".css", ".html", ".htm")) and (workspace / path).is_file()]
+    if not system.is_file() or "DESIGN.md" in changed or not styled:
+        return None
+    known_text = system.read_text(encoding="utf-8", errors="replace")
+    known_colours, known_lower = _colours(known_text), known_text.lower()
+    errors = []
+    for path in styled:
+        before = originals.get(path)
+        before_text = before.decode("utf-8", errors="replace") if isinstance(before, bytes) else ""
+        now = (workspace / path).read_text(encoding="utf-8", errors="replace")
+        colours = sorted(_colours(now) - _colours(before_text) - known_colours)
+        fonts = sorted(name for name in _fonts(now) - _fonts(before_text) if name not in known_lower)
+        if colours:
+            errors.append(f"{path} adds colours outside the design system in DESIGN.md: {', '.join(colours[:6])}. "
+                          "Use the existing tokens, for example var(--accent), instead.")
+        if fonts:
+            errors.append(f"{path} adds fonts outside the design system in DESIGN.md: {', '.join(fonts[:4])}. "
+                          "Use the font tokens from :root.")
+    return CheckResult("design_system", "FAIL" if errors else "PASS", errors, {"design": "DESIGN.md"})
+
+
+def page_wiring(workspace: Path, changed_paths, task: str, originals=None) -> CheckResult | None:
+    """A static-site change must reach the page: the named page changes, and a new script or stylesheet is loaded.
+
+    Observed (Gemma 4 E2B, "add a dark mode toggle button to index.html"): the full-page write was refused for
+    dropping the menu, the model then wrote app.js and styles.css only and declared the toggle done. No page
+    loaded app.js and index.html had no button; every other check passed.
+    """
+    workspace = Path(workspace)
+    changed = [str(path) for path in changed_paths]
+    targets = [path for path in target_pages(task) if (workspace / path).is_file()]
+    assets = [path for path in changed if path.lower().endswith((".js", ".mjs", ".css")) and (workspace / path).is_file()]
+    originals = originals or {}
+    edited = [path for path in changed if path.lower().endswith((".html", ".htm"))
+              and isinstance(originals.get(path), bytes) and (workspace / path).is_file()]
+    written = [path for path in changed if path.lower().endswith((".html", ".htm")) and (workspace / path).is_file()]
+    if not changed or not (targets or assets or edited or written):
+        return None
+    errors = [f"{path} is unchanged, but the task asks to change it. Use edit on {path} for the requested change."
+              for path in targets if path not in changed]
+    texts = {}
+    for file in sorted(workspace.rglob("*")):
+        if len(texts) >= 200 or any(part in _SKIP_DIRS for part in file.relative_to(workspace).parts):
+            continue
+        if file.is_file() and file.suffix.lower() in (".html", ".htm", ".js", ".mjs", ".css") and file.stat().st_size < 1_000_000:
+            texts[file.relative_to(workspace).as_posix()] = file.read_text(encoding="utf-8", errors="replace")
+    pages = [path for path in texts if path.lower().endswith((".html", ".htm"))]
+    for path in assets:
+        name = Path(path).name
+        if pages and not any(name in text for other, text in texts.items() if other != path):
+            tag = (f'<script src="{path}"></script> before </body>' if not path.lower().endswith(".css")
+                   else f'<link rel="stylesheet" href="{path}"> in <head>')
+            page = (targets or pages)[0]
+            errors.append(f"{path} is not loaded by any page. Use edit on {page} to add {tag}.")
+    all_scripts = "\n".join(text for path, text in texts.items() if path.lower().endswith((".js", ".mjs")))
+    for path in written:
+        page = texts.get(path) or (workspace / path).read_text(encoding="utf-8", errors="replace")
+        original = originals.get(path)
+        before = original.decode("utf-8", errors="replace") if isinstance(original, bytes) else ""
+        inline = "\n".join(re.findall(r"<script\b[^>]*>(.*?)</script>", page, re.S | re.I))
+        # Only what this run introduced: a local edit is not blamed for placeholders the page already had.
+        empty = [item for item in placeholder_sections(page, all_scripts + "\n" + inline)
+                 if item not in placeholder_sections(before, all_scripts)]
+        if empty:
+            errors.append(f"{path} has sections that only promise content later: {', '.join(empty[:5])}. "
+                          "Write their real content now.")
+        # Observed (Claude, "make me a website for my bakery" with no facts given): "Placeholder: …" on every card,
+        # "00" statistics and "00:00" opening hours. The page looked unfinished.
+        crude = [label for label in crude_placeholders(page) if label not in crude_placeholders(before)]
+        if crude:
+            errors.append(f"{path} shows unfinished placeholder text ({', '.join(crude)}). Write natural sample copy, "
+                          "leave out facts you cannot know, and label example facts once in a small 'Sample content' "
+                          "note.")
+    # Observed (Gemma 4 E2B, "add a dark mode toggle button to index.html"): the edit replaced the page's
+    # header, its h1 and tagline, with the button; and no script handled the button. Both passed every check.
+    additive = bool(_ADDS.search(task)) and not _TAKES.search(task)
+    scripts = "\n".join(text for path, text in texts.items() if path.lower().endswith((".js", ".mjs")))
+    for path in edited:
+        before = originals[path].decode("utf-8", errors="replace")
+        page = texts.get(path) or (workspace / path).read_text(encoding="utf-8", errors="replace")
+        if additive:
+            now = " ".join(_visible(page))
+            lost = [part for part in dict.fromkeys(_visible(before)) if part not in now]
+            if lost:
+                quoted = ", ".join(f"“{part[:60]}”" for part in lost[:4]) + (" …" if len(lost) > 4 else "")
+                errors.append(f"{path} lost text the task did not ask to remove: {quoted}. Use edit on {path} to "
+                              "put it back where it was, and add the new element next to it.")
+        if _CONTROL.search(task):
+            inline = "\n".join(re.findall(r"<script\b[^>]*>(.*?)</script>", page, re.S | re.I))
+            for label in _new_dead_buttons(page, before, scripts + "\n" + inline):
+                errors.append(f"The new button {label} in {path} does nothing yet: no script refers to it. Add the "
+                              "script that handles its click, in a .js file the page loads with <script src>.")
+    return CheckResult("page_wiring", "FAIL" if errors else "PASS", errors,
+                       {"targets": targets, "assets": assets})
 
 
 def project_snapshot(workspace: Path, limit: int = 160, *, task: str = "", profile: str = "guarded") -> str:
@@ -85,10 +309,12 @@ def project_snapshot(workspace: Path, limit: int = 160, *, task: str = "", profi
 
 def project_instructions(workspace: Path) -> str:
     blocks: list[str] = []
-    for name in ("AGENTS.md", "MODAI.md"):
+    for name in ("AGENTS.md", "MODAI.md", "DESIGN.md"):
         candidate = workspace / name
         if candidate.is_file():
-            blocks.append(f"## {name}\n{candidate.read_text(encoding='utf-8', errors='replace')[:12000]}")
+            # DESIGN.md is the site's design system, written when the site was built; later edits stay on it.
+            limit = 4000 if name == "DESIGN.md" else 12000
+            blocks.append(f"## {name}\n{candidate.read_text(encoding='utf-8', errors='replace')[:limit]}")
     return "\n\n".join(blocks)
 
 
@@ -103,6 +329,7 @@ class ProjectVerifier:
         self.privacy_profile = privacy_profile
         self.sequence = 0
         self.full_suite = full_suite
+        self.originals: dict | None = None  # set by the harness: the files as they were before this run
 
     def _command_checks(self, *, pytest_node=None, priority=()) -> list[CheckResult]:
         commands = discover_commands(self.workspace, full=True) if self.full_suite else discover_commands(self.workspace)
@@ -145,6 +372,28 @@ class ProjectVerifier:
             results.append(CheckResult(name, verdict, errors, details))
         return results
 
+    @staticmethod
+    def _static_checks(validate_static_site, validate_browser_quality) -> list[CheckResult]:
+        checks = []
+        for name, function in (("static_site", validate_static_site),
+                               ("browser_quality", validate_browser_quality)):
+            try:
+                payload = json.loads(function("."))
+                verdict = str(payload.get("verdict", "FAIL"))
+                errors = [str(item) for item in payload.get("errors", [])]
+                errors.extend(f"{view.get('name', 'viewport')}: {error}"
+                              for view in payload.get("viewports", [])
+                              for error in view.get("errors", [])
+                              if not any(str(error) in existing for existing in errors))
+                if verdict == "FAIL" and not errors:
+                    errors = [f"{name} failed without diagnostic details; inspect validator output"]
+                if verdict == "SKIP":
+                    verdict, errors = "FAIL", ["required static-site evidence was skipped"]
+            except Exception as exc:
+                verdict, payload, errors = "FAIL", {}, [f"{type(exc).__name__}: {exc}"]
+            checks.append(CheckResult(name, verdict, errors, payload))
+        return checks
+
     def verify(self, changed_paths: list[str], *, pytest_node=None, priority=()) -> VerificationReport:
         self.sequence += 1
         contract = infer_contract(self.task, self.workspace)
@@ -166,27 +415,29 @@ class ProjectVerifier:
                 checks[0].details["warnings"] = ["Check scope of additional changes: " + ", ".join(extras[:10])]
         checks.extend(self._command_checks(pytest_node=pytest_node, priority=priority))
         if is_static_site_task(self.task, self.workspace):
-            from runtime_context import set_workspace
+            import runtime_context
             from tools.browser_gate import validate_browser_quality
             from tools.static_site import validate_static_site
-            set_workspace(self.workspace)
-            for name, function in (("static_site", validate_static_site),
-                                   ("browser_quality", validate_browser_quality)):
-                try:
-                    payload = json.loads(function("."))
-                    verdict = str(payload.get("verdict", "FAIL"))
-                    errors = [str(item) for item in payload.get("errors", [])]
-                    errors.extend(f"{view.get('name', 'viewport')}: {error}"
-                                  for view in payload.get("viewports", [])
-                                  for error in view.get("errors", [])
-                                  if not any(str(error) in existing for existing in errors))
-                    if verdict == "FAIL" and not errors:
-                        errors = [f"{name} failed without diagnostic details; inspect validator output"]
-                    if verdict == "SKIP":
-                        verdict, errors = "FAIL", ["required static-site evidence was skipped"]
-                except Exception as exc:
-                    verdict, payload, errors = "FAIL", {}, [f"{type(exc).__name__}: {exc}"]
-                checks.append(CheckResult(name, verdict, errors, payload))
+            # The validators read the current workspace. Point it here only for them: when MODAI replays the
+            # checks on a temporary copy, the session must not be left working in that (deleted) copy.
+            token = runtime_context._workspace_context.set(Path(self.workspace).resolve())
+            try:
+                checks.extend(self._static_checks(validate_static_site, validate_browser_quality))
+            finally:
+                runtime_context._workspace_context.reset(token)
+            wiring = page_wiring(self.workspace, changed_paths, self.task, self.originals)
+            if wiring is not None and wiring.errors:  # shown only when something is not wired
+                checks.append(wiring)
+            system = design_system(self.workspace, changed_paths, self.originals)
+            if system is not None:
+                checks.append(system)
+            from modai.design import style_drift
+            drift = style_drift(self.workspace, self.task)
+            if drift:
+                checks.append(CheckResult("style_drift", "FAIL", [
+                    f"The change altered how existing parts of the page look: {', '.join(drift[:5])}. Keep existing "
+                    "elements as they were and change only what the task asks; the approved look is in "
+                    ".modai/design/baseline.json."], {"drift": drift[:20]}))
         # A bare "responsive/index.html" request already has the historical
         # browser/asset gates. Add this narrower gate when concrete feature
         # requirements or an explicit local acceptance source exist.

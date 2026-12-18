@@ -9,6 +9,9 @@ import os
 import time
 from modai.quality.test_plan import discover_commands
 
+VISUAL_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".svg",
+                   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif")
+
 
 class VerificationPhase:
     def _verification_key(self) -> str | None:
@@ -136,7 +139,10 @@ class VerificationPhase:
                 report.verdict = 'FAIL'
         visual_check = next((check for check in report.checks if check.name == 'visual_design'), None)
         rendered = any(c.name == 'browser_quality' and c.verdict == 'PASS' for c in report.checks)
-        if report.verdict == 'PASS' and self.visual_review_enabled and rendered:
+        # A page is reviewed only when this run changed something that can change how it looks: a hello.txt
+        # task in a folder with a website showed "VISUAL UNAVAILABLE" for a page nobody touched.
+        looks = not changed or any(path.lower().endswith(VISUAL_SUFFIXES) for path in changed)
+        if report.verdict == 'PASS' and self.visual_review_enabled and rendered and looks:
             from modai.quality.visual import review, screenshot_digest
             if visual_check is None:
                 from modai.quality.project import CheckResult
@@ -148,19 +154,44 @@ class VerificationPhase:
                 self._visual_digest = None
             elif digest != getattr(self, "_visual_digest", None):
                 self._visual_digest = digest
-                if self._visual_attempts < 2:
+                # Two reviews for a local vision model (each costs this computer); four for a cloud reviewer.
+                limit = 4 if getattr(self.runtime, "provider", "") == "cloud" else 2
+                if self._visual_attempts < limit:
                     self.events.emit('visual_review_started', attempt=self._visual_attempts + 1)
                     self._visual_result, response = review(self.runtime, self.workspace, self.task)
                     self._visual_attempts += 1
+                    result = self._visual_result
+                    polished = getattr(self, "_polish_rounds", 0)
+                    if (result.get("verdict") == "PASS" and result.get("elevations")
+                            and isinstance(result.get("score"), int) and result["score"] < 8 and polished < 2):
+                        # No defects, but the jury sees a better page: one polish round, at most two.
+                        self._polish_rounds = polished + 1
+                        self._visual_result = result = {**result, "verdict": "FAIL",
+                                                        "blocking_changes": list(result["elevations"])}
+                    elif result.get("verdict") == "PASS" and result.get("elevations"):
+                        self._visual_result = result = {**result, "notes": list(result["elevations"])}
+                    if (self._visual_attempts >= 2 and result.get("verdict") == "FAIL" and "elevations" not in result
+                            and isinstance(result.get("score"), int) and result["score"] >= 7):
+                        # After one polish round a good page is delivered; the jury's remaining taste notes stay
+                        # visible instead of blocking the work.
+                        self._visual_result = {"verdict": "PASS", "score": result["score"], "blocking_changes": [],
+                                               "notes": list(result.get("blocking_changes", []))}
                     if response:
                         self._model_calls += 1
                         self._record_usage(response)
                     self.events.emit('visual_review_finished', **self._visual_result)
                 elif self._visual_result.get("verdict") != "FAIL":
                     self._visual_result = {"verdict": "UNAVAILABLE", "reason": "Visual review limit reached"}
+                elif getattr(self.runtime, "provider", "") == "cloud":
+                    # Observed: an elegant, finished site was held for 8 repair turns because the jury kept calling
+                    # taste a defect. Past the review limit, with every deterministic check passing (overflow,
+                    # contrast, links, console), the page is delivered and the jury's last points stay as notes.
+                    last = self._visual_result
+                    self._visual_result = {"verdict": "PASS", "score": last.get("score"), "blocking_changes": [],
+                                           "notes": list(last.get("blocking_changes", [])) + list(last.get("elevations", []))}
                 else:
                     self._visual_result = {"verdict": "FAIL", "blocking_changes": [
-                        "Visual review failed twice. Current screenshots require a new review."]}
+                        f"Visual review failed {limit} times. Current screenshots require a new review."]}
         if visual_check is not None and report.verdict == "PASS":
             if self._visual_result.get('verdict') == 'FAIL':
                 visual_check.verdict = 'FAIL'
@@ -265,6 +296,24 @@ class VerificationPhase:
                         return True
         return False
 
+
+    def _nowrap_rules(self, selector: str) -> list[dict[str, Any]]:
+        """CSS rules for `selector`'s classes that set flex-wrap: nowrap, with file and line, inside @media too."""
+        names = re.findall(r"\.([\w-]+)", selector) or re.findall(r"#([\w-]+)", selector)
+        found: list[dict[str, Any]] = []
+        for source in sorted(self.workspace.glob("**/*.css"))[:20]:
+            try:
+                text = source.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+                head, body = match.group(1), match.group(2)
+                if "nowrap" not in body or not any(re.search(r"[.#]" + re.escape(n) + r"(?![\w-])", head) for n in names):
+                    continue
+                line = text.count("\n", 0, match.start(1) + len(head) - len(head.lstrip())) + 1
+                found.append({"file": source.relative_to(self.workspace).as_posix(), "line": line,
+                              "code": (head.strip() + " {" + body.rstrip() + "\n}")[:400]})
+        return found[:4]
 
     def _resolve_css_selector(self, selector: str) -> dict[str, Any] | None:
         """Given a DOM selector like 'table.tools-table', find likely CSS source location.
@@ -414,10 +463,25 @@ class VerificationPhase:
                             }
                             if vp_m:
                                 entry["measurements"]["viewport_width_px"] = int(vp_m.group(2))
-                        entry["recommended_actions"] = [
-                            f"add 'max-width: 100%' and 'overflow-x: auto' to "
-                            f"'{raw_selector}' or wrap it in an overflow-x:auto container"
-                        ]
+                        row_m = re.search(r"Cause: its flex row\s+([^\s(]+)", err)
+                        if row_m:
+                            # The row that will not wrap is the cause; show every rule that sets it to nowrap.
+                            row_selector = row_m.group(1)
+                            entry["cause"] = {"selector": row_selector, "rules": self._nowrap_rules(row_selector)}
+                            entry["recommended_actions"] = [
+                                f"set 'flex-wrap: wrap' on '{row_selector}' in every rule listed under cause, "
+                                f"or lower 'min-width' on '{raw_selector}'"
+                            ]
+                        elif "box-sizing: content-box" in err:
+                            entry["recommended_actions"] = [
+                                f"add 'box-sizing: border-box' to '{raw_selector}' (padding and border are "
+                                "added to its width now); do not change max-width or overflow"
+                            ]
+                        else:
+                            entry["recommended_actions"] = [
+                                f"add 'max-width: 100%' and 'overflow-x: auto' to "
+                                f"'{raw_selector}' or wrap it in an overflow-x:auto container"
+                            ]
 
                     failure["errors"].append(entry)
 

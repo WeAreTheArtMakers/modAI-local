@@ -207,8 +207,12 @@ class Conversation:
             return last
         return None
 
-    def followup(self, text):
-        """(question, kind) for a short follow-up to the previous live answer, or None."""
+    def followup(self, text, language="tr"):
+        """(question, kind) for a short follow-up to the previous live answer, or None.
+
+        The rewrite is shown to the user, so it is phrased in the interface language."""
+        forecast = (lambda place, days: f"{place} {days}-day weather forecast") if language == "en" else \
+            (lambda place, days: f"{place} {days} günlük hava durumu")
         last = self.last
         if not last or last.kind != "live" or time.time() - last.at > FOLLOW_UP_SECONDS:
             return None
@@ -220,6 +224,10 @@ class Conversation:
         if not rest or _CHATTER.match(rest):
             return None
         own, kind = live.live_kind(rest), last.meta.get("kind")
+        if not lead and own is None and len(rest.split()) > 3:
+            # A whole question, not a fragment: "what is a list in Python?" after a forecast was read as a
+            # place called "list Python". Follow-ups are short ("Ankara?", "ya yarın?") or start with a lead.
+            return None
         if kind == "weather" and own in (None, "weather"):
             place, days = live.weather_request(rest)
             timed, words = bool(_TIME.search(rest)), place.split()
@@ -228,7 +236,7 @@ class Conversation:
                 # the days reach the geocoder, never the other words of the question.
                 if _named_place(rest):
                     return None
-                return f"{last.meta['query']} {days if timed else last.meta['days']} günlük hava durumu", "weather"
+                return forecast(last.meta['query'], days if timed else last.meta['days']), "weather"
             if len(words) > 2 or any("." in word or _NOT_PLACE.match(word) for word in words):
                 return None
             # A place is named with a capital or a locative ("İzmir", "Ankara'da"), or as the single
@@ -238,7 +246,7 @@ class Conversation:
                 return None
             if not (words or timed):
                 return None
-            return f"{place or last.meta['query']} {days if timed else last.meta['days']} günlük hava durumu", "weather"
+            return forecast(place or last.meta['query'], days if timed else last.meta['days']), "weather"
         if kind == "fx" and own is None:
             currencies, amount = live._currencies(rest), _AMOUNT.search(rest)
             if not currencies and not (amount and lead):
@@ -247,7 +255,9 @@ class Conversation:
             quotes = currencies[1:] or [code for code in last.meta["quotes"] if code != base]
             if not quotes:
                 quotes = [last.meta["base"]] if last.meta["base"] != base else ["USD" if base != "USD" else "EUR"]
-            return f"{amount.group(0) if amount else 1} {base} {' '.join(quotes)} kaç", "fx"
+            figure = amount.group(0) if amount else 1
+            return (f"{figure} {base} in {' '.join(quotes)}" if language == "en"
+                    else f"{figure} {base} {' '.join(quotes)} kaç"), "fx"
         return None
 
 

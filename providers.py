@@ -25,6 +25,18 @@ PROVIDER_KEYCHAIN_SERVICES = {
 }
 
 
+# Cloud models reached through a signed-in native CLI instead of an API key. The CLI answers as a plain model:
+# its own tools, settings, MCP servers and session history are switched off; MODAI keeps tools, checks and receipts.
+SUBSCRIPTION_PROVIDERS = {"claude-code": "claude"}
+CLAUDE_MODELS = ("sonnet", "opus", "haiku", "fable")
+# Context MODAI budgets for a cloud writer (tokens). A local model's loaded window never limits a cloud run.
+CLOUD_CONTEXT = {"claude-code": 160_000, "anthropic": 160_000, "openai": 120_000, "google": 120_000}
+# Cloud providers MODAI can show screenshots to for the visual design review.
+VISION_PROVIDERS = {"claude-code"}
+# The stronger model for design judgement (art direction, the design jury); writing stays on the session's model.
+DESIGN_MODEL = {"claude-code": "opus"}
+
+
 class CloudRequestError(RuntimeError):
     """Safe, classified provider failure; remote response bodies are never exposed."""
 
@@ -80,10 +92,42 @@ def contains_obvious_secret(text: str) -> bool:
     return any(re.search(pattern, text) for pattern in patterns)
 
 
+def classify_claude_failure(text: str) -> str:
+    """A classified code for a failed Claude Code answer; the text itself is never shown or stored."""
+    folded = str(text).casefold()
+    if any(word in folded for word in ("log in", "login", "not authenticated", "invalid api key", "oauth")):
+        return "authentication"
+    if re.search(r"usage limit|limit reached|limit will reset|resets at|quota|credit balance", folded):
+        return "usage_limit"  # the subscription's own allowance: retrying will not help
+    if re.search(r"prompt is too long|context (?:window|length)|too many tokens", folded):
+        return "context_overflow"
+    if re.search(r"output token|max_tokens|maximum output", folded):
+        return "output_limit"
+    if re.search(r"rate.?limit|\b429\b|too many requests", folded):
+        return "rate_limit"
+    return "transient"  # overloaded, 5xx, network: worth asking again
+
+
+def claude_cli_failure(proc: Any, stream: bool) -> str | None:
+    """The failure code of one CLI run, or None when it answered."""
+    try:
+        events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip().startswith("{")] if stream \
+            else [json.loads(proc.stdout)]
+        data = next(event for event in reversed(events) if isinstance(event, dict)
+                    and (event.get("type") == "result" or not stream))
+    except (json.JSONDecodeError, ValueError, StopIteration):
+        return "transient" if proc.returncode else None
+    if proc.returncode or data.get("is_error") or data.get("subtype") not in (None, "success"):
+        return classify_claude_failure(str(data.get("result") or ""))
+    return None
+
+
 class CloudClient:
+    retry_scale = 1.0  # seconds multiplier for retry pauses; tests set 0
+
     def __init__(self, provider: str, model: str, timeout: float = 600.0) -> None:
-        if provider not in PROVIDER_ENV_KEYS:
-            raise ValueError("Bulut sağlayıcısı openai, anthropic, google veya groq olmalı")
+        if provider not in PROVIDER_ENV_KEYS and provider not in SUBSCRIPTION_PROVIDERS:
+            raise ValueError("Bulut sağlayıcısı openai, anthropic, google, groq veya claude-code olmalı")
         if not model.strip():
             raise ValueError("Bulut modeli boş olamaz")
         self.provider = provider
@@ -100,6 +144,8 @@ class CloudClient:
             return self._openai(messages, temperature, num_predict)
         if self.provider == "anthropic":
             return self._anthropic(messages, temperature, num_predict)
+        if self.provider == "claude-code":
+            return self._claude_code(messages)
         return self._google(messages, temperature, num_predict)
 
     def _request(self, url: str, payload: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
@@ -224,6 +270,83 @@ class CloudClient:
         content = "\n".join(str(item.get("text", "")) for item in data.get("content", []) if item.get("type") == "text")
         usage = data.get("usage", {})
         return self._writer_result(data, content, usage)
+
+    def _claude_code(self, messages: list[dict[str, Any]]) -> dict[str, Any]:
+        """One Claude answer through the user's Claude Code sign-in (claude.ai subscription), without its tools."""
+        import tempfile
+        from pathlib import Path
+
+        from modai import egress
+        from modai.models.logins import native_session
+
+        status, binary, env = native_session("claude", Path.cwd())
+        if status == "signed_out":
+            raise CloudRequestError(self.provider, "authentication")
+        if not binary:
+            raise CloudRequestError(self.provider, "not_installed")
+        system = "\n\n".join(str(item.get("content", "")) for item in messages if item.get("role") == "system")
+        turns = [item for item in messages if item.get("role") in {"user", "assistant"}]
+        if len(turns) == 1:
+            prompt = str(turns[0].get("content", ""))
+        else:  # the conversation so far, then the request it ends with
+            prompt = "\n\n".join(f"<{item['role']}>\n{item.get('content', '')}\n</{item['role']}>" for item in turns)
+            prompt += "\n\nContinue as the assistant: answer the last user message."
+        images = [Path(path) for item in turns for path in (item.get("images") or [])]
+        with tempfile.TemporaryDirectory(prefix="modai-claude-") as folder:
+            system_file = Path(folder) / "system.txt"
+            system_file.write_text(system or "You are a helpful assistant.", encoding="utf-8")
+            argv = [binary, "-p", "--output-format", "json", "--tools", "", "--model", self.model,
+                    "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
+                    "--setting-sources", "", "--system-prompt-file", str(system_file)]
+            if images:
+                # Screenshots go inside the message itself (no file tools): the visual review of a page.
+                import base64
+                content = [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                        "data": base64.b64encode(path.read_bytes()).decode("ascii")}}
+                           for path in images[:4]] + [{"type": "text", "text": prompt}]
+                prompt = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+                argv[argv.index("--output-format") + 1] = "stream-json"
+                argv[2:2] = ["--input-format", "stream-json", "--verbose"]
+            # Observed: one transient failure while Claude wrote a stylesheet ended a whole website task. Busy and
+            # rate-limited answers are asked again, twice, after a pause; a spent subscription quota is not.
+            for attempt in range(3):
+                # The CLI opens its own connection; MODAI records where it goes, never what.
+                with egress.purpose("cloud model · Claude"):
+                    egress.record("api.anthropic.com", 443)
+                try:
+                    proc = subprocess.run(argv, input=prompt, cwd=folder, env=env, timeout=self.timeout,
+                                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+                except subprocess.TimeoutExpired as exc:
+                    raise CloudRequestError(self.provider, "timeout") from exc
+                except OSError as exc:
+                    raise CloudRequestError(self.provider, "not_installed") from exc
+                code = claude_cli_failure(proc, images)
+                if code in {"transient", "rate_limit"} and attempt < 2:
+                    import time
+                    time.sleep((5, 20)[attempt] * self.retry_scale)
+                    continue
+                break
+        try:
+            if images:  # stream-json: the last "result" event carries the answer
+                events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip().startswith("{")]
+                data = next(event for event in reversed(events) if event.get("type") == "result")
+            else:
+                data = json.loads(proc.stdout)
+        except (json.JSONDecodeError, ValueError, StopIteration) as exc:
+            raise CloudRequestError(self.provider, "invalid_response") from exc
+        if not isinstance(data, dict):
+            raise CloudRequestError(self.provider, "invalid_response")
+        text = str(data.get("result") or "")
+        if proc.returncode or data.get("is_error") or data.get("subtype") not in (None, "success"):
+            raise CloudRequestError(self.provider, classify_claude_failure(text))
+        usage = data.get("usage") or {}
+        prompt_tokens = sum(int(usage.get(key) or 0) for key in
+                            ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        result = self._normalized(text, prompt_tokens, usage.get("output_tokens", 0))
+        served = [str(name) for name in (data.get("modelUsage") or {})]
+        result["model_verified"] = any(self.model in name or name == self.model for name in served)
+        result["model"] = served[0] if served else self.model
+        return result
 
     def _google(self, messages: list[dict[str, Any]], temperature: float, limit: int) -> dict[str, Any]:
         system = "\n\n".join(str(item.get("content", "")) for item in messages if item.get("role") == "system")

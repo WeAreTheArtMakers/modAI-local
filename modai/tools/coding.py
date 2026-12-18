@@ -38,14 +38,50 @@ REWRITE = re.compile(r"\b(?:baştan|sıfırdan|yeniden\s+yaz|komple|tamamen\s+(?
                      r"replace\s+the\s+(?:whole|entire)|simplify|shorten|minimi[sz]e|clear|empty)\w*", re.I)
 
 
+def closest_lines(text: str, old: str, context: int = 2) -> str:
+    """The file's lines nearest to a mismatched edit, numbered, so a small model can copy the real text.
+
+    Observed: Gemma 4 E2B tried three times to edit a CSS rule with text that was not in styles.css; the
+    hint "read the target lines" was not enough, the run ended after its repair limit."""
+    lines = text.split("\n")
+    wanted = [line.strip() for line in old.split("\n") if line.strip()]
+    if not wanted or not lines:
+        return ""
+    best, score = None, 0.0
+    for number, line in enumerate(lines):
+        if not line.strip():
+            continue
+        ratio = difflib.SequenceMatcher(None, wanted[0], line.strip()).ratio()
+        if ratio > score:
+            best, score = number, ratio
+    if best is None or score < 0.5:
+        return ""
+    start, end = max(0, best - context), min(len(lines), best + len(wanted) + context)
+    excerpt = "\n".join(f"{n + 1}: {lines[n]}" for n in range(start, end))
+    return f". Closest lines in the file now (copy old from here, without the numbers):\n{excerpt}"
+
+
 def asks_rewrite(task: str) -> bool:
     return bool(REWRITE.search(str(task)))
 
 
-def destroys_content(before: str, after: str) -> tuple[int, int] | None:
+_WORDS = re.compile(r"[^\W\d_]{4,}")
+_MARKUP = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.S | re.I)
+MARKUP_SUFFIXES = (".html", ".htm", ".xhtml", ".svg", ".xml", ".md", ".txt")
+
+
+def _words(text: str, markup: bool) -> set[str]:
+    return {word.lower() for word in _WORDS.findall(_MARKUP.sub(" ", text) if markup else text)}
+
+
+def destroys_content(before: str, after: str, markup: bool = False) -> tuple[int, int] | None:
     """(old lines, kept lines) when `after` keeps almost nothing of a substantial `before`, else None.
 
-    Observed: asked to fix a page, a 1.5B model replaced a 120-line index.html with a single line.
+    Observed: after a question, a 1.5B model replaced a user's whole index.html with a single line.
+    Observed with Gemma 4 E2B, asked to add a dark mode toggle to a bakery page: once it wrote a page of
+    the same size about something else ("Code Virtuoso"), once it replaced the bread menu with
+    "<!-- Content will go here -->" (a third of the lines kept). Both passed every other check, so the
+    words a reader sees count too: for markup, the text outside tags.
     """
     old = {line.strip() for line in before.splitlines() if line.strip()}
     if len(old) < 20 and len(before) < 1500:
@@ -54,7 +90,60 @@ def destroys_content(before: str, after: str) -> tuple[int, int] | None:
     kept = len(old & new)
     if len(after) < 0.5 * len(before) and kept < 0.3 * len(old):
         return len(old), kept
+    words = _words(before, markup)
+    if len(words) >= 12 and (markup or kept < 0.5 * len(old)):
+        # Markup keeps its tag lines while the text changes, so there the reader's words alone decide.
+        still = len(words & _words(after, markup)) / len(words)
+        if still < (0.7 if markup else 0.5):
+            return len(old), kept
     return None
+
+
+_LINE_NUMBER = re.compile(r"^ {0,8}\d{1,6} ?[:|] ?")
+
+
+def repair_edit_text(text: str, old: str, new: str) -> tuple[str, str]:
+    """Undo two ways a small model garbles an edit, only when the result then matches exactly once.
+
+    Observed (Gemma 4 E2B, styles.css): old was "  47: .bread-item {\\n  48:     flex: 1;..." - line numbers
+    copied with the text and newlines written as the two characters backslash and n. Three attempts failed and
+    the run ended at its repair limit.
+    """
+    def unescape(value: str) -> str:
+        return value.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"')
+
+    def unnumber(value: str) -> str:
+        lines = value.split("\n")
+        if not all(_LINE_NUMBER.match(line) for line in lines if line.strip()):
+            return value
+        return "\n".join(_LINE_NUMBER.sub("", line, count=1) for line in lines)
+
+    def first_number(value: str) -> int | None:
+        match = _LINE_NUMBER.match(value.lstrip("\n"))
+        return int(match.group(0).strip(" :|")) if match else None
+
+    escaped = "\\n" in old and "\n" not in old.strip("\n")
+    for repair in ((unescape,) if escaped else ()) + (unnumber,) + (((lambda v: unnumber(unescape(v))),)
+                                                                     if escaped else ()):
+        candidate = repair(old)
+        if candidate == old or not candidate or text.count(candidate) != 1:
+            continue
+        # Copied line numbers must be the real ones: a model citing other lines is confused, not garbled.
+        number = first_number(unescape(old) if escaped else old)
+        if number is not None and candidate != unescape(old) and text[:text.index(candidate)].count("\n") + 1 != number:
+            continue
+        return candidate, repair(new)
+    # Only whitespace differs: "<body >" for "<body>", other indentation. Observed with Gemma 4 E2B six times in a
+    # row on "<body >". Tokens keep their order; a match must be unique.
+    tokens = (unescape(old) if escaped else old).split()
+    if 1 < len(tokens) <= 400:
+        pattern = re.escape(tokens[0])
+        for before, token in zip(tokens, tokens[1:]):  # never join two words: "a b" does not become "ab"
+            pattern += (r"\s+" if before[-1].isalnum() and token[0].isalnum() else r"\s*") + re.escape(token)
+        matches = [m for m in re.finditer(pattern, text)][:2]
+        if len(matches) == 1 and matches[0].group(0).strip():
+            return matches[0].group(0), (unescape(new) if escaped else new)
+    return old, new
 
 
 def unnumber_edit(text, old, new):
@@ -116,6 +205,13 @@ class CodingTools:
         self.sources: frozenset[str] = frozenset()
         # Set from the task: only an explicit "rewrite"/"from scratch" may discard most of a user's file.
         self.rewrite_allowed = False
+        # Each written file as it was before this run's first write (None: it did not exist; False: too
+        # large to keep). Lets MODAI replay the checks on the project as it was, to tell which failures
+        # this run caused.
+        self.originals: dict[str, bytes | None | bool] = {}
+        # When the task names exactly one file and its text, only that file may be written. Observed: asked for
+        # hello.txt, an Ollama Qwen 1.5B replaced the folder's small index.html with "<h1>Hello from MODAI</h1>".
+        self.only_paths: set[str] | None = None
         self.experience = None
         self.repair_examples = None
         self.warm_large_suite = False
@@ -228,6 +324,14 @@ class CodingTools:
         if self._relative(target) in self.sources:
             raise PermissionError(f"{self._relative(target)} is reference material for this task. Keep it "
                                   "unchanged and write the requested deliverable file instead.")
+        name = self._relative(target)
+        if self.only_paths is not None and name not in self.only_paths:
+            wanted = ", ".join(sorted(self.only_paths))
+            raise PermissionError(f"This task asks only for {wanted}. Write {wanted}; {name} stays unchanged.")
+        if name not in self.originals:
+            self.originals[name] = (None if not target.exists() else
+                                    target.read_bytes() if target.is_file() and target.stat().st_size <= 2_000_000
+                                    else False)
         if self.checkpoints:
             self.checkpoints.before_write(target, data)
         if self.undo:
@@ -248,14 +352,23 @@ class CodingTools:
             return {"path": path, "changed": False, "reason": "content is unchanged",
                     "hint": "The edit repeats existing code. Derive a different replacement from the failing "
                             "test or expected behavior before trying again."}
-        lost = (destroys_content(before, content)
-                if before and not self.rewrite_allowed and self._relative(target) not in self.mutated_paths
-                else None)
+        # Judged against the file as the user had it before this run, so two writes cannot wipe it in steps;
+        # a file this run created (original None) is the model's own draft.
+        name = self._relative(target)
+        original = self.originals.get(name, before.encode("utf-8") if before else None)
+        base = original.decode("utf-8", errors="replace") if isinstance(original, bytes) else ""
+        lost = (destroys_content(base, content, markup=name.lower().endswith(MARKUP_SUFFIXES))
+                if base and not self.rewrite_allowed else None)
         if lost:
+            markup = name.lower().endswith(MARKUP_SUFFIXES)
+            gone = _words(content, markup)
+            missing = list(dict.fromkeys(word for word in _WORDS.findall(_MARKUP.sub(" ", base) if markup else base)
+                                         if word.lower() not in gone))[:10]
             raise PermissionError(
-                f"Refused: this write would replace the existing {self._relative(target)} ({lost[0]} distinct "
-                f"lines) and keep only {lost[1]} of them. The user's content stays unchanged. Use edit for a "
-                "targeted change, or write the complete file including the existing content you keep.")
+                f"Refused: this write would replace the existing {name} ({lost[0]} distinct lines) and keep only "
+                f"{lost[1]} of them" + (f"; it drops {', '.join(missing)}" if missing else "") + ". The user's "
+                "content stays unchanged. Use edit for a targeted change, or write the complete file including "
+                "the existing content you keep.")
         self._atomic_write(target, content.encode("utf-8"))
         self.mutated_paths.add(self._relative(target))
         return {"path": self._relative(target), "changed": True,
@@ -282,6 +395,11 @@ class CodingTools:
             return {"path": self._relative(target), "changed": False,
                     "reason": "empty append is a no-op"}
         existing = target.read_bytes()
+        if (self._relative(target).lower().endswith((".html", ".htm"))
+                and existing.rstrip().lower().endswith(b"</html>")):
+            # Observed (Gemma 4 E2B): a button and a copy of the menu appended after </html>, twice.
+            raise PermissionError(f"{self._relative(target)} already ends with </html>; appended text would be "
+                                  "outside the page. Use edit to insert it before </body>, next to related content.")
         self._atomic_write(target, existing + content.encode("utf-8"))
         self.mutated_paths.add(self._relative(target))
         return {"path": self._relative(target), "changed": True,
@@ -309,6 +427,27 @@ class CodingTools:
                     self.experience = None
             raise
 
+    def _removed_here(self, target, text: str, old: str) -> str:
+        """Explain an edit aimed at text this run already removed, and show where the file now ends.
+
+        Observed (Gemma 4 E2B): its first edit dropped the page's footer; MODAI asked for it back, and three repairs
+        tried to edit that footer, which was no longer there. The error said only "found 0".
+        """
+        original = self.originals.get(self._relative(target))
+        if not isinstance(original, bytes):
+            return ""
+        before = original.decode("utf-8", errors="replace").replace("\r\n", "\n")
+        wanted = [line.strip() for line in old.split("\n") if line.strip()]
+        if not wanted or not any(line in before and line not in text for line in wanted):
+            return ""
+        lines = text.split("\n")
+        while lines and not lines[-1].strip():
+            lines.pop()
+        tail = "\n".join(f"{n + 1}: {lines[n]}" for n in range(max(0, len(lines) - 6), len(lines)))
+        return (". That text was in the file before this run, and an earlier change in this run removed it. To put it "
+                "back, insert it with edit next to text that is in the file now. The file now ends with (copy old "
+                "from here, without the numbers):\n" + tail)
+
     def _edit_text(self, path, target, raw, edits):
         bom = raw.startswith(b"\xef\xbb\xbf")
         text = raw[3:].decode("utf-8") if bom else raw.decode("utf-8")
@@ -320,11 +459,21 @@ class CodingTools:
             new = str(edit.get("new", "")).replace("\r\n", "\n")
             if " | " in old and " | " in new and old not in normalized:
                 old, new = unnumber_edit(normalized, old, new)
+            if old and old not in normalized:
+                old, new = repair_edit_text(normalized, old, new)
             if not old:
                 raise ValueError(f"edit {index}: old text must not be empty")
+            inserted = (new[:-len(old)] if new.endswith(old) else new[len(old):] if new.startswith(old) else "").strip()
+            if len(inserted) >= 40 and inserted in normalized:
+                # Observed (qwen2.5-coder 7B, "add a … section to index.html"): the anchor line stays after an
+                # insertion, so the same edit kept succeeding and the section was added 16 times in 30 minutes.
+                raise ValueError(f"edit {index}: this insertion is already in {self._relative(target)}; an earlier "
+                                 "edit added it. Nothing is left to insert: return your final summary.")
             count = normalized.count(old)
             if count != 1:
-                raise ValueError(f"edit {index}: old text must match exactly once (found {count})")
+                raise ValueError(f"edit {index}: old text must match exactly once (found {count})"
+                                 + ((closest_lines(normalized, old) or self._removed_here(target, normalized, old))
+                                    if count == 0 else ""))
             start = normalized.index(old)
             ranges.append((start, start + len(old), new))
         ordered = sorted(ranges)

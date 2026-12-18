@@ -98,6 +98,9 @@ class ToolRegistry:
         self.load_skill = load_skill
         self.verify = None
         self._no_tests = False  # pytest exited 5 ("no tests collected") earlier in this session
+        # The one file the task names, set by the harness: an edit that leaves out its path means this file.
+        self.default_path: str | None = None
+        self._repeat_reads: dict[str, int] = {}
 
     def schemas(self, allowed_names: set[str] | None = None) -> list[dict[str, Any]]:
         """Return tool schemas filtered by policy.
@@ -205,6 +208,21 @@ class ToolRegistry:
                 "old": arguments.get("old_text", arguments.get("old", "")),
                 "new": arguments.get("new_text", arguments.get("new", "")),
             }]}
+        if (canonical == "edit" and isinstance(arguments, dict) and not arguments.get("path") and self.default_path
+                and isinstance(arguments.get("edits"), list) and not argument_error):
+            # Observed (Gemma 4 E2B, "add a dark mode toggle button to index.html"): two edits without a path ended
+            # the run as malformed. The edit still has to match the file's text exactly once.
+            try:
+                if self.tools._path(self.default_path, must_exist=True).is_file():
+                    arguments = {**arguments, "path": self.default_path}
+            except (PermissionError, ValueError, OSError):
+                pass
+        if canonical == "edit" and isinstance(arguments, dict) and isinstance(arguments.get("edits"), list):
+            # Observed (Gemma 4 E2B): edits [{old, new}, {}]; the empty object made the whole call malformed and
+            # ended the run. An empty edit changes nothing, so it is dropped when a real one remains.
+            kept = [item for item in arguments["edits"] if not (isinstance(item, dict) and not item)]
+            if kept and len(kept) < len(arguments["edits"]):
+                arguments = {**arguments, "edits": kept}
         diagnostic = self._validate_call(name, arguments, allowed_schemas, argument_error)
         if diagnostic is not None:
             return diagnostic
@@ -274,6 +292,14 @@ class ToolRegistry:
             cache_key = "web:" + name + ":" + json.dumps(arguments, sort_keys=True)
         if cache_key:
             cached = self.evidence.get(cache_key)
+            # Asked for the same unchanged evidence twice: the earlier result has likely left the model's context
+            # (compaction), so it gets the full result again instead of a stub. Observed with Claude: four stubs
+            # for styles.css (a single-line file, so the stub preview was empty) and a run that hit its turn limit.
+            repeats = self._repeat_reads.get(cache_key, 0) if cached is not None else 0
+            if cached is not None and repeats >= 1:
+                cached = None
+            elif cached is not None:
+                self._repeat_reads[cache_key] = repeats + 1
             if cached is not None:
                 preview = {'cached': True, 'path': cached.get('path'),
                            'summary': 'Unchanged evidence already read in this session. Reuse previous result.',
@@ -334,7 +360,12 @@ class ToolRegistry:
                 and any(s["function"]["name"] == "read" for s in allowed_schemas)):
             target = self.tools._path(arguments["path"], must_exist=True)
             if target.stat().st_size <= 4_000_000 and hashlib.sha256(target.read_bytes()).digest() == self._stale[1]:
-                return {"error": "Repeated stale edit blocked. Read the target lines and change old.",
+                from modai.tools.coding import closest_lines
+                text = target.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+                hint = "".join(closest_lines(text, str(edit.get("old", "")))
+                               or self.tools._removed_here(target, text, str(edit.get("old", "")))
+                               for edit in arguments.get("edits", [])[:1] if isinstance(edit, dict))
+                return {"error": "Repeated stale edit blocked. Read the target lines and change old" + (hint or "."),
                         "error_code": "STALE_EDIT", "retryable": False}
         try:
             result = method(**arguments)

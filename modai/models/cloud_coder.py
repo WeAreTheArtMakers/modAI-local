@@ -1,6 +1,8 @@
 """Explicit cloud writer. The default hybrid delegate remains task-only."""
 
-from modai.models.ollama import OllamaRuntime
+import re
+
+from modai.models.ollama import OllamaRuntime, ToolCompatibilityError
 from modai.security import redact_data
 from providers import CloudClient, CloudRequestError
 
@@ -43,3 +45,23 @@ class CloudCoder(OllamaRuntime):
             },
             stream=False,
         )
+
+    def _compatibility(self, messages, tools, options, think, on_text, response_format=None):
+        """One corrective retry when a tool call came wrapped in prose; a displayed call itself is never run.
+
+        Observed (Claude Sonnet through Claude Code, "add a dark mode toggle button to index.html"): a sentence and
+        then the JSON call. MODAI ran nothing and the run ended "needs attention" after its first turn.
+        """
+        try:
+            return super()._compatibility(messages, tools, options, think, on_text, response_format)
+        except ToolCompatibilityError as exc:
+            rejected = getattr(exc, "rejected", None)
+            text = str(getattr(rejected, "content", "") or "")
+            xml = bool(re.search(r"<(?:antml:)?(?:invoke|function_calls)\b", text))
+            if not xml and not re.search(r'"tool"\s*:', text):
+                raise
+            retry = [*messages, {"role": "assistant", "content": text}, {"role": "user", "content": (
+                ("That reply wrote the tool call as XML text" if xml else "That reply had text around the tool call")
+                + ", so MODAI ran nothing. Send that tool call again as one JSON object only, "
+                '{"tool": "name", "args": {...}}, with no words before or after it and no code fence.')}]
+            return super()._compatibility(retry, tools, options, think, on_text, response_format)

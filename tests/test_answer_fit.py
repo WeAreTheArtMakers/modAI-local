@@ -20,6 +20,12 @@ from modai.conversation import Conversation, conversation
 from modai.models.lmstudio import ContextOverflow, LMStudioClient, overflow
 
 
+@pytest.fixture(autouse=True)
+def no_local_docs(monkeypatch):
+    """These tests are about the conversation, not documentation answers (see test_docs.py)."""
+    monkeypatch.setattr(orchestrator, "local_docs", lambda question: [])
+
+
 class _UI:
     language = "tr"
 
@@ -216,14 +222,33 @@ def test_each_answer_kind_names_its_real_source(turn, expected):
 def test_this_after_an_answer_means_the_answer_not_the_folder(monkeypatch):
     monkeypatch.setattr(orchestrator, "ensure_model", lambda *a, **k: True)
     monkeypatch.setattr(orchestrator, "ask_project", lambda *a, **k: pytest.fail("project read"))
-    seen = []
+    seen, worked = [], []
     monkeypatch.setattr(orchestrator, "ask_local", lambda a, u, q, history=(): seen.append(q)
+                        or SimpleNamespace(content="Liste sıralı bir koleksiyondur."))
+    monkeypatch.setattr(orchestrator, "work_on_text", lambda a, u, request, text: worked.append((request, text))
                         or SimpleNamespace(content="kısa özet"))
     agent, ui = _agent(), _UI()
     assert interactive.request_intent("bunu kısaca özetle") == "inspect"  # alone, it may mean the folder
     orchestrator.interactive_request(agent, ui, None, "Python'da liste nedir?")
     orchestrator.interactive_request(agent, ui, None, "bunu kısaca özetle")
-    assert seen == ["Python'da liste nedir?", "bunu kısaca özetle"]
+    assert seen == ["Python'da liste nedir?"]
+    assert worked == [("bunu kısaca özetle", "Liste sıralı bir koleksiyondur.")]
+    assert ("hint", "Önceki yanıta uygulandı · dosyalara dokunulmadı · dosya için adını yazın") in ui.events
+
+
+def test_rewriting_the_last_answer_never_starts_a_coding_run(monkeypatch):
+    monkeypatch.setattr(orchestrator, "ensure_model", lambda *a, **k: True)
+    monkeypatch.setattr(orchestrator, "ask_local", lambda *a, **k: SimpleNamespace(content="A long answer."))
+    monkeypatch.setattr(orchestrator, "work_on_text", lambda *a, **k: SimpleNamespace(content="Short."))
+    agent, ui = _agent(), _UI()
+    assert interactive.request_intent("rewrite that shorter") == "change"  # alone, a task
+    orchestrator.interactive_request(agent, ui, None, "what is a list?")
+    orchestrator.interactive_request(agent, ui, None, "rewrite that shorter")
+    orchestrator.interactive_request(agent, ui, None, "translate it to Turkish")
+    assert agent.runs == [] and [text for text, _ in ui.finals][-2:] == ["Short.", "Short."]
+    # A named file is a file task again.
+    orchestrator.interactive_request(agent, ui, None, "rewrite app.py shorter")
+    assert agent.runs == ["rewrite app.py shorter"]
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -264,4 +289,70 @@ def test_the_picker_marks_the_suggested_model_on_its_name(monkeypatch):
     agent.model_names = lambda: ["lmstudio:qwen2.5-coder-1.5b-instruct", "lmstudio:qwen/qwen3.5-9b"]
     orchestrator.command_shell(agent, orchestrator.TerminalUI(color=False), return_to_menu=True, opening="")
     assert shown == [("lmstudio:qwen2.5-coder-1.5b-instruct", "aktif"),
-                     ("lmstudio:qwen/qwen3.5-9b  ← önerilen", "önerilen · sohbet için · ≈6,0 GB · bellek sınırda")]
+                     ("lmstudio:qwen/qwen3.5-9b  ← önerilen", "önerilen · sohbet için · ≈6,0 GB · bellek sınırda"),
+                     ("claude", "bulut · Claude Code oturumun · önce onay ister")]  # last: cloud, asks first
+
+
+def test_a_file_reached_by_two_spellings_is_cited_once(tmp_path):
+    (tmp_path / "README.md").write_text("# Bean & Byte\nA coffee shop site.\n", encoding="utf-8")
+    (tmp_path / "app.js").write_text("console.log('menu');\n", encoding="utf-8")
+    import os
+    alias = tmp_path / "readme.md"
+    if not alias.exists():  # case-sensitive disk: make the second spelling a hard link
+        os.link(tmp_path / "README.md", alias)
+    _tree, _excerpts, used = interactive.project_context(str(tmp_path), "what does this project do?")
+    assert [name.lower() for name in used].count("readme.md") == 1
+
+
+def test_a_reply_that_repeats_its_instructions_is_not_shown(monkeypatch):
+    """Observed: the fragment "oad" made Qwen2.5-Coder 1.5B print its whole system prompt."""
+    def leak(agent, ui, messages, max_tokens=1024):
+        text = messages[0]["content"].replace("Your name is MODAI", "I am MODAI")
+        return SimpleNamespace(content=text, tool_calls=[], truncated=False)
+
+    monkeypatch.setattr(interactive, "_generate", leak)
+    with pytest.raises(RuntimeError, match="kendi talimatlarını tekrarladı"):
+        interactive.ask_local(_agent(), _UI(), "oad")
+    monkeypatch.setattr(interactive, "_generate", lambda *a, **k: SimpleNamespace(
+        content="A list is an ordered collection.", tool_calls=[], truncated=False))
+    assert interactive.ask_local(_agent(), _UI(), "liste nedir").content == "A list is an ordered collection."
+
+
+INSTRUCTIONS = ("Your name is MODAI, a local coding assistant built by We Are The Art Makers, running on this computer; "
+                "the qwen model on LM Studio writes your answers. When you speak about yourself, say \"I am MODAI\". "
+                "Answer briefly in English. You have no files or tools. Today's date: Thursday, 17 December 2026. "
+                "Never guess weather, prices, news or latest versions; suggest /web QUESTION.")
+
+
+@pytest.mark.parametrize("answer, question, expected", [
+    # observed reworded echo for the fragment "oad"
+    ("I am MODAI, a local coding assistant built by We Are The Art Makers, running on this computer. I have no "
+     "files or tools. Today's date: Thursday, 17 December 2026.", "oad", True),
+    ("A tuple in Python is an ordered collection of elements that are immutable.", "what is a tuple?", False),
+    ("I can't know today's weather; please use /web QUESTION to look it up from sources.", "weather today", False),
+    ("To create a local coding assistant in Python you can use the LM Studio API on this computer and write a "
+     "small script that sends your questions to the model.", "how do I build a local coding assistant with LM Studio?",
+     False),
+])
+def test_a_reworded_echo_is_caught_and_real_answers_are_not(answer, question, expected):
+    assert interactive.echoes_instructions(answer, INSTRUCTIONS, question) is expected
+
+
+def test_asking_the_model_who_it_is_is_not_an_echo(monkeypatch):
+    def identity(agent, ui, messages, max_tokens=1024):
+        return SimpleNamespace(content="I am MODAI, a local coding assistant built by We Are The Art Makers, running "
+                               "on this computer. I have no files or tools.", tool_calls=[], truncated=False)
+    monkeypatch.setattr(interactive, "_generate", identity)
+    assert interactive.ask_local(_agent(), _UI(), "who are you?").content.startswith("I am MODAI")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("how does addEventListener work in JavaScript?", "chat"),  # observed: started a coding run
+    ("what does createElement do?", "chat"),
+    ("how does the menu filter work?", "chat"),
+    ("add a footer to index.html", "change"),
+    ("rename getUser to fetchUser in api.js", "change"),
+    ("updateUser fonksiyonunu düzelt", "change"),
+])
+def test_code_names_are_not_verbs(text, expected):
+    assert interactive.request_intent(text) == expected

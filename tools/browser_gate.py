@@ -24,6 +24,31 @@ class _QuietHandler(SimpleHTTPRequestHandler):
         return
 
 
+def overflow_fix(offender: dict[str, Any]) -> str:
+    """The repair hint for the widest overflow: the element itself, or the flex row that will not wrap.
+
+    Observed (Gemma 4 E2B, a bakery menu): three items with min-width 250px in a row that a
+    `@media (min-width: 768px)` rule set to `flex-wrap: nowrap`. The hint named only the item, so three repairs
+    added max-width and overflow-x to it and the tablet layout stayed broken.
+    """
+    row, box = offender.get("row"), offender.get("box")
+    item = "." + offender["selector"].split(".", 1)[1] if "." in offender["selector"] else offender["selector"]
+    if box:
+        # Observed (Gemma 4 E2B): `.bread-item { min-width: 100%; padding: 20px; border: 1px }` on a phone; three
+        # repairs changed max-width, which cannot shrink a box whose padding is added on top of 100%.
+        return (f"Cause: padding and border add {box['extra']}px to its width (box-sizing: content-box), so it is "
+                f"wider than its container ({box['inner']}px). Fix: add box-sizing: border-box to {item}, "
+                "or to *, *::before, *::after.")
+    if not row:
+        return "Fix: add max-width:100%; overflow-x:auto or clip with overflow:hidden."
+    minimum = str(offender.get("minWidth") or "")
+    each = f", min-width {minimum} each" if minimum.endswith("px") and minimum != "0px" else ""
+    parent = "." + row["selector"].split(".", 1)[1] if "." in row["selector"] else row["selector"]
+    return (f"Cause: its flex row {row['selector']} does not wrap ({row['items']} items{each}). "
+            f"Fix: set flex-wrap: wrap on {parent}, also inside @media rules that set nowrap, "
+            f"or lower min-width on {item}.")
+
+
 def _probe_navigation_toggle(page: Any) -> list[str]:
     """Exercise an explicitly named menu toggle only when it hides nav links."""
     links = page.locator('nav a, [role="navigation"] a')
@@ -45,6 +70,72 @@ def _probe_navigation_toggle(page: Any) -> list[str]:
     visible_targets = {link.get_attribute('href') for link in page.locator('a[href]').all()[:100] if link.is_visible()}
     inaccessible = [link.get_attribute('href') for link in hidden if link.get_attribute('href') not in visible_targets]
     return ['hidden navigation has no reachable alternative: ' + ', '.join(str(x) for x in inaccessible[:8])] if inaccessible else []
+
+
+_THEME_LOOK = """() => {
+  const pick = el => { const s = getComputedStyle(el); return [s.backgroundColor, s.color, s.backgroundImage].join('|'); };
+  const parts = [document.documentElement, document.body, ...document.querySelectorAll('header, main, section, footer')];
+  return parts.slice(0, 12).map(pick).join('#');
+}"""
+
+
+_STYLE_SNAPSHOT = """() => {
+  const fields = ['fontFamily', 'fontSize', 'fontWeight', 'color', 'backgroundColor', 'borderRadius', 'letterSpacing',
+                  'textTransform'];
+  const seen = {}, out = {};
+  const elements = [...document.querySelectorAll('h1, h2, h3, p, a, button, header, footer, nav, section, main, li')];
+  for (const el of elements.slice(0, 500)) {
+    if (el.closest('[aria-hidden="true"]')) continue;
+    const scope = el.parentElement && el.parentElement.closest('[id]');
+    const base = (scope ? '#' + scope.id + ' ' : '') + el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')
+      + [...el.classList].sort().map(c => '.' + c).join('');
+    const n = seen[base] = (seen[base] || 0) + 1;
+    const cs = getComputedStyle(el);
+    out[base + ':' + n] = Object.fromEntries(fields.map(f => [f, cs[f]]));
+  }
+  return out;
+}"""
+
+
+def _write_style_snapshot(page: Any, output: Path) -> None:
+    """How each element of the page looks (computed styles), for the visual baseline MODAI keeps per design system."""
+    try:
+        (output / "styles.json").write_text(json.dumps(page.evaluate(_STYLE_SNAPSHOT)), encoding="utf-8")
+    except Exception:
+        pass  # a missing snapshot only skips the drift check
+
+
+def _probe_theme_toggle(page: Any) -> list[str]:
+    """Click a theme or dark-mode button once, as a visitor would; it must change how the page looks.
+
+    Observed (Claude Sonnet, "add a dark mode toggle button to index.html"): a toggle and its script were added, the
+    stylesheet got no dark colours, and every check passed while the click changed nothing visible.
+    """
+    buttons = page.locator('button, [role="button"], input[type="checkbox"]')
+    for button in buttons.all()[:40]:
+        label = " ".join(filter(None, (button.get_attribute(name) for name in ("id", "class", "aria-label", "title"))))
+        try:
+            label += " " + button.inner_text(timeout=500)
+        except Exception:
+            pass
+        if not re.search(r"dark|theme|light mode|night|karanl|tema", label, re.I) or not button.is_visible():
+            continue
+        name = "#" + button.get_attribute("id") if button.get_attribute("id") else "the theme toggle"
+        before = page.evaluate(_THEME_LOOK)
+        try:
+            button.click(timeout=1500)
+            page.wait_for_timeout(450)
+            after = page.evaluate(_THEME_LOOK)
+            button.click(timeout=1500)  # leave the page as it was for the rest of the checks
+            page.wait_for_timeout(150)
+        except Exception as exc:
+            return [f"theme toggle {name} could not be clicked ({type(exc).__name__})"]
+        if after == before:
+            return [f"clicking {name} changes nothing visible: no background or text colour changes. Add the "
+                    "dark colours to the stylesheet for the state the toggle sets (for example "
+                    "[data-theme=\"dark\"] or body.dark)."]
+        return []
+    return []
 
 
 def validate_browser_quality(path: str = ".") -> str:
@@ -100,15 +191,26 @@ def validate_browser_quality(path: str = ".") -> str:
                         && !document.getElementById(decodeURIComponent(h.slice(1))));
                       // Detect which elements cause horizontal overflow
                       const vw = window.innerWidth;
+                      const name = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')
+                        + [...el.classList].slice(0,3).map(c=>'.'+c).join('');
                       const overflowOffenders = [...document.querySelectorAll('*')]
                         .map(el => {
                           const r = el.getBoundingClientRect();
                           const overflow = Math.round(Math.max(r.right - vw, -r.left, 0));
                           if (overflow < 2) return null;
-                          const tag = el.tagName.toLowerCase();
-                          const id = el.id ? '#' + el.id : '';
-                          const cls = [...el.classList].slice(0,3).map(c=>'.'+c).join('');
-                          return { selector: tag + id + cls, width: Math.round(r.width), overflow };
+                          // A narrow item pushed out by a flex row that does not wrap: the row is the cause.
+                          const parent = el.parentElement, ps = parent && getComputedStyle(parent);
+                          const row = ps && /flex/.test(ps.display) && ps.flexWrap === 'nowrap'
+                            && !ps.flexDirection.startsWith('column') && parent.children.length > 1 && r.width < vw
+                            ? { selector: name(parent), items: parent.children.length } : null;
+                          // Padding and border added to a 100%-wide box (box-sizing: content-box): the box is the cause.
+                          const cs = getComputedStyle(el), px = v => parseFloat(v) || 0;
+                          const extra = px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth);
+                          const inner = parent ? parent.clientWidth - px(ps.paddingLeft) - px(ps.paddingRight) : vw;
+                          const box = cs.boxSizing === 'content-box' && extra >= 2 && r.width > inner + 1
+                            && r.width - extra <= inner + 1 ? { extra: Math.round(extra), inner: Math.round(inner) } : null;
+                          return { selector: name(el), width: Math.round(r.width), overflow, row, box,
+                                   minWidth: cs.minWidth };
                         })
                         .filter(Boolean)
                         .sort((a,b) => b.overflow - a.overflow)
@@ -134,7 +236,7 @@ def validate_browser_quality(path: str = ".") -> str:
                                 f"horizontal overflow {metrics['scrollWidth']}>{metrics['innerWidth']} "
                                 f"— likely offender: {top['selector']} "
                                 f"(element width {top['width']}px, overflow {top['overflow']}px). "
-                                "Fix: add max-width:100%; overflow-x:auto or clip with overflow:hidden."
+                                + overflow_fix(top)
                             )
                         else:
                             hint = f"horizontal overflow {metrics['scrollWidth']}>{metrics['innerWidth']}"
@@ -150,7 +252,11 @@ def validate_browser_quality(path: str = ".") -> str:
                                 errors.append(f"broken local navigation: {href} ({link_response.status})")
                     screenshot = output / f"{name}.png"
                     page.screenshot(path=str(screenshot), full_page=True)
+                    if name == "desktop":
+                        _write_style_snapshot(page, output)
                     errors.extend(_probe_navigation_toggle(page))
+                    if name == "desktop":
+                        errors.extend(_probe_theme_toggle(page))
                     # Existence of #targets alone does not prove JS navigation works.
                     for anchor in page.locator('a[href^="#"]').all()[:30]:
                         if anchor.is_visible():

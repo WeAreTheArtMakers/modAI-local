@@ -6,10 +6,21 @@ import stat
 import time
 from types import SimpleNamespace
 
+import pytest
+
 import orchestrator
+import runtime_context
 from config import Settings
 from modai.conversation import Conversation, ConversationStore, conversation
-from runtime_context import get_workspace, set_workspace
+from runtime_context import set_workspace
+
+
+@pytest.fixture(autouse=True)
+def keep_workspace():
+    """Restore the workspace without validating it: an earlier test's temporary folder may be gone."""
+    token = runtime_context._workspace_context.set(runtime_context.get_workspace())
+    yield
+    runtime_context._workspace_context.reset(token)
 
 
 class _UI:
@@ -85,43 +96,31 @@ def test_forget_empties_and_off_deletes(tmp_path):
 
 
 def test_the_command_saves_restores_and_announces(tmp_path):
-    previous = get_workspace()
     set_workspace(str(tmp_path))
-    try:
-        agent, ui = _agent(tmp_path / "talk"), _UI()
-        conversation(agent).add("Python'da liste nedir?", "Sıralı koleksiyon.", "chat", "lmstudio:qwen")
-        orchestrator.remember_command(agent, ui, "aç")
-        assert ("ok", "Bu klasörün sohbeti hatırlanacak · 1 soru kaydedildi") in ui.events
-        fresh, ui = _agent(tmp_path / "talk"), _UI()  # modai opened again in the same folder
-        orchestrator.announce_restored(fresh, ui)
-        assert ui.events[0][0] == "hint" and ui.events[0][1].startswith(
-            "Önceki sohbet geri yüklendi · 1 soru · son soru 1 dk önce: \"Python'da liste nedir?\"")
-        orchestrator.announce_restored(fresh, ui)
-        assert len(ui.events) == 1  # once
-    finally:
-        set_workspace(previous)
+    agent, ui = _agent(tmp_path / "talk"), _UI()
+    conversation(agent).add("Python'da liste nedir?", "Sıralı koleksiyon.", "chat", "lmstudio:qwen")
+    orchestrator.remember_command(agent, ui, "aç")
+    assert ("ok", "Bu klasörün sohbeti hatırlanacak · 1 soru kaydedildi") in ui.events
+    fresh, ui = _agent(tmp_path / "talk"), _UI()  # modai opened again in the same folder
+    orchestrator.announce_restored(fresh, ui)
+    assert ui.events[0][0] == "hint" and ui.events[0][1].startswith(
+        "Önceki sohbet geri yüklendi · 1 soru · son soru 1 dk önce: \"Python'da liste nedir?\"")
+    orchestrator.announce_restored(fresh, ui)
+    assert len(ui.events) == 1  # once
 
 
 def test_strict_privacy_never_writes_the_conversation(tmp_path):
-    previous = get_workspace()
     set_workspace(str(tmp_path))
-    try:
-        agent, ui = _agent(tmp_path / "talk", profile="strict"), _UI()
-        conversation(agent).add("soru", "yanıt", "chat")
-        orchestrator.remember_command(agent, ui, "aç")
-        assert ui.events[0][0] == "warn" and not (tmp_path / "talk").exists()
-    finally:
-        set_workspace(previous)
+    agent, ui = _agent(tmp_path / "talk", profile="strict"), _UI()
+    conversation(agent).add("soru", "yanıt", "chat")
+    orchestrator.remember_command(agent, ui, "aç")
+    assert ui.events[0][0] == "warn" and not (tmp_path / "talk").exists()
 
 
 def test_changing_folders_starts_that_folders_conversation(tmp_path):
-    previous = get_workspace()
     (tmp_path / "a").mkdir(), (tmp_path / "b").mkdir()
-    try:
-        agent = _agent(tmp_path / "talk")
-        set_workspace(str(tmp_path / "a"))
-        conversation(agent).add("a sorusu", "yanıt", "chat")
-        set_workspace(str(tmp_path / "b"))
-        assert conversation(agent).turns == []
-    finally:
-        set_workspace(previous)
+    agent = _agent(tmp_path / "talk")
+    set_workspace(str(tmp_path / "a"))
+    conversation(agent).add("a sorusu", "yanıt", "chat")
+    set_workspace(str(tmp_path / "b"))
+    assert conversation(agent).turns == []

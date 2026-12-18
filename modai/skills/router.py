@@ -14,7 +14,10 @@ class SkillRouter:
         research = bool(re.search(r'research|araştır|current|güncel|fees|funding|\boi\b', text))
         web3 = bool(re.search(r'ethereum|\bl2\b|web3|smart contract|solidity|wallet|akıllı sözleşme', text))
         finance = bool(re.search(r'\bbtc\b|funding|\boi\b|finance|financial|finans|market data', text))
-        frontend = bool(re.search(r'landing|landpage|homepage|hero|responsive|frontend|web sitesi|web sayfa', text))
+        # Observed: "create index.html: a one-page website for Sunrise Bakery …" matched nothing, so the page was
+        # built without the design skill.
+        frontend = bool(re.search(r'landing|landpage|home ?page|hero|responsive|front-?end|web ?site|web ?page|'
+                                  r'one-page|single-page|web sitesi|web sayfa|site tasarım|\b\w+\.html?\b', text))
         debugging = bool(re.search(r'traceback|debug|\bbug\b|\bfix\b|düzelt|hata', text))
         if finance and research:
             add('finance-research', 'web-research')

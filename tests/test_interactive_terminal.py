@@ -19,6 +19,12 @@ from modai.models.fake import ScriptedRuntime
 from tui import Dashboard, command_matches, completion
 
 
+@pytest.fixture(autouse=True)
+def no_local_docs(monkeypatch):
+    """These tests are about the conversation, not documentation answers (see test_docs.py)."""
+    monkeypatch.setattr(orchestrator, "local_docs", lambda question: [])
+
+
 @pytest.mark.parametrize("text, expected", [
     ("merhaba", "chat"),
     ("merhaba nasılsın", "chat"),
