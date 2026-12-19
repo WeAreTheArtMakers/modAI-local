@@ -1,0 +1,16 @@
+A real regression | Gerçek bir hata
+An empty string used to crash this Python library. Let's fix it on a Mac, using a local model and MODAI six eleven.	Bu Python kütüphanesi boş metin alınca hata veriyordu. Mac'te yerel bir model ve MODAI 6.11 ile düzeltelim.
+First, check that MODAI and the llama dot C plus plus server are installed. This workflow needs no cloud account.	Önce MODAI ve llama.cpp sunucusunun kurulu olduğunu kontrol edin. Bu işlem için bulut hesabı gerekmez.
+I'm using Inflection, an open source library. The lab will reconstruct a historical bug in a disposable copy.	Açık kaynaklı Inflection kütüphanesini kullanıyorum. Laboratuvar, eski bir hatayı geçici bir kopyada yeniden oluşturacak.
+Local inference | Yerel model
+Point the model variable at your GGUF file. MODAI will start its own local process, without Ollama or LM Studio.	Model değişkenine GGUF dosyanızın yolunu verin. MODAI, Ollama veya LM Studio kullanmadan kendi yerel sürecini başlatır.
+Run the lab with a new output directory. Review the project before allowing its test commands to run.	Laboratuvarı yeni bir çıktı diziniyle çalıştırın. Test komutlarına izin vermeden önce projeyi inceleyin.
+One test fails on the original code. Auto Mode gets the symptom, with no filename or proposed fix.	Başlangıçta bir test başarısız. Otomatik mod yalnızca belirtiyi alıyor. Dosya adı ve önerilen çözüm verilmiyor.
+Review the change | Değişikliği incele
+Here is the actual run log, shortened for this video. MODAI located the failing function and tested the change in a clean copy.	Gerçek çalışma kaydını kısaltılmış haliyle görüyorsunuz. MODAI hatalı fonksiyonu buldu ve değişikliği temiz bir kopyada sınadı.
+After a documentation change, project memory reconstructed the repair without another model call. The checks still ran again.	Belge değişince proje belleği çözümü yeni model çağrısı yapmadan yeniden kurdu. Kontroller yine çalıştırıldı.
+Let's inspect the patch. Reading the first character fails on empty input. A slice returns an empty string safely.	Yamayı inceleyelim. Boş metnin ilk karakterini okumak hata verir. Dilimleme ise güvenle boş metin döndürür.
+Verify independently | Bağımsız doğrula
+Move into the disposable project. Check that the patch applies cleanly, then apply it to this copy only.	Geçici proje dizinine girin. Yamanın uygulanabildiğini kontrol edin ve yalnızca bu kopyaya uygulayın.
+Run the entire test suite once more. All four hundred and seventy tests pass. The lab also checked seven examples kept outside the project.	Tüm testleri tekrar çalıştırın. 470 testin tamamı geçti. Laboratuvar ayrıca proje dışındaki yedi örneği de doğruladı.
+The original repository is untouched. You can now review the evidence and decide whether to keep the change.	Orijinal depo değişmedi. Şimdi kanıtları inceleyip değişikliği saklayıp saklamayacağınıza karar verebilirsiniz.

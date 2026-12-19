@@ -12,6 +12,7 @@ folder = Path(__file__).resolve().parent
 build = Path(sys.argv[1]).resolve()
 site = folder.parents[1] / "site"
 mobile = "--mobile" in sys.argv
+repair = "--repair" in sys.argv
 data = json.loads((build / "timeline.json").read_text())
 rows = data["rows"]
 frames = build / "frames"
@@ -20,7 +21,10 @@ files = []
 with sync_playwright() as library:
     browser = library.chromium.launch()
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto((folder / ("mobile.html" if mobile else "scene.html")).as_uri())
+    page.goto((folder / ("repair.html" if repair else "mobile.html" if mobile else "scene.html")).as_uri())
+    if repair:
+        from repair import scenes
+        page.evaluate("data => {window.session = data}", scenes(Path(sys.argv[sys.argv.index("--repair")+1]).resolve()))
     if mobile:
         import segno
         # Render the actual panel with fixture data. No network, URL or device credentials.
@@ -103,7 +107,11 @@ subprocess.run(
     cwd=build,
     check=True,
 )
-if mobile:
+if repair:
+    shutil.copyfile(frames / "0-10.jpg", site / "repair-cover.jpg")
+    for src, dest in (("modai-en.mp4", "repair-en.mp4"), ("en.vtt", "repair-en.vtt"), ("tr.vtt", "repair-tr.vtt")):
+        shutil.copyfile(build / src, site / dest)
+elif mobile:
     shutil.copyfile(frames / "0-10.jpg", site / "mobile-cover.jpg")
     for source, target in [("modai-en.mp4", "mobile-en.mp4"), ("en.vtt", "mobile-en.vtt"), ("tr.vtt", "mobile-tr.vtt")]:
         shutil.copyfile(build / source, site / target)

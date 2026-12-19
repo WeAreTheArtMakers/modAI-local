@@ -94,7 +94,7 @@ def mac_resource_snapshot(*, sample_swap=False) -> ResourceSnapshot:
 
 def settle_loaded_model(deadline, cancelled, *, probe=mac_resource_snapshot,
                         clock=time.monotonic, sleep=time.sleep):
-    """Separate an owned cold LM Studio load from generation on a small Mac."""
+    """Separate an owned cold model load from generation on a small Mac."""
     from .telemetry import host_overload
 
     start = clock()
@@ -133,7 +133,7 @@ def settle_loaded_model(deadline, cancelled, *, probe=mac_resource_snapshot,
             return round(clock() - start, 3)
         if attempt < 5:
             sleep(min(5, max(0, end - clock())))
-    raise InferencePaused("memory pressure: no stable window after loading LM Studio")
+    raise InferencePaused("memory pressure: no stable window after loading local model")
 
 
 def effective_context(requested: int, profile: str, snapshot: ResourceSnapshot) -> tuple[int, str | None]:
@@ -162,6 +162,7 @@ class LocalInferenceScheduler:
         self.guard_deadline = None
         self.guard_record = {}
         self.prepare = prepare
+        self.after_load = None
         self.pace = pace
         self.last_call = None
         self.runtime = runtime
@@ -190,7 +191,7 @@ class LocalInferenceScheduler:
             self._cancelled = True
             self._condition.notify_all()
 
-    def _guarded(self, call):
+    def _guarded(self, call, *, loading=False):
         if self.guard_probe is None:
             return call()
         from .inference_guard import CallGuard
@@ -198,6 +199,7 @@ class LocalInferenceScheduler:
         if self.guard_deadline is not None:
             limit = min(limit, self.guard_deadline - time.monotonic())
         guard = CallGuard(self.client, self.guard_probe, limit, self.guard_record)
+        guard.loading = loading
         try:
             return guard.run(call)
         except InferencePaused as exc:
@@ -253,7 +255,10 @@ class LocalInferenceScheduler:
                             raise InferencePaused(reason)
                     from modai.models.llamacpp import LlamaCppClient
                     if isinstance(self.client, LlamaCppClient):
-                        self._guarded(self.prepare)
+                        self._guarded(self.prepare, loading=True)
+                        if self.after_load is not None:
+                            settle, self.after_load = self.after_load, None
+                            settle()
                     else:
                         self.prepare()
                 except RuntimeError as exc:

@@ -404,7 +404,7 @@ def _text_choices(examples, options):
     return ""
 
 
-def _propose(h, target, excerpt, old, node, feedback, *, discovered=False, rejected=(), slots=None, guards=()):
+def _propose(h, target, excerpt, old, node, feedback, *, state, discovered=False, rejected=(), slots=None, guards=()):
     _boundary(h)
     if h._model_calls >= h.max_turns:
         raise ValueError("Stage turn budget reached")
@@ -479,14 +479,19 @@ def _propose(h, target, excerpt, old, node, feedback, *, discovered=False, rejec
     room = h.context.max_tokens - prompt_estimate - 384
     if room < 128:
         raise ValueError("Insufficient context for this stage")
+    from .trial_budget import stage_plan
+    plan = stage_plan(state, h, prompt_estimate, min(room, getattr(h, "output_ceiling", 384), 256), options)
     h._model_calls += 1
     h.events.emit("model_started", turn=h._model_calls, attempt=1 + bool(feedback),
                   prompt_estimate=prompt_estimate)
     schema = SCHEMA
     if options:
         schema = {**SCHEMA, "properties": {"expression": {"type": "string", "enum": options}}}
+    started = time.monotonic()
     reply = h.runtime.generate(messages, [], response_format=schema, stream_override=False,
-                               think_override=False, max_output_tokens=min(room, getattr(h, "output_ceiling", 384), 256))
+                               think_override=False, max_output_tokens=plan["output_cap"])
+    plan.update(input=reply.usage.input_tokens, output=reply.usage.output_tokens,
+                elapsed=round(time.monotonic() - started, 3))
     h._record_usage(reply)
     _boundary(h)
     return reply
@@ -511,7 +516,7 @@ def _recall(h, state, target, node, raw, old, slots, fault, failed_edits):
         return None, None
     try:
         key = fingerprint(h.workspace, h.privacy_profile, target, node, state)
-        hit = lookup(h.archive, h.run_dir, state["workspace"], target, key)
+        hit = lookup(h.archive, h.run_dir, state["workspace"], target, key, state.get("base_commit"))
     except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError, RecursionError):
         trace[target] = {"status": "unavailable"}
         return None, None
@@ -639,7 +644,7 @@ def execute(h, state, save):
             for attempt in range(-1 if recalled else 0, 2):
                 rejected = {f.get("choice") or f.get("method") for f in failed_edits}
                 if attempt >= 0:
-                    reply = _propose(h, target, excerpt, old, node, feedback, discovered="discovery" in state,
+                    reply = _propose(h, target, excerpt, old, node, feedback, state=state, discovered="discovery" in state,
                                      rejected=rejected, slots=slots, guards=guards)
                 failure = dict(target=target)
                 try:

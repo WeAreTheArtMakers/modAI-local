@@ -455,6 +455,7 @@ class Orchestrator:
         self.dynamic_context = False
         self.candidate = None
         self.comparison_deadline = None
+        self.trial_token_budget = None
         self.isolate = False
         self.autonomous = 0
         self.deadline = None
@@ -1820,6 +1821,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 raise ValueError("Transfer requires trusted offline low-memory Auto Mode")
         if "discovery" in state and ("staged" not in state or not isinstance(state["discovery"], dict)):
             raise ValueError("Missing discovery state")
+        if self.trial_token_budget and self.auto_mode:
+            if "staged" not in state:
+                raise ValueError("A trial token budget requires a staged repair or discovery session")
+            state["trial_token_budget"] = self.trial_token_budget
         if "staged" in state and (not isinstance(state["staged"], dict) or not state["staged"]
                 or not self.auto_mode or not state.get("isolated") or getattr(self, "forced_skills", None)
                 or not state.get("write_allowed") or not self.settings.trust_project_commands
@@ -2257,7 +2262,23 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     active_gguf = model_runtime.client
                     active_gguf.deadline = self.deadline
                     active_gguf.low_memory = bool(state.get("low_memory") or profile)
+                    # A large mmap can fault in most weights on the first token.
+                    # Warm once during managed load, then wait for quiet samples.
+                    cold = active_gguf._process
+                    active_gguf.warm_before_inference = bool(
+                        self.auto_mode and state.get("low_memory") and sys.platform == "darwin"
+                        and self.resource_probe is mac_resource_snapshot
+                        and Path(active_gguf.model.removeprefix("llamacpp:")).stat().st_size >= 2 * 1024**3)
                     active_gguf.start(context_size, bool(model_runtime.options.get("think")))
+                    if active_gguf.warm_before_inference and active_gguf._process is not cold:
+                        # Sampling during settling has its own pressure and deadline checks.
+                        # Do not run two competing vm_stat probes over the same interval.
+                        def settle():
+                            from modai.orchestration.scheduler import settle_loaded_model
+                            self.event("score", "llama.cpp · waiting for memory to settle after loading")
+                            state["load_settle_seconds"] = settle_loaded_model(
+                                self.deadline, lambda: schedule._cancelled)
+                        schedule.after_load = settle
             elif slot:
                 def prepare():
                     previous = getattr(slot, "owned", None)
@@ -5221,7 +5242,8 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="MODAI persistent local coding and agent harness")
+    parser = argparse.ArgumentParser(description="MODAI persistent local coding and agent harness",
+                                     epilog="Run modai lab --help for independent historical repair trials.")
     parser.add_argument("task", nargs="*", help="Görev; verilmezse ok tuşlu ana sayfa açılır")
     parser.add_argument("--shell", action="store_true", help="Open the line-based command prompt when no task is given")
     queue = parser.add_mutually_exclusive_group()
@@ -5293,6 +5315,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-recover-tools", action="store_true",
                         help="Bozuk veya Markdown içinde gösterilen araç çağrısında yeniden deneme yapma")
     parser.add_argument("--alternatives", type=int, choices=(2, 3), help="Sırayla izole çözümler üret, yamaları yeniden test et")
+    parser.add_argument("--trial-token-budget", type=int, help="Local launch estimate for --alternatives or Auto Mode discovery/stages")
     parser.add_argument("--recall-decision", metavar="QUERY", help="İlgili güncel proje kararlarını getir")
     parser.add_argument("--decision-status", metavar="KEY", help="Inspect test evidence and stale inputs without running code")
     parser.add_argument("--verify-decision", metavar="KEY", help="Verify a saved decision in a clean Git copy")
@@ -5407,11 +5430,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, *, on_run=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    command = argv[2:] if argv[:1] == ["--workspace"] else argv
+    if command[:1] == ["lab"]:
+        from modai.project_lab import main as project_lab
+        return project_lab(command[1:])
     parser = build_parser()
     args = parser.parse_args(argv)
     egress.install(MEMORY / "egress.jsonl")  # /network lists every connection beyond this computer
     explicit_dynamic = args.dynamic_load
     try:
+        if args.trial_token_budget is not None and (not 1 <= args.trial_token_budget <= 1_000_000_000
+                or not (args.alternatives or (args.auto_mode and (args.discover or args.staged or args.resume is not None)))):
+            raise ValueError("Use --trial-token-budget 1–1000000000 with --alternatives or Auto Mode --discover/--staged")
         if args.discover and (args.staged or FILE.search(" ".join(args.task or []))):
             raise ValueError("Use --discover with symptoms only, or --staged for explicit targets")
         if args.staged or args.discover:
@@ -5788,6 +5818,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.no_project_memory = args.no_project_memory
         orchestrator.transfer_from = args.transfer_from
         orchestrator.staged = args.staged or args.discover
+        orchestrator.trial_token_budget = args.trial_token_budget
         orchestrator.discover_task = args.discover
         orchestrator.share_decision = args.share_decision
         if args.cloud_coder or args.no_project_memory or args.transfer_from:

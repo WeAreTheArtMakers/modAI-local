@@ -28,6 +28,7 @@ class CallGuard:
         self.owner = threading.get_ident()
         self.started = time.monotonic()
         self.samples = self.peak = 0
+        self.loading = False
 
     def _request(self, request):
         if threading.get_ident() != self.owner:
@@ -97,7 +98,8 @@ class CallGuard:
                 if heat == "critical":
                     reason = "thermal pressure: critical"
                 elif hot >= 2 or rate >= 4096:
-                    reason = f"active swap pressure: {rate} pages/s during generation"
+                    stage = "loading" if self.loading else "generation"
+                    reason = f"active swap pressure: {rate} pages/s during {stage}"
                 if reason:
                     self.interrupt(reason)
                     return

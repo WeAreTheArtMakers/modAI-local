@@ -1,0 +1,49 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:08.275
+Bu Python kütüphanesi boş metin alınca hata veriyordu.
+Mac'te yerel bir model ve MODAI 6.11 ile düzeltelim.
+
+00:00:08.315 --> 00:00:16.102
+Önce MODAI ve llama.cpp sunucusunun kurulu olduğunu
+kontrol edin. Bu işlem için bulut hesabı gerekmez.
+
+00:00:16.142 --> 00:00:24.143
+Açık kaynaklı Inflection kütüphanesini kullanıyorum. Laboratuvar,
+eski bir hatayı geçici bir kopyada yeniden oluşturacak.
+
+00:00:24.183 --> 00:00:32.969
+Model değişkenine GGUF dosyanızın yolunu verin. MODAI, Ollama veya
+LM Studio kullanmadan kendi yerel sürecini başlatır.
+
+00:00:33.009 --> 00:00:39.495
+Laboratuvarı yeni bir çıktı diziniyle çalıştırın. Test
+komutlarına izin vermeden önce projeyi inceleyin.
+
+00:00:39.535 --> 00:00:46.811
+Başlangıçta bir test başarısız. Otomatik mod yalnızca
+belirtiyi alıyor. Dosya adı ve önerilen çözüm verilmiyor.
+
+00:00:46.851 --> 00:00:55.744
+Gerçek çalışma kaydını kısaltılmış haliyle görüyorsunuz. MODAI hatalı
+fonksiyonu buldu ve değişikliği temiz bir kopyada sınadı.
+
+00:00:55.784 --> 00:01:04.211
+Belge değişince proje belleği çözümü yeni model çağrısı
+yapmadan yeniden kurdu. Kontroller yine çalıştırıldı.
+
+00:01:04.251 --> 00:01:12.103
+Yamayı inceleyelim. Boş metnin ilk karakterini okumak hata
+verir. Dilimleme ise güvenle boş metin döndürür.
+
+00:01:12.143 --> 00:01:19.095
+Geçici proje dizinine girin. Yamanın uygulanabildiğini
+kontrol edin ve yalnızca bu kopyaya uygulayın.
+
+00:01:19.135 --> 00:01:28.586
+Tüm testleri tekrar çalıştırın. 470 testin tamamı geçti.
+Laboratuvar ayrıca proje dışındaki yedi örneği de doğruladı.
+
+00:01:28.626 --> 00:01:36.167
+Orijinal depo değişmedi. Şimdi kanıtları inceleyip değişikliği
+saklayıp saklamayacağınıza karar verebilirsiniz.

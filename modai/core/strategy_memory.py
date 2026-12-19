@@ -9,6 +9,7 @@ from contextlib import closing
 
 from modai.core.long_memory import LongMemory
 from modai.core.work_plan import task_language
+from modai.orchestration.durable import git
 from modai.models.scores import task_category
 
 # Model output and test text can never become a strategy, a command, or a permission.
@@ -25,6 +26,37 @@ def fingerprint(value):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def revision_scope(source, base, language):
+    """Allow strategy votes across documentation-only Python revisions.
+
+    Bind to Git object IDs and modes, including all source, tests, lockfiles,
+    submodules and configuration. Unknown layouts keep the exact revision.
+    """
+    if language != "python" or not isinstance(base, str) or len(base) not in (40, 64):
+        return base
+    try:
+        if git(source, "rev-parse", "HEAD").decode().strip() != base:
+            return base
+        tree = git(source, "ls-tree", "-r", "-z", base)
+        if len(tree) > 8_000_000:
+            return base
+        kept = []
+        for row in tree.split(b"\0"):
+            meta, _, name = row.partition(b"\t")
+            # Agent instructions and other Markdown inputs can affect a trial.
+            if meta.startswith(b"100644 blob ") and (name in {b"README.md", b"CHANGELOG.md"}
+                    or name.startswith(b"docs/") and name.endswith((b".md", b".rst"))
+                    and name.rsplit(b"/", 1)[-1] not in {b"AGENTS.md", b"CLAUDE.md", b"SKILL.md"}):
+                continue
+            if name:
+                kept.append(row)
+        if any(r.endswith(b".py") for r in kept):
+            return "tree-v1:" + hashlib.sha256(b"\0".join(kept)).hexdigest()
+    except (ValueError, RuntimeError, OSError):
+        pass
+    return base
+
+
 class StrategyMemory:
     """At most one vote per exact task in the same project, baseline and runtime."""
 
@@ -32,10 +64,13 @@ class StrategyMemory:
         settings = agent.settings
         self.path = LongMemory(source, settings.privacy_profile).path
         self.task = fingerprint(" ".join(task.split()))
-        self.scope = fingerprint([1, base, task_category(task), task_language(task),
-                                  settings.model, settings.context_size, settings.harness_mode,
-                                  agent.low_memory, agent.accept_target, agent.oracle,
-                                  settings.trust_project_commands])
+        language = task_language(task)
+        revision = revision_scope(source, base, language)
+        runtime = [task_category(task), language, settings.model, settings.context_size,
+                   settings.harness_mode, agent.low_memory, agent.accept_target,
+                   agent.oracle, settings.trust_project_commands]
+        self.scope = fingerprint([2, revision, *runtime])
+        self.legacy_scope = fingerprint([1, base, *runtime])
         with closing(sqlite3.connect(self.path, timeout=1)) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS strategy_trials (
                 scope TEXT, task TEXT, winner TEXT, recorded INTEGER, PRIMARY KEY(scope,task))""")
@@ -44,13 +79,22 @@ class StrategyMemory:
         # Leave this task out. Repeating the same example must not inflate confidence.
         names = list(STRATEGIES)[:3]
         votes = dict.fromkeys(names, 0)
+        seen = set()
         with closing(sqlite3.connect(self.path, timeout=1)) as db:
-            for (name,) in db.execute(
-                "SELECT winner FROM strategy_trials WHERE scope=? AND task<>? ORDER BY recorded DESC, rowid DESC LIMIT 24",
-                (self.scope, self.task),
+            # Retain 6.10 votes only on their exact base. When both schemas
+            # contain the same task, use its newest observation once.
+            for task, name in db.execute(
+                "SELECT task, winner FROM strategy_trials WHERE scope IN (?,?) AND task<>? "
+                "ORDER BY recorded DESC, rowid DESC LIMIT 48",
+                (self.scope, self.legacy_scope, self.task),
             ):
+                if task in seen:
+                    continue
+                seen.add(task)
                 if name in votes:
                     votes[name] += 1
+                if len(seen) == 24:
+                    break
         ranked = sorted(names, key=lambda name: -votes[name])
         if votes[ranked[0]] >= 2 and votes[ranked[0]] > votes[ranked[1]]:
             names = ranked

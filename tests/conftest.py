@@ -1,8 +1,20 @@
 """Shared test isolation."""
 
+import os
+
 import pytest
 
 import runtime_context
+
+
+@pytest.fixture(autouse=True)
+def _test_host_load(monkeypatch):
+    """Give simulated runs a stable load sample in this pytest process.
+
+    The scheduler and all pressure decisions still execute. Pressure tests
+    supply their own samples. CLI subprocesses and real labs see the host.
+    """
+    monkeypatch.setattr(os, "getloadavg", lambda: (1.0, 1.0, 1.0), raising=False)
 
 
 @pytest.fixture(autouse=True)

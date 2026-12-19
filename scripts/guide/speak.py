@@ -34,7 +34,8 @@ def tc(t):
     return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02}.{ms%1000:03}"
 
 
-for line in Path(__file__).with_name("mobile.tsv" if "--mobile" in sys.argv else "guide.tsv").read_text().splitlines():
+cues = "repair.tsv" if "--repair" in sys.argv else ("mobile.tsv" if "--mobile" in sys.argv else "guide.tsv")
+for line in Path(__file__).with_name(cues).read_text().splitlines():
     if "\t" not in line:
         en, tr = line.split("|")
         groups.append([round(time(), 3), en, tr])

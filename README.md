@@ -32,9 +32,32 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.11.0 · Reproduce a real repair on your Mac
+
+[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.11.0) · [Watch the terminal walkthrough](https://wearetheartmakers.github.io/modAI-local/#repair) · [Results, retries and limitations](docs/experiments/independent-lab.md)
+
+Use a GGUF you already own with `llama-server` on your PATH. The new lab rebuilds a historical regression in a separate Git copy. Auto Mode gets the symptom. After a repair, the lab applies the patch to a fresh checkout, runs the upstream tests and checks seven additional examples. A documentation change tests recall across Git revisions. `--control` repeats the task without project memory.
+
+```bash
+# Install Git, MODAI and llama.cpp first. Review the upstream test code before granting permission.
+git clone https://github.com/jpvanhal/inflection.git
+cd inflection
+export MODAI_LLAMA_GPU_LAYERS=0
+MODEL="$HOME/Downloads/llama-3-8b-instruct.Q4_K_M.gguf"
+modai lab --case inflection --repo . --gguf "$MODEL" --out ../trial \
+  --num-ctx 2048 --control --trust-project-commands
+cat ../trial/report.json
+```
+
+Choose a fresh output directory for each run. The original checkout stays untouched. Tests execute with your local account privileges. The lab supports two pinned Python projects, Inflection and Boltons. For your own project, use [Auto Mode](docs/experiments/independent-lab.md#your-own-repository).
+
+**On a busy Mac** the optional `--warm-file` reads a GGUF gradually and records the setup time. The OS can reclaim these pages. If the model still cannot load, let the host settle. The video shows a measured Qwen2.5-Coder 1.5B run. The file name above illustrates how to supply your own local model.
+
+**Manage a small machine.** A verified edit can be rebuilt from current code when its inputs still match. Every check runs again. On Python projects, documentation-only commits can also retain learned strategy rankings. `--trial-token-budget 6000` sets a local launch estimate for staged discovery or alternative comparisons. Allow for tokenizer variance and the cost of the first alternative. Mandatory verification stays enabled.
+
 ## MODAI 6.10.0 · Verified repair trials and design continuity
 
-[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.10.0) · [Coding results and technical map](docs/experiments/strategy-trials.md) · [Five website trials](docs/experiments/design-continuity.md)
+[Coding results and technical map](docs/experiments/strategy-trials.md) · [Five website trials](docs/experiments/design-continuity.md)
 
 **Try it in a project.** Run `modai` in its folder. Press Esc to leave a settings screen without filling in every field. In `modai --shell`, type `/a` to see matching commands. Use `/ask` for a question without file tools. The model menu shows the context limit reported by LM Studio.
 
@@ -1142,9 +1165,31 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
+### MODAI 6.11.0 · Mac’te gerçek bir Python hatasını yeniden dene
+
+[macOS geliştirici sürümünü indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.11.0) · [Türkçe altyazılı terminal videosu](https://wearetheartmakers.github.io/modAI-local/tr.html#repair) · [Ölçümler ve sınırlar](docs/experiments/independent-lab.md)
+
+Bilgisayarındaki GGUF dosyasını doğrudan llama.cpp ile kullanabilirsin. Terminalde `llama-server` erişilebilir olmalı. Komut, Inflection’ın geçmiş bir hatasını ayrı bir kopyada yeniden oluşturur. Testler hesabının izinleriyle çalışır. Önce projeyi incele.
+
+```bash
+git clone https://github.com/jpvanhal/inflection.git
+cd inflection
+export MODAI_LLAMA_GPU_LAYERS=0
+modai lab --case inflection --repo . --out ../deney --num-ctx 2048 \
+  --gguf "$HOME/Downloads/llama-3-8b-instruct.Q4_K_M.gguf" \
+  --control --trust-project-commands
+cat ../deney/report.json
+```
+
+Her denemede yeni bir çıktı klasörü seç. İlk aşamada model yalnızca sorunun tarifini alır. Laboratuvar, yamayı temiz bir kopyada tüm proje testleri ve yedi ek örnekle denetler. Belge değişikliğinin ardından aynı işi önce bellek açıkken, sonra `--control` ile kapalıyken tekrarlar. İlk depo değişmez. Deney için Inflection veya Boltons seçebilirsin. [Kendi projende kullanma örneği](docs/experiments/independent-lab.md#your-own-repository).
+
+**Mac yoğunken** isteğe bağlı `--warm-file` GGUF dosyasını kademeli okur ve hazırlık süresini kaydeder. macOS bu belleği geri alabilir. Model yine yüklenemezse sistemin sakinleşmesini bekle. Videoda Qwen2.5-Coder 1.5B ile ölçülen koşu yer alıyor. Yukarıdaki komut kendi GGUF dosyanın yolunu nasıl vereceğini gösteriyor.
+
+Proje belleği aynı girdilerle doğrulanan onarımı güncel koddan yeniden oluşturabilir. Model çağrısı gerekmese bile doğrulama tekrarlanır. Aşamalı onarım ve aday karşılaştırmasında `--trial-token-budget 6000` ile yeni üretimler için tahmini yerel bütçe belirleyebilirsin. İlk adayın maliyeti ve token sayımındaki farklar yüzünden bu tutar aşılabilir.
+
 ### MODAI 6.10.0 · Doğrulanmış onarım denemeleri ve tasarım sürekliliği
 
-[macOS geliştirici sürümünü indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.10.0) · [Ölçümler ve teknik yol haritası](docs/experiments/strategy-trials.md#teknik-yol-haritası) · [Beş işletme deneyi](docs/experiments/design-continuity.md)
+[Ölçümler ve teknik yol haritası](docs/experiments/strategy-trials.md#teknik-yol-haritası) · [Beş işletme deneyi](docs/experiments/design-continuity.md)
 
 Seçtiğin klasörde `modai` yaz. Parametreleri doldurmadan geri dönmek için Esc tuşuna bas. `modai --shell` içinde `/a` yazınca eşleşen komutlar görünür. Dosyalara erişmeden soru sormak için `/ask` kullan. LM Studio'nun modele ayırdığı gerçek bağlam sınırını model menüsünde görebilirsin.
 

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<title>MODAI · Repair session</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;width:1600px;height:900px;background:radial-gradient(ellipse at 88% 52%,#182d31,transparent 63%),#090e14;color:#edf3f5;font-family:Menlo,monospace;padding:0 92px;overflow:hidden}
+body:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.13;background-image:linear-gradient(#477170 1px, transparent 1px),linear-gradient(90deg,#477170 1px,transparent 1px);background-size:56px 56px;mask-image:linear-gradient(110deg,transparent 30%,black)}
+header,.bar,.info,footer{display:flex;align-items:center;justify-content:space-between}
+header{height:122px;font-size:22px;letter-spacing:1px;color:#a2b8c3}
+strong{color:#f4f9fb;font:800 43px -apple-system,BlinkMacSystemFont,Arial;letter-spacing:-1.6px}
+strong b{color:#c0fb70}
+#model{display:flex;gap:23px;align-items:center}
+#model:before{content:"";background:#c0fb70;border-radius:50%;box-shadow:0 0 22px #bcfa7366;width:12px;height:12px}
+h1{font:650 62px -apple-system,BlinkMacSystemFont,Arial;margin:9px 0 33px;letter-spacing:-2.1px}
+section{position:relative;border:2px solid #32434b;border-radius:22px;box-shadow:0 18px 65px #0005;background:#0c1219;overflow:hidden}
+.bar{padding:0 34px;height:66px;background:#18212b;color:#bdc9d1;font-size:22px;border-bottom:1px solid #32414a}
+.lights{width:106px;display:flex;gap:12px}
+.lights i{width:17px;height:17px;border-radius:50%;background:#fa7663}
+.lights i:nth-child(2){background:#efbe58}.lights i:nth-child(3){background:#88d36d}
+main{height:346px;padding:32px 39px 12px;color:#f0f6f9;font:30px/1.48 Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#output{margin:17px 0 0;color:#a8cddd}
+#command:before{content:"❯ ";color:#c0fb70;font-weight:bold}
+#cursor{background:#bafb6b;color:transparent;display:inline-block;width:15px;height:29px;vertical-align:-3px}
+.add{color:#b8f091}.del{color:#fc9689}
+.info{font-size:20px;letter-spacing:.6px;height:68px;padding:0 39px;color:#bfd1dc;border-top:1px solid #26323d}
+.info span:last-child{color:#c0fb70}
+footer{margin-top:34px;gap:12px;position:relative}
+footer div{width:25%;border-top:4px solid #2e4145;padding-top:17px;color:#84999c;font-size:21px}
+footer div.live{color:#c0fb70;border-color:#c0fb70}
+footer div.done{color:#b0c6c9;border-color:#627b7e}
+</style>
+<header><div><strong><b>▸</b> MODAI</strong> &nbsp; 6.11.0 &nbsp; / &nbsp; TERMINAL WALKTHROUGH</div><div id="model"></div></header>
+<h1></h1>
+<section>
+<div class="bar"><div class="lights"><i></i><i></i><i></i></div>inflection &nbsp; — &nbsp; zsh<span id="step"></span></div>
+<main><span id="command"></span><span id="cursor"></span><div id="output"></div></main>
+<div class="info"><span id="detail"></span><span>CONDENSED REPLAY</span></div>
+</section>
+<footer><div>01 &nbsp; Reproduce</div><div>02 &nbsp; Run locally</div><div>03 &nbsp; Review</div><div>04 &nbsp; Verify</div></footer>
+<script>
+const $=s=>document.querySelector(s);
+window.paint=function(i,t,group) {
+  const [title,cmd,log,note]=session.stages[i];
+  $('h1').textContent=title;
+  $('#step').textContent=String(i+1).padStart(2,'0')+' / 12';
+  $('#model').textContent=session.model+'    ·    llama.cpp';
+  $('#detail').textContent=note;
+  $('#command').textContent=cmd.slice(0,Math.ceil(cmd.length*Math.min(1,.15+t*1.14)));
+  $('#cursor').style.display=t<.8?'inline-block':'none';
+  $('#output').replaceChildren();
+  if(t>=.8) for(const line of log.split('\n')){
+    const d=document.createElement('div');
+    d.textContent=line;
+    d.className=line.startsWith('-')||line.startsWith('IndexError')?'del':line.startsWith('+')||line.includes('passed')||line.includes('PASS')?'add':'';
+    $('#output').append(d);
+  }
+  document.querySelectorAll('footer div').forEach((e,n)=>e.className=n===group?'live':n<group?'done':'');
+  const term=$('main');
+  term.style.fontSize='30px';
+  while(term.scrollHeight>term.clientHeight && parseInt(term.style.fontSize)>25) term.style.fontSize=(parseInt(term.style.fontSize)-1)+'px';
+  return {size:session.stages.length,overflow:term.scrollHeight>term.clientHeight||term.scrollWidth>term.clientWidth||$('h1').offsetHeight>95||document.body.scrollHeight>900};
+}
+</script></html>

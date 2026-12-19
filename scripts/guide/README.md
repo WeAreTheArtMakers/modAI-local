@@ -11,3 +11,11 @@ The terminal scenes illustrate the commands. The cart example is fictional. The 
 ## Mobile control
 
 Use the same commands with `--mobile` on both scripts. The narrator also accepts the smaller `kokoro-v1.0.int8.onnx` file. Use a separate build directory. The mobile render needs Segno. It uses the packaged Studio panel with a fixed example, a text-only QR and no live connection. Check the English and Turkish tracks and the light-on-dark title contrast before deploying.
+
+## MODAI 6.11 terminal repair
+
+Use a verified Inflection folder from the [independent lab](../../docs/experiments/independent-lab.md). Run with the control enabled. Keep the logs, checkout, patch and both learning receipts together. Use a separate temporary build directory for the movie.
+
+1. From the speech model directory, run `python /path/to/scripts/guide/speak.py /tmp/modai-repair --repair`. The English and Turkish cues are in `repair.tsv`.
+2. At the repository root run `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python scripts/guide/render.py /tmp/modai-repair --repair /path/to/trial` with Playwright Chromium, Git, pytest and FFmpeg installed. Add `--preview` to check the twelve terminal frames before encoding.
+3. The renderer requires the same verified patch across revisions and a zero-call recall. It reapplies that patch and runs pytest in another copy. It condenses events for playback and uses a portable Downloads path for the model. Check the video, poster and both VTT files in `site/` before publishing. No run directory belongs on the public site.

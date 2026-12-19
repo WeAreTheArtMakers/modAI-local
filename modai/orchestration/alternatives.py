@@ -10,6 +10,7 @@ from pathlib import Path
 from modai.core.completion import pytest_summary
 from modai.core.project_history import TESTS
 from modai.core.strategy_memory import STRATEGIES, StrategyMemory
+from modai.core.trial_budget import next_candidate
 from modai.orchestration.diversity import structure
 from modai.orchestration.durable import git, isolated_copy
 from modai.quality.independent import digest, integrity
@@ -132,12 +133,20 @@ def compare(agent, source, task, count):
             learning = {"status": "unavailable"}
     strategies = order[:count]
     started = time.monotonic()
+    forecasts = []
+    limit = getattr(agent, "trial_token_budget", None)
     agent.comparison_deadline = started + agent.settings.max_hours * 3600
     agent.candidate_folder = None
     report_dir = None
     try:
         for i, policy in enumerate(strategies, 1):
             now = time.monotonic()
+            forecast = next_candidate(rows, agent.comparison_deadline - now, limit)
+            if forecast:
+                forecasts.append(forecast)
+                if forecast["stop"]:
+                    agent.event("score", "TRIAL BUDGET · " + forecast["stop"])
+                    break
             if now >= agent.comparison_deadline:
                 break
             agent.event("score", f"CANDIDATE · {i}/{len(strategies)} · {policy}")
@@ -189,7 +198,8 @@ def compare(agent, source, task, count):
             learning["status"] = "unavailable"
     summary = {"distinct_structures": len({r.get("structure") for r in rows if r["eligible"] and r.get("structure")}),
                "base": base, "candidates": rows, "selected": best, "learning": learning,
-               "budget": {"requested": count, "executed": len(rows), "tokens": sum(r["tokens"] for r in rows),
+               "budget": {"token_target": limit, "forecasts": forecasts,
+                          "requested": count, "executed": len(rows), "tokens": sum(r["tokens"] for r in rows),
                           "model_calls": sum(r["model_calls"] for r in rows), "seconds": round(time.monotonic()-started, 3)}}
     if report_dir:
         path = report_dir / "comparison.json"

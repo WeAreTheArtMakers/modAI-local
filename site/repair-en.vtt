@@ -1,0 +1,49 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:08.275
+An empty string used to crash this Python library. Let's fix it
+on a Mac, using a local model and MODAI six eleven.
+
+00:00:08.315 --> 00:00:16.102
+First, check that MODAI and the llama dot C plus plus server
+are installed. This workflow needs no cloud account.
+
+00:00:16.142 --> 00:00:24.143
+I'm using Inflection, an open source library. The lab will
+reconstruct a historical bug in a disposable copy.
+
+00:00:24.183 --> 00:00:32.969
+Point the model variable at your GGUF file. MODAI will start
+its own local process, without Ollama or LM Studio.
+
+00:00:33.009 --> 00:00:39.495
+Run the lab with a new output directory. Review the
+project before allowing its test commands to run.
+
+00:00:39.535 --> 00:00:46.811
+One test fails on the original code. Auto Mode gets the
+symptom, with no filename or proposed fix.
+
+00:00:46.851 --> 00:00:55.744
+Here is the actual run log, shortened for this video. MODAI located
+the failing function and tested the change in a clean copy.
+
+00:00:55.784 --> 00:01:04.211
+After a documentation change, project memory reconstructed the repair
+without another model call. The checks still ran again.
+
+00:01:04.251 --> 00:01:12.103
+Let's inspect the patch. Reading the first character fails on
+empty input. A slice returns an empty string safely.
+
+00:01:12.143 --> 00:01:19.095
+Move into the disposable project. Check that the patch
+applies cleanly, then apply it to this copy only.
+
+00:01:19.135 --> 00:01:28.586
+Run the entire test suite once more. All four hundred and seventy tests
+pass. The lab also checked seven examples kept outside the project.
+
+00:01:28.626 --> 00:01:36.167
+The original repository is untouched. You can now review the
+evidence and decide whether to keep the change.

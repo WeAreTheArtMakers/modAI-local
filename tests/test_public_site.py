@@ -45,6 +45,11 @@ def test_responsive_site_generates_cli_arguments_and_has_timed_chapters(lang):
             assert track.get_attribute("kind") == "subtitles"
             assert page.eval_on_selector("#film", "v => v.textTracks[0].mode") == "showing"
         assert page.locator("#phone-film source").get_attribute("src") == "mobile-en.mp4"
+        assert page.locator("#repair-film source").get_attribute("src") == "repair-en.mp4"
+        assert (site / "repair-en.mp4").read_bytes()[4:8] == b"ftyp"
+        assert (site / f"repair-{lang}.vtt").read_text().count("-->") == 12
+        assert page.locator("#repair-film track").get_attribute("src") == f"repair-{lang}.vtt"
+        assert page.eval_on_selector("#repair-film", "v => v.textTracks[0].mode === 'showing'") == (lang == "tr")
         assert (site / "mobile-en.mp4").read_bytes()[4:8] == b"ftyp"
         assert (site / f"mobile-{lang}.vtt").read_text().count("-->") == 13
         assert page.locator("#phone-film track").get_attribute("src") == f"mobile-{lang}.vtt"
@@ -69,12 +74,13 @@ def test_responsive_site_generates_cli_arguments_and_has_timed_chapters(lang):
                 page.click('nav a[href="#komut"]')
                 assert not page.is_visible("nav")
         page.set_viewport_size(dict(width=1440, height=850))
-        page.eval_on_selector("#video", "s => s.scrollIntoView()")
-        page.wait_for_function("document.querySelector('.language').hash === '#video'")
-        page.click(".language")
-        assert page.url.endswith("#video")
-        page.click(".language")
-        assert page.locator("html").get_attribute("lang") == lang
+        for anchor in ("#video", "#repair"):
+            page.eval_on_selector(anchor, "s => s.scrollIntoView()")
+            page.wait_for_function("anchor => document.querySelector('.language').hash === anchor", arg=anchor)
+            page.click(".language")
+            assert page.url.endswith(anchor)
+            page.click(".language")
+            assert page.locator("html").get_attribute("lang") == lang
         task = "Sepet'in toplamını düzelt. $(echo demo)"
         for i in range(3):
             page.locator("#builder .tabs button").nth(i).click()

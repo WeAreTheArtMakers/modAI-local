@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -78,6 +79,7 @@ class LlamaCppClient(ChatCompletions):
         self._active = None
         self.stats = {}
         self.low_memory = False
+        self.warm_before_inference = False
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
             raise ValueError("MODAI_LLAMA_GPU_LAYERS must be auto or a nonnegative layer count")
@@ -158,9 +160,9 @@ class LlamaCppClient(ChatCompletions):
                 "on" if think else "off",
             ]
             if self.low_memory:
-                cmd.extend(
-                    ["--batch-size", "256", "--ubatch-size", "128", "--no-warmup"]
-                )
+                cmd.extend(["--batch-size", "256", "--ubatch-size", "128"])
+                if not self.warm_before_inference:
+                    cmd.append("--no-warmup")
             if self.gpu_layers != "auto":
                 cmd.extend(["--gpu-layers", self.gpu_layers])
             if self.cpu_only:
@@ -177,6 +179,14 @@ class LlamaCppClient(ChatCompletions):
                 )
                 if k in os.environ
             }
+            if self.cpu_only and sys.platform == "darwin":
+                # --gpu-layers 0 still initializes the Metal library on recent
+                # Homebrew builds. Limit this setting to our CPU-only child.
+                env["GGML_METAL_DEVICES"] = "0"
+                if self.low_memory:
+                    # Keep the file-backed layout instead of allocating a
+                    # second set of packed CPU weights on supported builds.
+                    env["LLAMA_ARG_REPACK"] = "0"
             atexit.register(self.close)
             try:
                 with (directory / "startup.log").open("w+b") as log:
@@ -215,6 +225,7 @@ class LlamaCppClient(ChatCompletions):
                                     context=context,
                                     cpu_only=self.cpu_only,
                                     gpu_layers=self.gpu_layers,
+                                    warm_before_inference=self.warm_before_inference,
                                     startup_s=round(time.monotonic() - start, 3),
                                 )
                                 # Keep server output off the terminal and remove it after startup.

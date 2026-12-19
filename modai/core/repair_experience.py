@@ -70,7 +70,7 @@ def remember(archive, run, state):
                    "(SELECT rowid FROM repair_experience ORDER BY rowid DESC LIMIT -1 OFFSET ?)", (_LIMIT,))
 
 
-def lookup(archive, current_run, workspace, target, key):
+def lookup(archive, current_run, workspace, target, key, base=None):
     """Require a live, verified source receipt and unanimous candidate hashes."""
     with closing(sqlite3.connect(archive.path, timeout=0.4)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='repair_experience'").fetchone():
@@ -95,7 +95,10 @@ def lookup(archive, current_run, workspace, target, key):
                 continue
             previous = json.loads(receipt.read_bytes())
             if _proved(run, previous, workspace, target, key, digest):
-                return {"status": "candidate", "run": name, "digest": digest}
+                match = {"status": "candidate", "run": name, "digest": digest}
+                if base:
+                    match["cross_revision"] = previous["base_commit"] != base
+                return match
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             continue
     return {"status": "unavailable"}
