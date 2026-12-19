@@ -32,6 +32,26 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.12.0 · Build a local Python CLI on Apple Silicon
+
+[Download the macOS pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.12.0) · [Reproduce the experiment](docs/experiments/metal-auto.md) · [Download the starter project](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.12.0/metal-fixture.zip) · [Review the 14 checks](docs/experiments/metal-fixture/)
+
+Use one GGUF through llama.cpp. The new Metal option measures two short Python responses, confirms GPU offload and reuses the same process for retries. Under sustained paging it can suspend its own server and resume if capacity recovers. Critical pressure stops inference.
+
+```bash
+# In a clean Git project with a reviewed, committed contract.json and tests
+MODEL="$HOME/Downloads/llama-3-8b-instruct.Q4_K_M.gguf"
+unset MODAI_LLAMA_GPU_LAYERS
+modai --calibrate --metal --gguf "$MODEL" --num-ctx 1024 --no-internet
+modai --auto-mode --cli-contract contract.json --metal --gguf "$MODEL" \
+  --num-ctx 1024 --allow-write --trust-project-commands --no-internet \
+  --low-memory --cycles 3 --max-hours 0.2 --no-color
+```
+
+Standalone calibration is optional. The first task can run it automatically. This workflow creates a **new single-file Python CLI**. It needs native Apple Silicon macOS and `llama-server` on your PATH. Review project tests before trusting them. They run with your user privileges. Auto Mode tries the program against generated cases, then repeats acceptance in a clean copy alongside project verification. Review the exported patch before applying it. Use `--no-project-memory` to skip the seven-day rejection history.
+
+**What we measured on a 16 GiB M1 Pro.** Llama 3 8B offloaded 33/33 layers. Two short responses took 0.615 s and 0.403 s after startup. A fresh implementation passed 12/20 checks during development and was rejected. A separate replay of the previous Llama output passed both rounds of 20 generated checks and the 14 project checks. [Final runs and limitations](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.12.0).
+
 ## MODAI 6.11.0 · Reproduce a real repair on your Mac
 
 [Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.11.0) · [Watch the terminal walkthrough](https://wearetheartmakers.github.io/modAI-local/#repair) · [Results, retries and limitations](docs/experiments/independent-lab.md)
@@ -1164,6 +1184,26 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.12.0 · Apple Silicon’da tek bir GGUF ile komut satırı uygulaması üretin
+
+[macOS pilot sürümünü indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.12.0) · [Deneyi tekrarla](docs/experiments/metal-auto.md) · [Deneme projesini indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.12.0/metal-fixture.zip) · [14 kontrolü incele](docs/experiments/metal-fixture/)
+
+Apple Silicon üzerinde çalışan macOS, Git ve `llama-server` gerekir. Modeli kendiniz sağlarsınız. LM Studio, Ollama ve bulut hesabı gerekmez. `--calibrate --metal` iki kısa Python yanıtını ölçer ve GPU’ya aktarılan katmanları kontrol eder. Ayrı kalibrasyonu atlarsanız ilk görev ölçümü kendisi yapar. MODAI aynı görevdeki denemelerde modeli bellekte tutar. Disk takası sürerse kendi sürecini kısa süre duraklatır. Kaynaklar toparlanmazsa üretimi durdurur.
+
+```bash
+# contract.json ve gözden geçirdiğiniz testleri içeren temiz Git projesinde
+MODEL="$HOME/Downloads/llama-3-8b-instruct.Q4_K_M.gguf"
+unset MODAI_LLAMA_GPU_LAYERS
+modai --calibrate --metal --gguf "$MODEL" --num-ctx 1024 --no-internet
+modai --auto-mode --cli-contract contract.json --metal --gguf "$MODEL" \
+  --num-ctx 1024 --allow-write --trust-project-commands --no-internet \
+  --low-memory --cycles 3 --max-hours 0.2 --no-color
+```
+
+Bu akış **yeni ve tek dosyalı bir Python aracı** üretir. Proje testleri kendi kullanıcı yetkilerinizle çalışır. Yalnızca incelediğiniz projelerde izin verin. MODAI üretilen programı yeni girdilerle sınar ve temiz kopyada proje testleriyle birlikte tekrar doğrular. Kaynak klasörünüze dokunmaz. Oluşan yamayı uygulamadan önce inceleyin. Yedi günlük hata belleğini kapatmak için `--no-project-memory` kullanın.
+
+**16 GB M1 Pro ölçümü.** Llama 3 8B’nin 33 katmanı GPU’ya aktarıldı. Yükleme sonrası iki kısa yanıt 0,615 ve 0,403 saniye sürdü. Geliştirme sırasında yeni kod 20 kontrolden 12’sini geçebildi ve elendi. Önceki Llama çıktısı ayrı bir deneyde iki turdaki 20’şer kontrolü ve projenin 14 kontrolünü geçti. [Son koşular ve sınırlar](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.12.0).
 
 ### MODAI 6.11.0 · Mac’te gerçek bir Python hatasını yeniden dene
 

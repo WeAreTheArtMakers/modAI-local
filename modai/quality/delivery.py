@@ -86,6 +86,10 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
             baseline = snapshot(root, profile)
             if baseline != state.get("test_baseline", baseline):
                 raise ValueError("Protected baseline changed")
+            if state.get("engine") == "cli-contract":
+                from modai.quality.cli_acceptance import load_contract
+                if load_contract(root, state["cli_spec_name"]) != state["cli_contract"]:
+                    raise ValueError("CLI contract changed")
             candidate = folder / "candidate.patch"
             candidate.write_bytes(patch)
             git(root, "apply", "--index", "--", str(candidate))
@@ -223,6 +227,17 @@ def _replay(source, patch, state, profile, trusted, deadline, retry):
             verification = verifier.verify(paths)
             for check in verification.checks:
                 record(check)
+            if state.get("engine") == "cli-contract":
+                from modai.quality.cli_acceptance import check as check_cli
+                spec = state["cli_contract"]
+                # Contract and scope were frozen before the writer started.
+                if paths != [spec["target"]] or baseline.get(spec["target"]):
+                    raise ValueError("Unexpected CLI delivery scope")
+                result = check_cli(root / spec["target"], spec, deadline or time.monotonic() + 120)
+                report["cli_acceptance"] = result
+                report["checks"].append(dict(name="cli_acceptance",
+                    verdict="PASS" if result["passed"] == result["total"] and result["total"] else "FAIL",
+                    errors=result["failed"]))
             contracts = [
                 ("parent_acceptance", c) for c in state.get("parent_contracts", [])
             ]

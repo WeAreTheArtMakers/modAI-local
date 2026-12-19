@@ -1,0 +1,311 @@
+"""One measured, task-scoped llama.cpp process for short Apple Silicon CLI jobs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import signal
+import subprocess
+import threading
+import time
+
+from modai.models.llamacpp import LlamaCppClient, identifier, PREFIX
+from modai.orchestration.scheduler import InferencePaused, mac_resource_snapshot
+from modai.orchestration.telemetry import host_overload, sample
+from modai.security import secure_atomic_text
+
+
+def fingerprint(model, context, layers):
+    binary = shutil.which(os.environ.get("MODAI_LLAMA_SERVER") or "llama-server")
+    if not binary:
+        raise ValueError("Install llama.cpp and put llama-server on PATH")
+    stamps = []
+    for name in (model.removeprefix(PREFIX), binary):
+        path = Path(name).resolve(strict=True)
+        stat = path.stat()
+        stamps.append([str(path), stat.st_size, stat.st_mtime_ns, stat.st_ino, stat.st_ctime_ns])
+    spec = [1, platform.machine(), platform.release(), os.cpu_count(), context, layers, stamps]
+    return hashlib.sha256(json.dumps(spec).encode()).hexdigest()
+
+
+def idle_cpu():
+    """Measure actual CPU availability when the rolling load includes an earlier job."""
+    try:
+        text = subprocess.check_output(
+            ["/usr/bin/top", "-l", "2", "-n", "0", "-s", "1"],
+            text=True,
+            timeout=5,
+            stderr=subprocess.DEVNULL,
+        )
+        return float(re.findall(r"([0-9.]+)% idle", text)[-1])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return 0
+
+
+def wait_for_room(
+    deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0
+):
+    start = clock()
+    end = min(start + 360, deadline)
+    quiet = 0
+    progress = start + 15
+    while clock() < end:
+        busy = host_overload()
+        status = busy or "checking local memory"
+        # Only this two-thread Metal profile can qualify via measured idle
+        # capacity. Require two quiet windows when load averages disagree.
+        if not busy or os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1):
+            snap = probe(sample_swap=True)
+            status = f"{snap.free_percent}% free, {snap.swapout_pages_per_second} swap pages/s"
+            minimum = 35 if busy else 25
+            if size and snap.total_bytes:
+                # A rolling percentage is only a preflight signal. Check measured
+                # paging as well and keep observing the process after launch.
+                minimum = max(minimum, 2 + (100 * size + snap.total_bytes - 1) // snap.total_bytes)
+                if minimum > 100:
+                    raise InferencePaused("GGUF exceeds physical memory for this Metal profile")
+            available = (
+                (snap.free_percent or 0) >= minimum
+                and snap.swapout_pages_per_second == 0
+                and sample(snap)["thermal"] == "nominal"
+                and (not busy or idle_cpu() >= 40)
+            )
+            quiet = quiet + 1 if available else 0
+            if quiet >= 2 and clock() < end:
+                return round(clock() - start, 3)
+        else:
+            quiet = 0
+        if report and clock() >= progress:
+            report(f"Metal · waiting for capacity · {int(clock()-start)}s · {status}")
+            progress = clock() + 30
+        sleep(min(1 if quiet else 5, max(0, end - clock())))
+    raise InferencePaused("No quiet window for Metal. No new model was started.")
+
+
+class ResidentGGUF:
+    """Retain only our private socket and one child across calibration, trials and feedback."""
+
+    def __init__(self, path, context, deadline, *, timeout=120):
+        if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+            raise ValueError("Metal needs native Apple Silicon macOS")
+        if context not in (1024, 2048, 4096):
+            raise ValueError("Choose 1024, 2048 or 4096 for Metal")
+        self.model = identifier(str(path))
+        self.context = context
+        self.deadline = deadline
+        self.client = LlamaCppClient(self.model, timeout, context)
+        if self.client.cpu_only or self.client.gpu_layers.strip("0") == "":
+            raise ValueError("Metal needs GPU layers. Unset MODAI_LLAMA_GPU_LAYERS=0.")
+        self.client.deadline = deadline
+        self.client.metal_profile = True
+        self.key = fingerprint(self.model, context, self.client.gpu_layers)
+        self.receipt = dict(key=self.key, context=context, starts=0, calls=[], pressure=[], offline=True)
+        self.cache = Path.home() / ".modai" / "metal-v1" / (self.key + ".json")
+        self.stop = threading.Event()
+        self.reason = None
+        self.stage = "load"
+        self.watcher = None
+
+    def _cool(self, proc):
+        """Yield our child during paging. Keep the original request and wall deadline."""
+        pauses = self.receipt.setdefault("cooldowns", [])
+        if len(pauses) >= 2 or not callable(getattr(proc, "send_signal", None)):
+            return False
+        started = time.monotonic()
+        row = {"stage": self.stage, "resumed": False}
+        pauses.append(row)
+        proc.send_signal(signal.SIGSTOP)
+        try:
+            while time.monotonic() < min(started + 24, self.deadline):
+                if self.stop.wait(1) or proc.poll() is not None:
+                    return False
+                snap = mac_resource_snapshot(sample_swap=True)
+                if (
+                    (snap.free_percent or 0) < 15
+                    or sample(snap)["thermal"] in ("serious", "critical")
+                    or os.getloadavg()[0] >= 4 * (os.cpu_count() or 1)
+                ):
+                    return False
+                rate = snap.swapout_pages_per_second
+                if (
+                    rate is not None
+                    and rate < 128
+                    and snap.free_percent >= 22
+                    and os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1)
+                ):
+                    row["resumed"] = True
+                    return True
+            return False
+        finally:
+            row["seconds"] = round(time.monotonic() - started, 3)
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGCONT)
+
+    def _watch(self):
+        hot = 0
+        previous = None
+        while not self.stop.wait(1.5):
+            snap = mac_resource_snapshot(sample_swap=True)
+            if self.stop.is_set():
+                return
+            stage = self.stage
+            if previous != stage:
+                hot = 0
+            previous = stage
+            heat = sample(snap)["thermal"]
+            rate = snap.swapout_pages_per_second
+            samples = self.receipt["pressure"]
+            samples.append(dict(stage=stage, free=snap.free_percent, swap_pages_s=rate, thermal=heat))
+            del samples[:-80]
+            hot = hot + 1 if rate is None or rate >= 512 else 0
+            # A cold load can cause transient paging. Never keep a process
+            # across sustained paging, low headroom, critical heat or overload.
+            critical = (
+                heat in ("serious", "critical")
+                or (snap.free_percent or 0) < 15
+                or os.getloadavg()[0] >= 4 * (os.cpu_count() or 1)
+            )
+            if hot >= 3 or critical:
+                proc = self.client._process
+                if not critical and proc is not None and proc.poll() is None and self._cool(proc):
+                    hot = 0
+                    continue
+                if self.stop.is_set():
+                    return
+                self.reason = "Metal paused under resource pressure during " + stage
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+                return
+
+    def __enter__(self):
+        started = time.monotonic()
+        try:
+            wait_for_room(
+                self.deadline,
+                report=lambda message: print(message, flush=True),
+                size=Path(self.model.removeprefix(PREFIX)).stat().st_size,
+            )
+        finally:
+            self.receipt["wait_s"] = round(time.monotonic() - started, 3)
+        self.receipt["starts"] = 1
+        self.watcher = threading.Thread(target=self._watch, daemon=True)
+        self.watcher.start()
+        try:
+            self.client.start(self.context, False)
+            self.process = self.client._process
+            self.receipt["server"] = dict(self.client.stats)
+            info = self.client.stats
+            if not info.get("metal_detected") or not info.get("layers_offloaded"):
+                raise InferencePaused("The local server did not confirm Metal GPU offload")
+            return self
+        except BaseException:
+            self.close()
+            if self.reason:
+                raise InferencePaused(self.reason) from None
+            raise
+
+    def close(self):
+        self.stop.set()
+        if self.watcher:
+            self.watcher.join(timeout=4)
+        self.client.close()
+
+    def __exit__(self, *_):
+        self.close()
+
+    def ask(self, stage, prompt, cap):
+        if stage == "candidate":
+            # Leave enough time for at least one warm decode and verification.
+            probe = self.receipt.get("calibration", {})
+            predicted = 5 + max(
+                [probe.get("warm_s", 0) * 2]
+                + [c["seconds"] for c in self.receipt["calls"] if c["stage"] == stage]
+            )
+            if self.deadline - time.monotonic() <= predicted:
+                raise InferencePaused("Insufficient time for another measured trial")
+        if self.reason or time.monotonic() >= self.deadline:
+            raise InferencePaused(self.reason or "Time limit before model call")
+        if not self.client._running() or self.client._process is not self.process:
+            raise InferencePaused("Resident model stopped. No automatic reload.")
+        self.stage = stage
+        system = (
+            "You are a Python developer. Write one complete, concise Python 3 program only, with no explanation."
+            if stage == "candidate"
+            else "Return exactly one Python assignment. No preamble, no other statements. The variables are already defined."
+        )
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+        started = time.monotonic()
+        retries = sum(c["stage"] == "candidate" for c in self.receipt["calls"])
+        temperature = min(3, retries + 1) / 10 if stage == "candidate" else 0
+        row = dict(stage=stage, reused=bool(self.receipt["calls"]), complete=False)
+        self.receipt["calls"].append(row)
+        try:
+            reply = self.client.chat(
+                model=self.model,
+                messages=messages,
+                stream=False,
+                think=False,
+                options=dict(num_ctx=self.context, temperature=temperature, num_predict=cap),
+            )
+        except Exception:
+            if self.reason:
+                raise InferencePaused(self.reason) from None
+            raise
+        finally:
+            row["seconds"] = round(time.monotonic() - started, 3)
+            self.stage = "idle"
+        if self.reason or self.client._process is not self.process or time.monotonic() >= self.deadline:
+            raise InferencePaused(self.reason or "Generation interrupted")
+        row.update(
+            input=reply["prompt_eval_count"],
+            output=reply["eval_count"],
+            complete=reply["done_reason"] == "stop",
+        )
+        return reply["message"]["content"] if row["complete"] else None
+
+    def calibrate(self, *, force=False):
+        if not force:
+            try:
+                data = json.loads(self.cache.read_bytes())
+                age = time.time() - data["time"]
+                if (
+                    data["key"] == self.key
+                    and 0 <= age < 7 * 86400
+                    and data["passed"] is True
+                    and 0 < data["warm_s"] < 3600
+                ):
+                    self.receipt["calibration"] = dict(source="cache", warm_s=data["warm_s"])
+                    return
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+        import ast
+
+        for i, (arg, operator, operand) in enumerate((("n", ast.Add, 7), ("x", ast.Mult, 3))):
+            sign = "+" if operator == ast.Add else "*"
+            prompt = (
+                f"Write only this one Python assignment, no backticks: result = {arg} {sign} {operand}"
+            )
+            answer = self.ask("probe" + str(i + 1), prompt, 48)
+            expected = ast.dump(ast.parse(f"result = {arg} {sign} {operand}"))
+            try:
+                actual = ast.dump(
+                    ast.parse((answer or "").strip().removeprefix("```python").strip("` \n"))
+                )
+            except SyntaxError:
+                actual = None
+            if actual != expected:
+                raise ValueError(
+                    f"Calibration probe {i+1} expected one assignment, got {ascii(answer)[:130]}"
+                )
+        first, warm = self.receipt["calls"][-2:]
+        row = dict(
+            key=self.key, time=time.time(), passed=True, cold_s=first["seconds"], warm_s=warm["seconds"]
+        )
+        self.receipt["calibration"] = dict(source="live", **row)
+        self.cache.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        secure_atomic_text(self.cache, json.dumps(row))

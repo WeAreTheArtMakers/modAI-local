@@ -1,0 +1,350 @@
+{
+  "release": "6.12.0",
+  "hardware": "Apple M1 Pro, 16 GiB",
+  "model": "llama-3-8b-instruct.Q4_K_M.gguf",
+  "model_bytes": 4920734528,
+  "backend": "llama.cpp",
+  "initial": {
+    "project_test": "FAIL",
+    "target_present": false
+  },
+  "runs": [
+    {
+      "status": "paused",
+      "phase": "calibration",
+      "elapsed_seconds": 336.366,
+      "effective_context": 1024,
+      "usage": {
+        "local_tokens": 0,
+        "cloud_tokens": 0
+      },
+      "attempts": [],
+      "remembered_failures": 0,
+      "number": 1,
+      "metal": {
+        "calls": [],
+        "wait_s": 325.349,
+        "offline": true
+      },
+      "sample_count": 3,
+      "max_sampled_swap_pages_s": 53916
+    },
+    {
+      "status": "paused",
+      "phase": "calibration",
+      "elapsed_seconds": 21.944,
+      "effective_context": 1024,
+      "usage": {
+        "local_tokens": 65,
+        "cloud_tokens": 0
+      },
+      "attempts": [],
+      "remembered_failures": 0,
+      "number": 2,
+      "metal": {
+        "server": {
+          "context": 1024,
+          "cpu_only": false,
+          "gpu_layers": "auto",
+          "warm_before_inference": false,
+          "startup_s": 17.754,
+          "metal_detected": true,
+          "layers_offloaded": 33
+        },
+        "calls": [
+          {
+            "stage": "probe1",
+            "reused": false,
+            "complete": true,
+            "seconds": 0.867,
+            "input": 53,
+            "output": 12
+          }
+        ],
+        "wait_s": 1.324,
+        "cooldowns": [
+          {
+            "stage": "load",
+            "resumed": true,
+            "seconds": 4.85
+          }
+        ],
+        "offline": true
+      },
+      "sample_count": 4,
+      "max_sampled_swap_pages_s": 54468
+    },
+    {
+      "status": "paused",
+      "phase": "generation",
+      "elapsed_seconds": 59.449,
+      "effective_context": 1024,
+      "usage": {
+        "local_tokens": 528,
+        "cloud_tokens": 0
+      },
+      "attempts": [
+        {
+          "turn": 1,
+          "hints": [],
+          "status": "discarded",
+          "failed": [
+            "complete Python syntax"
+          ]
+        }
+      ],
+      "remembered_failures": 0,
+      "number": 3,
+      "metal": {
+        "server": {
+          "context": 1024,
+          "cpu_only": false,
+          "gpu_layers": "auto",
+          "warm_before_inference": false,
+          "startup_s": 21.388,
+          "metal_detected": true,
+          "layers_offloaded": 33
+        },
+        "calls": [
+          {
+            "stage": "probe1",
+            "reused": false,
+            "complete": true,
+            "seconds": 0.615,
+            "input": 51,
+            "output": 7
+          },
+          {
+            "stage": "probe2",
+            "reused": true,
+            "complete": true,
+            "seconds": 0.403,
+            "input": 51,
+            "output": 7
+          },
+          {
+            "stage": "candidate",
+            "reused": true,
+            "complete": true,
+            "seconds": 8.913,
+            "input": 226,
+            "output": 186
+          },
+          {
+            "stage": "candidate",
+            "reused": true,
+            "complete": false,
+            "seconds": 26.028
+          }
+        ],
+        "wait_s": 1.307,
+        "cooldowns": [
+          {
+            "stage": "load",
+            "resumed": true,
+            "seconds": 7.446
+          },
+          {
+            "stage": "candidate",
+            "resumed": true,
+            "seconds": 16.833
+          }
+        ],
+        "offline": true
+      },
+      "calibration": "live",
+      "sample_count": 11,
+      "max_sampled_swap_pages_s": 57296
+    },
+    {
+      "status": "paused",
+      "phase": "generation",
+      "elapsed_seconds": 59.01,
+      "effective_context": 1024,
+      "usage": {
+        "local_tokens": 457,
+        "cloud_tokens": 0
+      },
+      "attempts": [
+        {
+          "turn": 1,
+          "hints": [],
+          "format_error": "missing or ambiguous code fence",
+          "status": "discarded",
+          "failed": [
+            "complete Python syntax"
+          ]
+        }
+      ],
+      "remembered_failures": 0,
+      "number": 4,
+      "metal": {
+        "server": {
+          "context": 1024,
+          "cpu_only": false,
+          "gpu_layers": "auto",
+          "warm_before_inference": false,
+          "startup_s": 19.206,
+          "metal_detected": true,
+          "layers_offloaded": 33
+        },
+        "calls": [
+          {
+            "stage": "candidate",
+            "reused": false,
+            "complete": true,
+            "seconds": 24.394,
+            "input": 235,
+            "output": 222
+          },
+          {
+            "stage": "candidate",
+            "reused": true,
+            "complete": false,
+            "seconds": 1.109
+          }
+        ],
+        "wait_s": 13.78,
+        "cooldowns": [
+          {
+            "stage": "load",
+            "resumed": true,
+            "seconds": 4.818
+          },
+          {
+            "stage": "candidate",
+            "resumed": true,
+            "seconds": 9.335
+          }
+        ],
+        "offline": true
+      },
+      "calibration": "cache",
+      "sample_count": 10,
+      "max_sampled_swap_pages_s": 57576
+    },
+    {
+      "status": "paused",
+      "phase": "generation",
+      "elapsed_seconds": 67.135,
+      "effective_context": 1024,
+      "usage": {
+        "local_tokens": 438,
+        "cloud_tokens": 0
+      },
+      "attempts": [
+        {
+          "turn": 1,
+          "hints": [],
+          "wrapper": "opening fence at normal stop",
+          "sha256": "783d6b6a3124c587adfbc582691a2d94bea2cd89e0a53b79ec9c714d73cc7fc3",
+          "total": 20,
+          "passed": 12,
+          "failed": [
+            "match",
+            "trim and lowercase",
+            "one byte changed",
+            "mismatch",
+            "short hex",
+            "long hex",
+            "nonhex",
+            "empty digest"
+          ],
+          "status": "rejected"
+        }
+      ],
+      "remembered_failures": 0,
+      "number": 5,
+      "metal": {
+        "server": {
+          "context": 1024,
+          "cpu_only": false,
+          "gpu_layers": "auto",
+          "warm_before_inference": false,
+          "startup_s": 29.1,
+          "metal_detected": true,
+          "layers_offloaded": 33
+        },
+        "calls": [
+          {
+            "stage": "candidate",
+            "reused": false,
+            "complete": true,
+            "seconds": 26.434,
+            "input": 235,
+            "output": 203
+          },
+          {
+            "stage": "candidate",
+            "reused": true,
+            "complete": false,
+            "seconds": 8.609
+          }
+        ],
+        "wait_s": 1.312,
+        "cooldowns": [
+          {
+            "stage": "load",
+            "resumed": true,
+            "seconds": 14.326
+          },
+          {
+            "stage": "candidate",
+            "resumed": true,
+            "seconds": 12.098
+          }
+        ],
+        "offline": true
+      },
+      "calibration": "cache",
+      "sample_count": 13,
+      "max_sampled_swap_pages_s": 63352
+    },
+    {
+      "status": "paused",
+      "phase": "calibration",
+      "elapsed_seconds": 35.287,
+      "effective_context": 1024,
+      "usage": {
+        "local_tokens": 0,
+        "cloud_tokens": 0
+      },
+      "attempts": [],
+      "remembered_failures": 1,
+      "number": 6,
+      "metal": {
+        "calls": [],
+        "wait_s": 1.381,
+        "cooldowns": [
+          {
+            "stage": "load",
+            "resumed": false,
+            "seconds": 24.051
+          }
+        ],
+        "offline": true
+      },
+      "sample_count": 3,
+      "max_sampled_swap_pages_s": 42000
+    },
+    {
+      "status": "paused",
+      "phase": "calibration",
+      "elapsed_seconds": 360.515,
+      "effective_context": 1024,
+      "usage": {
+        "local_tokens": 0,
+        "cloud_tokens": 0
+      },
+      "attempts": [],
+      "remembered_failures": 1,
+      "number": 7,
+      "metal": {
+        "calls": [],
+        "wait_s": 360.008,
+        "offline": true
+      },
+      "sample_count": 0
+    }
+  ]
+}

@@ -21,6 +21,13 @@ from modai.security import redact
 PREFIX = "llamacpp:"
 
 
+def metal_stats(startup):
+    """Only count actual GPU tensors in this process, not a device listing."""
+    match = re.search(r"offloaded (\d+)(?:/\d+)? layers to GPU", startup, re.I)
+    device = re.search(r"\b(?:MTL|Metal)\d*\b.*(?:model buffer|Apple M\d)", startup, re.I)
+    return dict(metal_detected=bool(device), layers_offloaded=int(match[1]) if match else None)
+
+
 def identifier(value: str) -> str:
     path = Path(value.removeprefix(PREFIX)).expanduser().resolve()
     if path.suffix.lower() != ".gguf" or not path.is_file():
@@ -80,6 +87,7 @@ class LlamaCppClient(ChatCompletions):
         self.stats = {}
         self.low_memory = False
         self.warm_before_inference = False
+        self.metal_profile = False
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
             raise ValueError("MODAI_LLAMA_GPU_LAYERS must be auto or a nonnegative layer count")
@@ -126,6 +134,8 @@ class LlamaCppClient(ChatCompletions):
                 raise RuntimeError("llama.cpp time budget exhausted")
             if self._running() and self._active == (context, think):
                 return
+            if self.metal_profile and self._active is not None:
+                raise RuntimeError("Resident Metal server lost. No automatic reload.")
             self.close()
             path = identifier(self.model).removeprefix(PREFIX)
             binary = shutil.which(os.getenv("MODAI_LLAMA_SERVER") or "llama-server")
@@ -159,7 +169,10 @@ class LlamaCppClient(ChatCompletions):
                 "--reasoning",
                 "on" if think else "off",
             ]
-            if self.low_memory:
+            if self.metal_profile:
+                cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "192",
+                            "--ubatch-size", "128", "--no-warmup", "--no-repack", "--verbosity", "4"])
+            elif self.low_memory:
                 cmd.extend(["--batch-size", "256", "--ubatch-size", "128"])
                 if not self.warm_before_inference:
                     cmd.append("--no-warmup")
@@ -228,6 +241,10 @@ class LlamaCppClient(ChatCompletions):
                                     warm_before_inference=self.warm_before_inference,
                                     startup_s=round(time.monotonic() - start, 3),
                                 )
+                                if self.metal_profile:
+                                    # Only report offload confirmed by this process.
+                                    startup = os.pread(log.fileno(), 262144, 0).decode(errors="replace")
+                                    self.stats.update(metal_stats(startup))
                                 # Keep server output off the terminal and remove it after startup.
                                 (directory / "startup.log").unlink()
                                 return

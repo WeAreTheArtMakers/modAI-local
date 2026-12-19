@@ -1,0 +1,350 @@
+"""Offline Metal contract tests. No inference server required for regression runs."""
+
+import json
+from pathlib import Path
+import subprocess
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+
+from modai.core import cli_contract as flow
+from modai.models import metal
+from modai.quality import cli_acceptance as cli
+from modai.quality.failure_memory import FailureMemory
+
+
+ARGV = dict(
+    kind="argv",
+    target="upper.py",
+    task="Print the first argument in uppercase.",
+    examples=[dict(args=["abc"], exit=0, output="ABC"), dict(args=["hi"], exit=0, output="HI")],
+)
+GOOD = "import sys\nprint(sys.argv[1].upper())\n"
+BAD = "import sys\nprint(sys.argv[1])\n"
+
+
+class Trial:
+    model, context, key = "llamacpp:test.gguf", 1024, "measurement"
+
+    def __init__(self, *answers):
+        self.answers = iter(answers)
+        self.prompts = []
+        self.receipt = {"calls": []}
+        self.deadline = time.monotonic() + 90
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.closed = True
+
+    def calibrate(self):
+        self.receipt["calibration"] = {"source": "test"}
+
+    def ask(self, stage, prompt, cap):
+        assert stage == "candidate" and cap <= 512
+        self.prompts.append(prompt)
+        return next(self.answers)
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "source"
+    root.mkdir()
+    (root / "contract.json").write_text(json.dumps(ARGV))
+    (root / "test_project.py").write_text(
+        'from pathlib import Path\n\ndef test_project():\n    assert Path("upper.py").is_file()\n'
+    )
+    for cmd in (
+        ["init", "-q"],
+        ["add", "."],
+        ["-c", "user.name=Test", "-c", "user.email=a@b.local", "commit", "-qm", "fixture"],
+    ):
+        subprocess.run(["git", *cmd], cwd=root, check=True)
+    args = NS(workspace=root, cli_contract="contract.json", cycles=2, no_project_memory=False)
+    return args, tmp_path / "runs"
+
+
+def receipts(runs):
+    return [json.loads(p.read_text()) for p in sorted(runs.glob("*/state.json"))]
+
+
+def test_rejection_repair_clean_replay_and_memory(project):
+    args, runs = project
+    trial = Trial(BAD, GOOD)
+    assert flow.execute(args, runs, trial) == 0
+    (state,) = receipts(runs)
+    assert trial.closed and not (args.workspace / ARGV["target"]).exists()
+    assert [r["status"] for r in state["attempts"]] == ["rejected", "accepted"]
+    assert "example 1" in trial.prompts[1] and "example 1" not in trial.prompts[0]
+    assert state["delivery"]["cli_acceptance"]["passed"] == 2
+    assert Path(state["patch"]).read_text().count("diff --git") == 1
+    args.cycles = 1
+    again = Trial(BAD)
+    assert flow.execute(args, runs, again) == 1
+    assert "example 1" in again.prompts[0]
+    assert receipts(runs)[-1]["attempts"][0]["status"] == "duplicate"
+    args.no_project_memory = True
+    assert flow.execute(args, runs, Trial(BAD)) == 1
+    assert receipts(runs)[-1]["attempts"][0]["status"] == "rejected"
+    assert len(list(runs.glob("*/changes.patch"))) == 1
+
+
+def test_no_export_if_second_acceptance_fails(project, monkeypatch):
+    args, runs = project
+    calls = []
+    trial = Trial(None, GOOD)
+
+    def check(script, spec, deadline):
+        calls.append(script)
+        if len(calls) == 1:
+            return dict(passed=2, failed=[], total=2)
+        assert trial.closed
+        return dict(passed=1, failed=["example 2"], total=2)
+
+    monkeypatch.setattr(cli, "check", check)
+    assert flow.execute(args, runs, trial) == 1
+    (state,) = receipts(runs)
+    assert state["attempts"][0]["status"] == "discarded"
+    assert state["phase"] == "delivery_failed"
+    assert len(set(calls)) == 2 and not list(runs.glob("*/changes.patch"))
+
+
+def test_contract_rejects_unsafe_names_and_overwrites(tmp_path):
+    path = tmp_path / "spec.json"
+    (tmp_path / "existing.py").touch()
+    (tmp_path / "broken.py").symlink_to("missing")
+    for target in ("../out.py", "broken.py", "test_ok.py", "conftest.py", "existing.py", "run.sh"):
+        path.write_text(json.dumps(dict(ARGV, target=target)))
+        with pytest.raises(ValueError):
+            cli.load_contract(tmp_path, path.name)
+    for bad in (
+        dict(ARGV, examples=ARGV["examples"] * 2),
+        dict(ARGV, task=""),
+        dict(ARGV, command="print"),
+        dict(kind="file-digest", target="ok.py", algorithm="bad"),
+    ):
+        path.write_text(json.dumps(bad))
+        with pytest.raises(ValueError):
+            cli.load_contract(tmp_path, path.name)
+
+
+@pytest.mark.parametrize("algorithm", ["sha256", "sha384", "sha512"])
+def test_generated_digest_cases_fresh_per_pass(tmp_path, algorithm):
+    spec = dict(kind="file-digest", target="check.py", algorithm=algorithm)
+    results = []
+    for i in ("a", "b"):
+        folder = tmp_path / i
+        folder.mkdir()
+        rows = cli.generate(spec, folder)
+        assert len({row.name for row in rows}) == len(rows) == 20
+        assert {row.exit for row in rows} == {0, 1, 2}
+        assert {f.stat().st_size for f in folder.iterdir() if not f.is_symlink()} >= {
+            65535,
+            65536,
+            65537,
+        }
+        results.append(rows[0].output)
+    assert results[0] != results[1]
+
+
+def test_scoped_memory_excludes_unknown_or_expired_labels(tmp_path, monkeypatch):
+    memo = FailureMemory(tmp_path, "a")
+    memo.remember_cli("a" * 64, ["case A"])
+    assert not memo.cli_rejections(["case B"])
+    assert not FailureMemory(tmp_path, "b").cli_rejections(["case A"])
+    assert b"case A" not in memo.path.read_bytes()
+    future = time.time() + 8 * 86400
+    monkeypatch.setattr(time, "time", lambda: future)
+    assert not FailureMemory(tmp_path, "a").cli_rejections(["case A"])
+
+
+def test_capacity_needs_quiet_samples(monkeypatch):
+    now = [0]
+    monkeypatch.setattr(metal, "host_overload", lambda: "busy")
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (1, 1, 1))
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": "nominal"})
+    monkeypatch.setattr(metal, "idle_cpu", lambda: 60)
+    rates = iter([0, 400, 0, 0])
+
+    def probe(**_):
+        return NS(free_percent=40, swapout_pages_per_second=next(rates))
+
+    def sleep(s):
+        now[0] += s
+
+    assert metal.wait_for_room(40, clock=lambda: now[0], sleep=sleep, probe=probe) == 7
+    monkeypatch.setattr(metal, "idle_cpu", lambda: 3)
+    rates = iter([0, 0])
+    with pytest.raises(metal.InferencePaused):
+        metal.wait_for_room(17, clock=lambda: now[0], sleep=sleep, probe=probe)
+
+
+def measured(tmp_path, monkeypatch):
+    path = tmp_path / "tiny.gguf"
+    path.write_bytes(b"GGUF")
+    monkeypatch.setattr(metal.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(metal.platform, "machine", lambda: "arm64")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("MODAI_LLAMA_SERVER", "/bin/sh")
+    monkeypatch.setenv("MODAI_LLAMA_GPU_LAYERS", "auto")
+    return metal.ResidentGGUF(path, 1024, time.monotonic() + 120)
+
+
+def test_two_probe_calibration_cache_and_invalidation(tmp_path, monkeypatch):
+    session = measured(tmp_path, monkeypatch)
+
+    def probe(stage, prompt, cap):
+        session.receipt["calls"].append({"seconds": 0.15})
+        return prompt.rsplit(": ", 1)[1]
+
+    monkeypatch.setattr(session, "ask", probe)
+    session.calibrate()
+    assert len(session.receipt["calls"]) == 2
+    session.calibrate()
+    assert session.receipt["calibration"]["source"] == "cache"
+    assert session.key != metal.fingerprint(session.model, 2048, "auto")
+    (tmp_path / "tiny.gguf").write_bytes(b"GGUF updated")
+    assert session.key != metal.fingerprint(session.model, 1024, "auto")
+    session.cache.write_text("broken")
+    monkeypatch.setattr(session, "ask", lambda *_: "result = 999")
+    with pytest.raises(ValueError, match="Calibration"):
+        session.calibrate()
+
+
+def test_resident_process_loss_and_length_stop(tmp_path, monkeypatch):
+    session = measured(tmp_path, monkeypatch)
+    session.process = session.client._process = object()
+    monkeypatch.setattr(session.client, "_running", lambda: True)
+    monkeypatch.setattr(
+        session.client,
+        "chat",
+        lambda **kw: dict(
+            prompt_eval_count=1, eval_count=9, done_reason="length", message={"content": GOOD}
+        ),
+    )
+    assert session.ask("candidate", "hello", 9) is None
+    assert not session.receipt["calls"][0]["complete"]
+    session.client._process = object()
+    with pytest.raises(metal.InferencePaused, match="reload"):
+        session.ask("candidate", "hello", 9)
+
+
+def test_reject_incomplete_or_ambiguous_reply():
+    assert flow.candidate("```python\n" + GOOD + "```", "tool.py") == GOOD
+    for bad in ("", None, "print(", "return 1", "```python\npass", "# nothing", "x" * 24001):
+        assert flow.candidate(bad, "tool.py") is None
+
+
+def test_device_enumeration_is_not_offload():
+    from modai.models.llamacpp import metal_stats
+
+    assert not metal_stats("MTL0: Apple M1 Pro (free)")["layers_offloaded"]
+    assert not metal_stats("file metal.gguf\n offloaded 2/33 layers to GPU")["metal_detected"]
+    assert metal_stats(
+        "load_tensors: MTL0 model buffer size = 4400 MiB\n" "load_tensors: offloaded 33/33 layers to GPU"
+    ) == {"metal_detected": True, "layers_offloaded": 33}
+
+
+def test_cli_needs_applicable_flags(monkeypatch):
+    from orchestrator import build_parser
+
+    parser = build_parser()
+    required = "--metal --auto-mode --gguf m.gguf --allow-write --trust-project-commands --cli-contract c.json --no-internet".split()
+    for remove in (
+        "--allow-write",
+        "--trust-project-commands",
+        "--no-internet",
+        "--metal",
+        "--auto-mode",
+    ):
+        with pytest.raises(ValueError):
+            flow.dispatch(
+                parser.parse_args([w for w in required if w != remove]), parser.parse_args([]), None
+            )
+    with pytest.raises(ValueError, match="separately"):
+        flow.dispatch(parser.parse_args(required + ["--auto-model"]), parser.parse_args([]), None)
+
+
+def test_pressure_releases_only_owned_child(tmp_path, monkeypatch):
+    session = measured(tmp_path, monkeypatch)
+    events = iter([False] * 3 + [True])
+    monkeypatch.setattr(session.stop, "wait", lambda sec: next(events))
+    monkeypatch.setattr(
+        metal, "mac_resource_snapshot", lambda **_: NS(free_percent=40, swapout_pages_per_second=850)
+    )
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": "nominal"})
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (1, 1, 1))
+    killed = []
+    session.client._process = NS(poll=lambda: None, kill=lambda: killed.append(True))
+    session._watch()
+    assert killed == [True] and len(session.receipt["pressure"]) == 3
+    assert "pressure" in session.reason
+
+
+@pytest.mark.parametrize("free, expected", [(38, True), (12, False)])
+def test_cooldown_balances_signals(tmp_path, monkeypatch, free, expected):
+    session = measured(tmp_path, monkeypatch)
+    monkeypatch.setattr(session.stop, "wait", lambda t: False)
+    monkeypatch.setattr(
+        metal, "mac_resource_snapshot", lambda **_: NS(free_percent=free, swapout_pages_per_second=0)
+    )
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": "nominal"})
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (0, 0, 0))
+    signals = []
+    proc = NS(poll=lambda: None, send_signal=signals.append)
+    assert session._cool(proc) is expected
+    assert session.receipt["cooldowns"][0]["resumed"] is expected
+    assert signals == [metal.signal.SIGSTOP, metal.signal.SIGCONT]
+
+
+def test_one_wrapped_code_block_only():
+    block = "```python\n" + GOOD + "```"
+    assert flow.candidate("Here is a solution:\n" + block + "\nDone.", "a.py") == GOOD
+    assert flow.candidate(block + "\n" + block, "a.py") is None
+
+
+def test_markdown_eos_requires_a_normal_stop_and_complete_python():
+    body = "```\n" + GOOD
+    assert flow.candidate(body, "a.py") is None
+    assert flow.candidate(body, "a.py", stopped=True) == GOOD
+    assert flow.candidate(body + "if True:", "a.py", stopped=True) is None
+    assert flow.candidate(body + "\n```\n" + body, "a.py", stopped=True) is None
+
+
+def test_digest_feedback_targets_optional_branch():
+    spec = dict(kind="file-digest", target="check.py", algorithm="sha256")
+    before = cli.prompt(spec, [])
+    after = cli.prompt(spec, ["match", "one byte changed", "short hex"])
+    assert "optional digest" not in before and "optional digest" in after
+    assert "sys.argv[2]" in after
+
+
+def test_cli_deadline_and_invalid_script(tmp_path):
+    program = tmp_path / ARGV["target"]
+    program.write_text(GOOD)
+    with pytest.raises(TimeoutError):
+        cli.check(program, ARGV, time.monotonic() - 1)
+
+
+def test_case_output_and_wall_time_bounded(tmp_path):
+    import sys
+
+    with pytest.raises(ValueError, match="output limit"):
+        cli._run_case([sys.executable, "-I", "-c", "print('x'*80000)"], tmp_path, time.monotonic() + 5)
+    with pytest.raises(TimeoutError):
+        cli._run_case(
+            [sys.executable, "-I", "-c", "import time; time.sleep(60)"], tmp_path, time.monotonic() + 0.1
+        )
+
+
+def test_metal_preflight_refuses_oversized_model(monkeypatch):
+    monkeypatch.setattr(metal, "host_overload", lambda: None)
+    with pytest.raises(metal.InferencePaused, match="physical memory"):
+        metal.wait_for_room(
+            time.monotonic() + 60,
+            size=200,
+            probe=lambda **_: NS(total_bytes=150, free_percent=80, swapout_pages_per_second=0),
+        )

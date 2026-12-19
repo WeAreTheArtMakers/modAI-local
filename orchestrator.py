@@ -5359,6 +5359,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--research-topic", action="append", default=[], metavar="NAME", help="Select a documentation topic (up to three)")
     parser.add_argument("--research-topics", action="store_true", help="List supported primary sources without a network request")
     parser.add_argument("--calibrate", action="store_true", help="Measure reads, edits, checks and recovery in a disposable project")
+    parser.add_argument("--metal", action="store_true", help="Use the measured Apple Silicon GGUF path with --calibrate or --cli-contract")
+    parser.add_argument("--cli-contract", metavar="JSON", help="Auto Mode for one offline Python CLI with generated acceptance cases")
     parser.add_argument("--calibration-model", action="append", metavar="ID", help="Local model to compare (repeatable)")
     parser.add_argument("--calibration-contexts", metavar="4096,8192", help="Context sizes to test (default 4096)")
     parser.add_argument("--calibration-layers", metavar="auto,0", help="llama.cpp GPU layer counts to compare")
@@ -5439,6 +5441,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     egress.install(MEMORY / "egress.jsonl")  # /network lists every connection beyond this computer
     explicit_dynamic = args.dynamic_load
     try:
+        if args.metal or args.cli_contract is not None:
+            from modai.core.cli_contract import dispatch
+            return dispatch(args, parser.parse_args([]), RUNS)
         if args.trial_token_budget is not None and (not 1 <= args.trial_token_budget <= 1_000_000_000
                 or not (args.alternatives or (args.auto_mode and (args.discover or args.staged or args.resume is not None)))):
             raise ValueError("Use --trial-token-budget 1–1000000000 with --alternatives or Auto Mode --discover/--staged")

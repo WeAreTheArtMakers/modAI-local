@@ -52,3 +52,27 @@ class FailureMemory:
                 "INSERT OR REPLACE INTO failures VALUES (?,?,?,?)",
                 (self.scope, edit, reason, int(time.time())),
             )
+
+    def remember_cli(self, digest, labels):
+        """Bind a rejection to generated case IDs, without persisting prompts or source."""
+        keys = [fingerprint("case", label) for label in labels]
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT OR REPLACE INTO failures VALUES (?,?,?,?)",
+                       (self.scope, digest, json.dumps(keys), int(time.time())))
+            db.execute("DELETE FROM failures WHERE scope=? AND rowid NOT IN "
+                       "(SELECT rowid FROM failures WHERE scope=? ORDER BY stamp DESC,rowid DESC LIMIT 64)",
+                       (self.scope, self.scope))
+
+    def cli_rejections(self, allowed):
+        names = {fingerprint("case", label): label for label in allowed}
+        result = {}
+        with closing(sqlite3.connect(self.path)) as db:
+            for digest, encoded in db.execute("SELECT edit,reason FROM failures WHERE scope=? "
+                                              "ORDER BY stamp DESC,rowid DESC LIMIT 64", (self.scope,)):
+                try:
+                    keys = json.loads(encoded)
+                    if isinstance(keys, list) and keys and all(key in names for key in keys):
+                        result[digest] = [names[k] for k in keys]
+                except (ValueError, TypeError):
+                    continue
+        return result

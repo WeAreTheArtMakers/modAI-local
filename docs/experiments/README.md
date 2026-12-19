@@ -1,5 +1,7 @@
 # MODAI Local · 12–19 Aralık 2026 deney raporu
 
+[MODAI 6.12.0 · Apple Metal kalibrasyonu, Llama 3 8B ile dosya bütünlüğü deneyi ve başarısız denemelerden öğrenme](metal-auto.md)
+
 [MODAI 6.11.0 · Bağımsız proje laboratuvarı, sürümler arası bellek ve yerel üretim bütçesi](independent-lab.md)
 
 [MODAI 6.10.0 · Doğrulanmış yama seçimi, Qwen 1.5B ölçümleri ve Harness² teknik yol haritası](strategy-trials.md)
