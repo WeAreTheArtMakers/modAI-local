@@ -1,4 +1,6 @@
-# MODAI Local · 12–18 Aralık 2026 deney raporu
+# MODAI Local · 12–19 Aralık 2026 deney raporu
+
+[MODAI 6.10.0 · Doğrulanmış yama seçimi, Qwen 1.5B ölçümleri ve Harness² teknik yol haritası](strategy-trials.md)
 
 [MODAI 6.10.0 · Beş işletmede Claude tasarımı ve yerel modelle devam: ölçüm seti ve bulunan hatalar](design-continuity.md)
 

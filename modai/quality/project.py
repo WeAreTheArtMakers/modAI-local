@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from html import unescape
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -295,7 +296,8 @@ def invented_figures(workspace: Path, page: str, before: str, task: str) -> list
     return design.invented_facts(added, known)
 
 
-_FACT_STOP = {"with", "from", "that", "this", "your", "their", "each", "only", "into", "about", "some", "very"}
+_FACT_STOP = {"the", "for", "and", "with", "from", "that", "this", "your", "their", "each", "only",
+              "into", "about", "some", "very", "usd", "eur", "gbp"}
 
 
 def unused_facts(page: str, before: str, task: str) -> list[str]:
@@ -304,22 +306,37 @@ def unused_facts(page: str, before: str, task: str) -> list[str]:
     Observed (qwen2.5-coder 7B, "add a Recent projects section … with three projects" and the owner's three projects):
     the new section copied the page's existing project cards under a new heading and counted as done.
     """
+    from modai.design import price_digits
     found = re.search(r"Facts from the owner:\s*(.+)", task, re.S)
     if not found:
         return []
     text = found.group(1).strip()
     items = [item.strip() for item in re.split(r";|\n", text) if item.strip()]
     if len(items) == 1:
-        items = [item.strip() for item in re.split(r",(?![^(]*\))", text) if item.strip()]
+        items = [item.strip() for item in re.split(r",(?!\d)(?![^(]*\))", text) if item.strip()]
 
     def parts(html: str) -> list[str]:
         return [part for part in (" ".join(p.split()) for p in _TAG.split(_HIDDEN.sub(" ", html))) if part]
+    def terms(text):
+        return set(re.findall(r"[^\W\d_]{3,}", unescape(text).casefold())) - _FACT_STOP
+
     earlier = set(parts(before))
-    added = " ".join(part for part in parts(page) if part not in earlier).casefold()
+    added = terms(" ".join(part for part in parts(page) if part not in earlier))
+    # A price may come before the title or in a nested span. Keep each list
+    # item, article or table row together so a neighbour cannot supply its price.
+    cards = []
+    for block in re.split(r"</?(?:li|article|tr|section)\b[^>]*>", _HIDDEN.sub(" ", page), flags=re.I):
+        shown = parts(block)
+        prices = price_digits(unescape(" ".join(shown)))
+        if prices:
+            cards.append((terms(" ".join(p for p in shown if p not in earlier)), prices))
     missing = []
     for item in items:
-        words = [w for w in re.findall(r"[^\W\d_]{4,}", item) if w.casefold() not in _FACT_STOP]
-        if words and not any(word.casefold() in added for word in words):
+        words = terms(item)
+        required = min(2, len(words))
+        prices = price_digits(item)
+        if len(words & added) < required or (prices and not any(
+                prices <= amounts and len(words & names) >= required for names, amounts in cards)):
             missing.append(item[:60])
     return missing
 

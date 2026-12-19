@@ -2595,6 +2595,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     from modai.core.staged_repair import execute
                     result = execute(harness, state, lambda: self._save_state(run_dir, state))
                 else:
+                    if (self.candidate and not resume and state.get("isolated")
+                            and self.settings.trust_project_commands and not state.get("cloud_allowed")
+                            and not self.cloud_coder and not state.get("auto_mode")):
+                        from modai.core.completion import trial_baseline
+                        harness.trial_baseline = trial_baseline(harness)
+                        if harness.trial_baseline:
+                            state["trial_tests"] = harness.trial_baseline.tests
+                            self.event("score", "TRIAL · pytest FAIL → " + harness.trial_baseline.target)
                     result = harness.run(resume=resume)
                 if (slot or self.autonomous or adaptive) and runtime.paused_reason:
                     result.status, result.final = "paused", runtime.paused_reason

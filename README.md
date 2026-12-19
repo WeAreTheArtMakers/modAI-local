@@ -32,9 +32,29 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
-## MODAI 6.9.0 · Claude designs the website, a local model continues it
+## MODAI 6.10.0 · Verified repair trials and design continuity
 
-[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.9.0) · [Website trials and limits](docs/experiments/design-intelligence.md)
+[Download the macOS developer pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.10.0) · [Coding results and technical map](docs/experiments/strategy-trials.md) · [Five website trials](docs/experiments/design-continuity.md)
+
+**Try it in a project.** Run `modai` in its folder. Press Esc to leave a settings screen without filling in every field. In `modai --shell`, type `/a` to see matching commands. Use `/ask` for a question without file tools. The model menu shows the context limit reported by LM Studio.
+
+**Compare two repairs.** Use a clean Git checkout with a failing pytest test. Review the project's test commands before granting permission. Substitute your own model ID, file and requirement.
+
+```bash
+modai --alternatives 2 --allow-write --long-memory --trust-project-commands \
+  --model lmstudio:qwen2.5-coder-1.5b-instruct --num-ctx 8192 \
+  "Fix billing.py. Change only the return expression so it includes every item."
+```
+
+MODAI tests candidates in isolated copies and replays each eligible patch on a fresh copy. Inspect `selected` in `comparison.json` before applying a patch. If nothing qualifies, selection stays empty. With a fixed model, verified results from other tasks can change the strategy order. Every candidate still has to pass. [Reproduce the exact benchmark](docs/experiments/strategy-trials.md#reproduce-the-coding-comparison).
+
+On one 16 GB M1 Pro fixture, Qwen2.5-Coder 1.5B produced the same verified patch in three consecutive release runs. Median wall time was **24.70 seconds** and median local usage was **12,087 tokens** across four calls. Intermediate runs also failed. These figures cover one small repair.
+
+**Continue a design.** MODAI saves the owner's answers, asks for missing items, checks heading styles, and catches dropped facts and mismatched prices in common HTML cards. The browser checks include narrow screens. [See results and limitations](docs/experiments/design-continuity.md).
+
+### Claude designs the website, a local model continues it
+
+[Original design trials in 6.9](docs/experiments/design-intelligence.md)
 
 **Ask for a website and MODAI starts with an art direction, not a template.** Type `/model claude` in the command screen. MODAI then uses your Claude Code sign-in, with no API key. Ask: "make me a website for my bakery".
 
@@ -1122,9 +1142,29 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### MODAI 6.9.0 · Siteyi Claude tasarlar, yerel model sürdürür
+### MODAI 6.10.0 · Doğrulanmış onarım denemeleri ve tasarım sürekliliği
 
-[macOS geliştirici sürümünü indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.9.0) · [Web sitesi denemeleri ve sınırlar](docs/experiments/design-intelligence.md)
+[macOS geliştirici sürümünü indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.10.0) · [Ölçümler ve teknik yol haritası](docs/experiments/strategy-trials.md#teknik-yol-haritası) · [Beş işletme deneyi](docs/experiments/design-continuity.md)
+
+Seçtiğin klasörde `modai` yaz. Parametreleri doldurmadan geri dönmek için Esc tuşuna bas. `modai --shell` içinde `/a` yazınca eşleşen komutlar görünür. Dosyalara erişmeden soru sormak için `/ask` kullan. LM Studio'nun modele ayırdığı gerçek bağlam sınırını model menüsünde görebilirsin.
+
+Hatalı bir pytest testi olan temiz Git deposunda proje komutlarını inceleyip güvendiğinde iki yama dene. Model kimliğini ve görev metnini kendi projene uyarla.
+
+```bash
+modai --alternatives 2 --allow-write --long-memory --trust-project-commands \
+  --model lmstudio:qwen2.5-coder-1.5b-instruct --num-ctx 8192 \
+  "billing.py dosyasındaki hatayı düzelt. Sadece dönüş ifadesini tüm öğeleri toplayacak şekilde değiştir."
+```
+
+Kaynak klasörün değişmez. `comparison.json` içindeki `selected` alanında temiz kopyada doğrulanmış yamayı incele. Hiçbiri geçmezse seçim boş kalır. Sabit bir modelle başka görevlerden gelen kanıtlar deneme sırasını değiştirebilir. Her yama yeniden sınanır.
+
+16 GB M1 Pro'daki tek bir küçük görevde Qwen2.5-Coder 1.5B ile son üç koşu aynı doğrulanmış yamayı verdi. Ortanca süre **24,70 saniye**, dört çağrıdaki ortanca kullanım **12.087 yerel token** oldu. [Ara denemelerdeki başarısızlıklar ve deney tarifi](docs/experiments/strategy-trials.md).
+
+Web sitesi çalışmalarında işletme sahibinin yanıtları saklanır. MODAI eksik bilgileri sorar, yeni bölümün başlıklarını ve ürünlerle fiyatların eşleşmesini denetler.
+
+#### Siteyi Claude tasarlar, yerel model sürdürür
+
+[6.9 tasarım denemeleri](docs/experiments/design-intelligence.md)
 
 Komut ekranında `/model claude` yaz. MODAI, Claude Code oturumunu kullanır; API anahtarı gerekmez. Sonra "fırınım için bir web sitesi yap" de. MODAI hazır bir şablonla değil, bir sanat yönetimiyle başlar.
 
@@ -2180,7 +2220,7 @@ modai --semantic --code-map "calculate the shopping basket amount"
 
 İlk komut isimler, açıklamalar, kısa kod parçaları ve Türkçe/İngilizce kavramlarla arama yapar. İkincisi LM Studio'daki Nomic modelini kullanarak en fazla 32 adayı anlam benzerliğine göre yeniden sıralar. Model kullanılamazsa yerel sözcük araması sürer. Sonuçta dosya, satır, sembol ve arama yöntemi görünür. Tarama Python, JS ve TS ailesiyle ve proje grafiğinin sınırlarıyla kısıtlıdır.
 
-`--alternatives 2` veya `--alternatives 3` önceki adayların kullandığı yapıları sonraki yazıcıya bildirir. Python için yorum, biçim ve belge dizgesi farkları ayıklanarak sözdizimi ağacı karşılaştırılır. Diğer dosyalar bayt düzeyinde karşılaştırılır. Başarılı adayların aynı yapıyı tekrar ettiği saptanırsa süre elverdiğince en çok bir ek deneme yapılır. Bu yüzden iki aday isteği üç çalıştırma gerektirebilir. `comparison.json` içinde `distinct_structures` ve varsa `duplicate_of` alanlarına bak. Farklı kod yapıları aynı algoritmayı kullanabilir.
+`--alternatives 2` veya `--alternatives 3` önceki adayların kullandığı yapıları sonraki yazıcıya bildirir. Python için yorum, biçim ve belge dizgesi farkları ayıklanarak sözdizimi ağacı karşılaştırılır. Diğer dosyalar bayt düzeyinde karşılaştırılır. Farklı yamalar aynı yapıyı tekrar ederse süre elverdiğince en çok bir ek deneme yapılır. Tıpatıp aynı iki yama ve düşük bellek modu ek deneme başlatmaz. Bu yüzden iki aday isteği üç çalıştırma gerektirebilir. `comparison.json` içinde `distinct_structures` ve varsa `duplicate_of` alanlarına bak. Farklı kod yapıları aynı algoritmayı kullanabilir.
 
 #### Kalıcı görev kuyruğu
 

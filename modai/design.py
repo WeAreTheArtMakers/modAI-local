@@ -173,15 +173,20 @@ def unnamed_items(task: str) -> str:
 
 
 # Prices with two decimals or a currency, clock times and phone numbers: the facts a page must not make up.
-_PRICE = re.compile(r"(?<!\w)(?<!\d[.,])(?:[$€£₺]\s?\d{1,5}(?:[.,]\d{1,2})?|\d{1,5}[.,]\d{2}(?!\d|[.,]\d)"
+_PRICE = re.compile(r"(?<!\w)(?<!\d[.,])(?:\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\s?(?:TL|₺|€|USD|EUR|GBP|tl)(?!\w)"
+                    r"|[$€£₺]\s?\d{1,5}(?:[.,]\d{1,2})?|\d{1,5}[.,]\d{2}(?!\d|[.,]\d)"
                     r"(?:\s?(?:TL|₺|€|\$|£|USD|EUR|GBP|tl))?|\d{1,5}\s?(?:TL|₺|€|USD|EUR|GBP)\b)")
 _CLOCK = re.compile(r"(?<!\w)(?<!\d[.:])(?:[01]?\d|2[0-3])[:.][0-5]\d(?!\w|[.:]\d)")
 _PHONE = re.compile(r"(?<![\w+])\+?\d[\d ()-]{8,}\d(?!\w)")
 
 
+def price_digits(text: str) -> set[str]:
+    return {re.sub(r"[^\d]", "", price).lstrip("0") or "0" for price in _PRICE.findall(text)}
+
+
 def _figures(text: str) -> set[str]:
-    found = set()
-    for pattern in (_PRICE, _CLOCK, _PHONE):
+    found = price_digits(text)
+    for pattern in (_CLOCK, _PHONE):
         for match in pattern.findall(text):
             found.add(re.sub(r"[^\d]", "", match).lstrip("0") or "0")
     return found

@@ -556,3 +556,24 @@ def test_owner_fill_in_notes_count_as_placeholders(text, crude):
     """Observed (qwen2.5-coder 7B in the video take): "Note to self — Replace with actual notes." passed the checks."""
     from modai.quality.project import crude_placeholders
     assert bool(crude_placeholders(text)) is crude
+
+
+def test_prices_stay_with_their_named_item_even_when_both_numbers_are_known():
+    from modai.quality.project import unused_facts
+    task = "add specials\nFacts from the owner: fig tart 6,20, pear tart 5.40"
+    swapped = "<li>Fig tart 5.40</li><li>Pear tart 6.20</li>"
+    assert len(unused_facts(swapped, "", task)) == 2
+    assert unused_facts("<li>Fig tart 6.20</li><li>Pear tart</li>", "", task) == ["pear tart 5.40"]
+    assert not unused_facts("<li>Fig tart €6.20</li><li>Pear tart 5,40</li>", "", task)
+    assert unused_facts("<li>Pear tart 5.40</li>", "", task) == ["fig tart 6,20"]
+
+
+def test_grouped_prices_and_short_names_are_checked_in_new_cards():
+    from modai.quality.project import unused_facts
+    task = "add treatments\nFacts from the owner: gum care 1,500 TL, night guard 2,800 TL"
+    shown = ("<li><span>1.500 <small>TL</small></span>Gum care</li>"
+             "<li><strong>Night guard</strong> 2800 TL</li>")
+    assert not unused_facts(shown, "", task)
+    assert unused_facts(shown.replace("Gum care", "Home care"), "", task) == ["gum care 1,500 TL"]
+    assert design.invented_facts("Night guard 2,900 TL", task) == ["2,900 TL"]
+    assert not design.invented_facts("Night guard 2800 TL", task)

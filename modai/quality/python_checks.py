@@ -1,8 +1,32 @@
 """Bounded source checks on changed Python files, without importing project code."""
 import ast
+from collections import Counter
 from pathlib import Path
 
 from modai.security import sensitive_path
+
+
+def unreachable_statements(source: bytes) -> Counter:
+    """Fingerprint statements after unconditional exits within a single Python suite."""
+    result = Counter()
+    if len(source) > 512_000:
+        return result
+    try:
+        for parent in ast.walk(ast.parse(source)):
+            for field in ("body", "orelse", "finalbody"):
+                suite = getattr(parent, field, None)
+                if not isinstance(suite, list):
+                    continue
+                terminated = False
+                for statement in suite:
+                    if terminated:
+                        result[(getattr(parent, "name", ""), ast.dump(statement))] += 1
+                    elif isinstance(statement, (ast.Return, ast.Raise, ast.Continue, ast.Break)):
+                        terminated = True
+    except (ValueError, SyntaxError, RecursionError):
+        # The normal syntax gate covers invalid candidates. The base can be broken.
+        return Counter()
+    return result
 
 
 def inspect_python(workspace: Path, paths: list[str], profile: str) -> tuple[list[str], list[str]]:

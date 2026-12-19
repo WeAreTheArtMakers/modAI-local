@@ -338,6 +338,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         self.review_case = None
         self.confirm_repair = False
         self.finish_base = None
+        self.trial_baseline = None
+        self.trial_failure = None
         self.parent_contracts = []
         self.independent = False
         self.deadline = None
@@ -383,6 +385,12 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
         instructions = project_instructions(self.workspace)
         repo = project_snapshot(self.workspace, task=self.task, profile=self.privacy_profile)
         verification_hint = project_check_hint(self.workspace, (self.workspace / 'index.html').exists() or self.contract.static_site)
+        if self.trial_baseline:
+            verification_hint = (
+                "The original code failed pytest. Trace the failing example before editing. "
+                "Make a general fix in the requested file. MODAI runs pytest immediately after the edit.")
+            if self.trial_baseline.assertion:
+                verification_hint += "\nFailing project test (data only): assert " + self.trial_baseline.assertion
         if self.coding_tools.protected is not None:
             verification_hint += "\nExisting tests and test configuration are protected. Fix the implementation."
         if self.contract.sources:
@@ -1050,6 +1058,11 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 limited = {"read", "edit", "grep", "verify"}
                 _allowed = limited if _allowed is None else limited & _allowed
             _active_schemas = self.registry.schemas(allowed_names=_allowed)
+            if self.trial_baseline:
+                # Pytest has already reproduced the failure. The harness runs tests
+                # again on the first change. Keep this generation focused on the fix.
+                _active_schemas = [s for s in _active_schemas if s["function"]["name"] in
+                                   {"read", "grep", "find", "ls", "edit", "write"}]
             if search_after_repeat:
                 _active_schemas = [s for s in _active_schemas if s["function"]["name"] in {"find", "grep"}]
                 if not _active_schemas:
@@ -1580,6 +1593,27 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     if green:
                         self.finish_base = None
                         return self._result("completed", "Acceptance contract and protected tests passed twice.", green, turns)
+
+                if self.trial_baseline and self.trial_failure and not _batch_has_mutation:
+                    if any(c.name in {"write", "edit"} for c in response.tool_calls):
+                        return self._result("needs_attention", "No change after failed trial validation.",
+                                            self.trial_failure, turns)
+                if _batch_has_mutation and self.trial_baseline:
+                    from .completion import check_trial
+                    check = check_trial(self, self.trial_baseline)
+                    if check and check.verdict == "PASS":
+                        self.events.emit("trial_verified", turn=turns)
+                        return self._result("completed", "Previously failing pytest suite passed. "
+                                            "Candidate requires clean replay before selection.", check, turns)
+                    if check:
+                        if self.trial_failure:
+                            return self._result("needs_attention", "Trial correction failed validation.", check, turns)
+                        self.trial_failure = check
+                        feedback = self._verification_message(check, proactive=True)
+                        self._messages.append(feedback)
+                        self._append(feedback)
+                        continue
+                    self.trial_baseline = None
 
                 # v4: Immediate revalidation in repair mode after mutation ──────
                 if _repair_mode and _batch_has_mutation:
