@@ -130,6 +130,8 @@ def promote(source, run_dir, state, profile):
     archive.sync(run_dir, verified=True)
     from .patch_memory import promote_repair
     promote_repair(archive, run_dir, state)
+    from .guard_memory import remember as remember_guards
+    remember_guards(archive, run_dir, state)
     from .step_memory import remember as remember_steps
     remember_steps(archive, run_dir, state)
     if "discovery" in state:

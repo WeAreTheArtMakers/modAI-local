@@ -92,7 +92,7 @@ def switch(state, root, settings, probe, deadline, *, clean_session, sleep=time.
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         return False
     report.update(status="switched", guard=state.pop("inference_guard", {}),
-                  metrics=state.get("metrics", {}), file_bytes=size)
+                  metrics=state.get("metrics", {}), file_bytes=size, writer_identity=list(identity))
     plan.update(switched=True, reason="local_pressure_handoff")
     state.update(model=model_id, metrics={}, context_cap=min(2048, state.get("context_cap", 2048)),
                  cycles_left=state["cycles_left"] - 1, cycles_used=state.get("cycles_used", 0) + 1,

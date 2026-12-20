@@ -1,5 +1,7 @@
 """Explicit loopback-only clients for separately managed local engines."""
 
+import os
+
 import httpx
 from .lmstudio import ChatCompletions, _check
 
@@ -72,6 +74,14 @@ class StrataClient(LoopbackClient):
     prefix = "strata:"
     host = "http://127.0.0.1:8080"
     offline_hint = "Start Strata on 127.0.0.1:8080 and load a model before using --strata-models."
+
+    def __init__(self, model, timeout, *, transport=None):
+        port = os.environ.get("MODAI_STRATA_PORT", "8080")
+        if not (1 <= len(port) <= 5 and port.isascii() and port.isdecimal() and 1 <= int(port) <= 65535):
+            raise ValueError("MODAI_STRATA_PORT must be a port number from 1 to 65535")
+        self.host = f"http://127.0.0.1:{int(port)}"
+        self.offline_hint = f"Start Strata on 127.0.0.1:{int(port)} and load a model before using --strata-models."
+        super().__init__(model, timeout, transport=transport)
 
     def catalog(self, rows):
         result = {}

@@ -12,19 +12,20 @@ def test_cache_matches_direct_routing(tmp_path):
     src = tmp_path / "routes.cpp"
     src.write_text(r"""
 #include "expert_cache.hpp"
+#include "head_tiles.hpp"
 #include <assert.h>
 int main() {
     for (int width=0; width<=6; ++width) {
         ExpertCache c(width);
-        int slots[256]={}, ids[512], hits=0;
+        int slots[256]={}, ids[1536], hits=0;
         unsigned seed=135;
         for (int turn=0; turn<4000; ++turn) {
             int layer=turn%40;
-            int n=turn%91==0 ? 512 : turn%5==0 ? 192 : 8;
+            int n=turn%79==0 ? 1536 : turn%91==0 ? 512 : turn%5==0 ? 192 : 8;
             bool want[256]={}, used[256]={};
             for (int i=0; i<n; ++i) {
                 seed=seed*1664525u+1013904223u;
-                ids[i]=n==512 ? i%256 : i<3 ? 5 : seed>>24;
+                ids[i]=n>=512 ? i%256 : i<3 ? 5 : seed>>24;
                 want[ids[i]]=true;
             }
             int unique=c.plan(layer,ids,n);
@@ -47,6 +48,36 @@ int main() {
         }
         assert(width ? hits>0 : !hits);
     }
+    PrefillPolicy policy;
+    assert(policy.target==64);
+    for (int j=0; j<3; ++j) policy.observe(20,0,1440);
+    assert(policy.target==192 && policy.chunk(169,169)==169);
+    policy.observe(14,0,740);
+    assert(policy.target==128);
+    policy.observe(13,1,1024);
+    assert(policy.target==96);
+    policy.observe(17,64,1900);
+    assert(policy.target==64);
+    for (int n=1; n<=2048; ++n) {
+        int pos=0;
+        while (pos<n) {
+            policy.observe(19, pos%113==1 ? 900 : 0,1300);
+            int group=policy.chunk(n-pos,128);
+            assert(group>0 && group<=128 && group<=policy.target && pos+group<=n);
+            pos+=group;
+        }
+        assert(pos==n);
+    }
+    policy.observe(-1,-1,2000);
+    assert(policy.target==64 && !policy.chunk(25,193));
+    size_t bytes=0, logits=0;
+    for(int first=0; first<HeadTiles::rows; first+=HeadTiles::block) {
+        auto t=HeadTiles::at(first);
+        assert(t.input==bytes && t.output==logits && t.bytes<=HeadTiles::scratch && t.rows>0);
+        bytes+=t.bytes; logits+=t.rows*sizeof(float);
+    }
+    assert(bytes==size_t(248320)*2176 && logits==248320*sizeof(float));
+    try { HeadTiles::at(1); assert(false); } catch(const std::invalid_argument&) {}
     int old=1, hot[]={2,2,2};
     ExpertCache c(1);
     c.plan(0,&old,1);

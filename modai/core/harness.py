@@ -652,6 +652,12 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
 
     def _prompt(self, schemas):
         messages = self._with_context(schemas)
+        if getattr(self, "guard_hint", None) and not self.coding_tools.mutated_paths:
+            from .context import estimated_tokens
+            hint = {"role": "user", "content": "Optional verified strategy. " + self.guard_hint}
+            if estimated_tokens([*messages, hint]) + estimated_tokens(schemas) <= (
+                    self.context.max_tokens - self.context.reserve_tokens):
+                messages = [*messages, hint]
         if getattr(getattr(self, "runtime", None), "provider", "") == "cloud":
             messages = elide_stale_bodies(messages)
         transfer = getattr(self, "transfer", None)
@@ -1077,6 +1083,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 from .ssd_edit import insertion, prompt as insertion_prompt
                 self.ssd_insert_plan = insertion(self, _active_schemas)
                 self.insertion_task = self.task
+                if getattr(self, "guard_hint", None):
+                    self.insertion_task += "\nOptional verified strategy. " + self.guard_hint
                 if getattr(self, "rotation_hint", None):
                     self.insertion_task += "\nOptional strategy: " + self.rotation_hint
             skill_tokens = sum(len(m['content']) // 4 for m in self.skill_messages.values())

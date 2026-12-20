@@ -16,9 +16,10 @@
   "backend": "metal",
   "env": {
     "STRATA_METAL_STREAM": "0",
+    "MODAI_DENSE_STREAM": "1",
     "STRATA_HC_Q8": "0",
     "STRATA_PREFILL_CPU_SHARE": "0",
-    "STRATA_METAL_PROMPT_CHUNK": "64",
+    "STRATA_METAL_PROMPT_CHUNK": "192",
     "STRATA_SSD_KEEPALIVE": "0",
     "STRATA_WINDOW_WARM": "0",
     "STRATA_METAL_KEEPALIVE_MS": "0",
