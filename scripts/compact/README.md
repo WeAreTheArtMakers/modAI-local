@@ -1,4 +1,4 @@
-# Adaptive Prefill · Metal lab for MODAI 6.19
+# Adaptive dense weights · Metal lab for MODAI 6.20
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one greedy, text-only slot and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
@@ -42,10 +42,10 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-619-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-620-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 export MODAI_STRATA_PORT=18089
-python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT"
+python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 512
 ```
 
 ## Run locally with supervision
@@ -61,6 +61,31 @@ HOME="$RUN/home" OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=2 \
 ```
 
 Once loading and paging have settled, use `MODAI_STRATA_PORT=18089 modai --readiness --model strata:qwen4-35b-a3b-compact` from another terminal. Auto Mode repeats this check on its own. End the server with Ctrl+C after the test.
+
+## Adaptive dense weights
+
+The cache belongs to a single immutable model window. It operates on dense weight bytes before uploading each synchronous segment. Only blocks of at least 1 MiB that were read during an earlier pass qualify. Slots hold up to 4 MiB. The file offset and exact byte count must both match. Expert weights, the vocabulary projection, PLE, model responses and KV state use separate paths.
+
+Set `--dense-cache-mib` during staging. This is a ceiling in multiples of 4 MiB between 0 and 2048. Start at 512 or lower. Use 0 as the streaming control. Restart the disposable server after changing the configuration. The setting requires both dense streaming and head tiling. It never changes the model precision or context window.
+
+- The allowance starts at zero. Three quiet samples can add 64 MiB. A reclaimable-page estimate based on free and inactive pages further limits the allowance to half the headroom above 12% and at most one sixteenth of managed memory. This estimate differs from the system pressure percentage.
+- A small paging burst or headroom below 14% halves the allowance. A reading below 13%, 64 or more swap-out pages/s, missing data or stale samples reset it. Each decision applies at a synchronous boundary. The external readiness and cancellation guards remain active.
+- The first 32 MiB can borrow the last quarter of the existing 128 MiB staging allocation. If a segment needs that space, the cache invalidates the aliases before writing and stops borrowing for that window. Additional slots use volatile Mach pages. When a page is missing, MODAI drops the volatile tier, reads from the file and holds off new volatile admissions for four passes.
+- `reserved` includes the borrowed slots. It measures logical capacity in use. The OS decides physical residency. A hit always copies into the same staging range before Metal dispatch. A reset releases the volatile allocations and makes borrowed space reusable.
+
+Inspect a lab log locally after a run with `modai --strata-cache-report "$RUN/native.log"`. Keep one log per comparison. The reader accepts a regular file up to 64 MiB and counts complete dense and timing pairs, including readiness. A cancellation can leave completed steps in the log. Check Auto Mode’s delivery status separately. For an uncached control set `MODAI_DENSE_CACHE_MIB` to `"0"` in the staged configuration.
+
+### Reproduce the small byte comparison
+
+On macOS, use the exact conversion described above. The fixed range begins at byte 25,559,040 in that file, at the start of `blk.0.attn_qkv.weight`. A different conversion can put unrelated bytes there. The program reads the same 16 MiB in five passes with a 0 MiB and a 16 MiB allowance. It verifies every block against a separate direct read. The final pass forces the allowance to zero.
+
+```bash
+c++ -isystem "$(xcrun --show-sdk-path)/usr/include/c++/v1" -O2 -std=c++17 \
+  "$LAB/dense_probe.cpp" -o "$RUN/dense-probe"
+"$RUN/dense-probe" "$MODEL/metal/compact/Compact.gguf"
+```
+
+Expected logical reads are 80 MiB and 48 MiB respectively, excluding reference reads. This exercises admission, reuse and eviction under controlled budgets. It does not load the model or predict generation speed.
 
 ## Adaptive Prefill
 
@@ -80,4 +105,4 @@ The reader starts with a 192 MiB/s ceiling. It observes read throughput, a Mach 
 
 For the pinned Q8_0 output matrix the lab processes 4,096 vocabulary rows at a time in 8.5 MiB, then runs the original global argmax over all 248,320 logits. A separate 128 MiB buffer stages the dense weights used in each synchronous segment. The original GGUF remains mapped. These numbers bound two scratch areas only. Streaming trades additional reads per token for a smaller active weight set and may be slower on your machine. Keep the model files immutable during a run.
 
-In the generated configuration, set `MODAI_DENSE_STREAM` to `"0"` for mapped dense weights, or `MODAI_HEAD_TILES` to `"0"` to disable both experiments. Count dense and head reads separately from expert reads when assessing total I/O. The lab can still put a 16 GB machine under severe swap pressure. See the [trial report](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.19.0/docs/experiments/adaptive-prefill.md) before running it.
+In the generated configuration, set `MODAI_DENSE_STREAM` to `"0"` for mapped dense weights, or `MODAI_HEAD_TILES` to `"0"` to disable both experiments. Count dense and head reads separately from expert reads when assessing total I/O. The lab can still put a 16 GB machine under severe swap pressure. See the [trial report](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.20.0/docs/experiments/dense-weights.md) before running it.

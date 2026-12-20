@@ -1,0 +1,116 @@
+// Exercise the same admission, eviction and read path used by the Metal window.
+#include "dense_cache.hpp"
+#include <cassert>
+#include <limits>
+#include <string>
+using namespace modai_dense;
+
+struct ModelPage {
+    static inline bool purged = false, refuse = false;
+    std::vector<unsigned char> data;
+    bool save(const void* from, size_t n) {
+        if (refuse) return false;
+        data.resize(n);
+        std::memcpy(data.data(), from, n);
+        return true;
+    }
+    bool load(void* to, size_t n) {
+        if (purged) return false;
+        assert(data.size() == n);
+        std::memcpy(to, data.data(), n);
+        return true;
+    }
+};
+
+int main() {
+    assert(ceiling(nullptr)==0 && ceiling("0")==0 && ceiling("512")==512*MiB);
+    assert(ceiling("2048")==2048*MiB);
+    for (const char* raw : {"", "3", "-4", " 4", "+4", "8.0", "2049", "2052", "10240", "4x"}) {
+        try { ceiling(raw); assert(false); } catch (const std::invalid_argument&) {}
+    }
+    Budget b;
+    const auto total = uint64_t(16)<<30;
+    auto sample=[&](int percent=20, double swap=0, bool stale=false) {
+        b.observe(percent,swap,total,stale);
+    };
+    sample(); sample(); assert(!b.bytes);
+    sample(); assert(b.bytes == 64*MiB);
+    for (int i=0;i<100;i++) sample();
+    assert(b.bytes>512*MiB && b.bytes <= total/16 && b.bytes<=total/200*8);
+    sample(14); assert(b.bytes<=total/200*2);
+    size_t before=b.bytes; sample(14,1); assert(b.bytes && b.bytes<=before/2);
+    sample(18,64); assert(!b.bytes);
+    for (int i=0;i<6;i++) sample();
+    sample(20,0,true); assert(!b.bytes && !b.quiet);
+    for (int i=0;i<3;i++) sample();
+    sample(-1,0); assert(!b.bytes);
+    for (int i=0;i<3;i++) sample();
+    sample(20,std::numeric_limits<double>::quiet_NaN()); assert(!b.bytes);
+    Cache<ModelPage> c;
+    c.configure(block);
+    Stats st;
+    c.resize(2*block,st);
+    std::vector<unsigned char> out(block,0);
+    int reads=0;
+    auto read=[&](size_t off, size_t n, void* dest) {
+        ++reads;
+        std::memset(dest, int(1+off/block), n);
+    };
+    auto fetch=[&](size_t offset=0, size_t n=block) {
+        out[0]=out[n-1]=0;
+        c.fetch(offset,n,out.data(),read,st);
+        assert(out[0]==1+offset/block && out[n-1]==out[0]);
+    };
+    c.begin(); fetch(); fetch(); assert(reads==2 && !c.reserved());
+    c.begin(); fetch(); fetch(block); assert(c.reserved()==block);
+    c.begin(); fetch(block); fetch(); fetch(0,MiB);
+    assert(reads==6 && st.hits==1 && st.saved==block && st.peak==block);
+    // A discarded block or a failed allocation must never supply a hit.
+    ModelPage::purged=true; ModelPage::refuse=true;
+    fetch(); assert(reads==7 && st.lost==1 && !c.reserved() && !st.failed);
+    for (int i=0;i<4;i++) c.begin();
+    fetch(); assert(reads==8 && st.failed==1);
+    ModelPage::purged=false; ModelPage::refuse=false;
+    for (int i=0;i<4;i++) c.begin();
+    bool caught=false;
+    try {
+        c.fetch(0,block,out.data(),[](size_t,size_t,void*) {throw std::runtime_error("interrupted");},st);
+    } catch (const std::runtime_error&) { caught=true; }
+    assert(caught && !c.reserved());
+    fetch(); assert(reads==9 && c.reserved()==block);
+    c.resize(0,st); assert(st.dropped==2 && c.reserved()==0);
+    fetch(); assert(reads==10);
+    Cache<ModelPage> off;
+    off.configure(0); off.resize(block,st);
+    for (int i=0;i<3;i++) { off.begin(); off.fetch(0,block,out.data(),read,st); }
+    assert(!off.reserved() && reads==13);
+    Cache<ModelPage> staged;
+    std::vector<unsigned char> scratch(block*4, 0);
+    staged.configure(block*2);
+    staged.lend(scratch.data(), scratch.size());
+    staged.resize(2*block, st);
+    for(int i=0;i<2;i++) {
+        staged.begin();
+        staged.protect(3*block, st);
+        staged.fetch(0,block,scratch.data(),read,st);
+        staged.fetch(block,block,scratch.data()+block,read,st);
+    }
+    assert(scratch[3*block]==1 && scratch[3*block-1]==0 && reads==17);
+    ModelPage::purged=true;
+    staged.fetch(block,block,scratch.data(),read,st);
+    staged.fetch(0,block,scratch.data(),read,st);
+    assert(reads==18 && scratch[0]==1 && staged.reserved()==block);
+    staged.protect(3*block+1,st);
+    assert(!staged.reserved());
+    scratch[3*block]=99;
+    staged.fetch(0,block,scratch.data(),read,st);
+    assert(scratch[0]==1 && scratch[3*block]==99 && reads==19);
+#ifdef __APPLE__
+    // A real Mach page can be reclaimed at any time. A hit must be exact.
+    Page page;
+    std::vector<unsigned char> source(block);
+    for (size_t i=0;i<block;i++) source[i]=i%251;
+    assert(page.save(source.data(),block));
+    if (page.load(out.data(),block)) assert(out==source);
+#endif
+}

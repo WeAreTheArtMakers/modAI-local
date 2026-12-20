@@ -1,5 +1,6 @@
 #pragma once
 #include "adaptive.hpp"
+#include "dense_cache.hpp"
 #include "prefill.hpp"
 #include "interrupt.hpp"
 #include <chrono>
@@ -9,6 +10,7 @@
 class MetalPacer {
     using Clock = std::chrono::steady_clock;
     AdaptiveStream policy;
+    modai_dense::Budget dense;
     PrefillPolicy prefill;
     Clock::time_point batch_start{};
     size_t batch_bytes = 0;
@@ -26,6 +28,10 @@ class MetalPacer {
     bool sampled = false;
     const mach_port_t host = mach_host_self();
 public:
+    size_t dense_budget() const {
+        if (!sampled || Clock::now() - last > std::chrono::seconds(10)) return 0;
+        return dense.bytes;
+    }
     int target() const {
         if (!sampled || Clock::now() - last > std::chrono::seconds(10)) return 64;
         return prefill.target;
@@ -48,17 +54,20 @@ public:
         mach_msg_type_number_t n = HOST_VM_INFO64_COUNT;
         const double speed = elapsed > 0 ? bytes / (1048576.0 * elapsed) : 0;
         int available = -1;
+        uint64_t managed = 0;
         double swap = -1;
         if (host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vm, &n) == KERN_SUCCESS) {
             // This is a reclaimable-page estimate, separate from memory_pressure -Q.
             const uint64_t reclaim = uint64_t(vm.free_count) + vm.inactive_count;
             const uint64_t total = reclaim + vm.active_count + vm.wire_count + vm.compressor_page_count;
             if (total) available = int(100 * reclaim / total);
+            managed = total * vm_page_size;
             if (sampled && vm.swapouts >= swapouts) swap = double(vm.swapouts - swapouts) / dt;
             swapouts = vm.swapouts;
         }
         if (sampled || available < 0) policy.observe(speed, available, swap);
         prefill.observe(available, swap, speed);
+        dense.observe(available, swap, managed, !sampled || dt > 10);
         fprintf(stderr, "MODAI stream: rate=%d read=%.1f reclaim=%d swap=%.1f\n",
                 policy.rate, speed, available, swap);
         if (swap >= 64 || available < 10) {
