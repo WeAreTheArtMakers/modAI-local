@@ -165,9 +165,9 @@ def test_ssd_cooldown_is_scoped_to_noncritical_owned_process(monkeypatch, free, 
         assert cooldown.call_args.args[0] is client._process
         assert cooldown.call_args.kwargs["deadline"] == guard.started + 10
         first = cooldown.call_args.kwargs["receipt"]
-        assert first is guard.record["generation"]
-        guard.loading = True
+        assert first is guard.record["loading"]
+        guard.loading = False
         assert guard._cool_ssd(snap, thermal)
-        assert cooldown.call_args.kwargs["receipt"] is guard.record["loading"]
+        assert cooldown.call_args.kwargs["receipt"] is guard.record["generation"]
         assert cooldown.call_args.kwargs["receipt"] is not first
     client._process = None

@@ -81,4 +81,22 @@ A USB exFAT SSD received both real GGUF shards (23,396,782,368 bytes). Copy and 
 
 The registry in `~/.modai/model-folders.json` stores only explicitly selected paths and disk identifiers. On macOS, mounted volumes under `/Volumes` must supply a matching volume UUID. Removing an entry leaves the drive intact. Reconnect at the same mount path or register its new folder. For manual copy, use the first GGUF v3 shard. A staged copy stays hidden from discovery and a failed verification prevents publication. Always eject through macOS after closing active model sessions.
 
-Project Auto Mode can suspend its own SSD child briefly on transient swap pressure. A cooldown lasts at most 24 seconds, with two attempts per guard record. The wall clock keeps running. Critical heat and low free memory still stop the call. Default admission waits up to six minutes. With `--resume-automatically`, a project can wait for capacity within its original task deadline. The shell reports changing pressure and saves the last capacity reading.
+Project Auto Mode can suspend its own SSD child briefly on transient swap pressure. A cooldown lasts at most 24 seconds. Loading and generation each have two pauses per process. The wall clock keeps running. Critical heat and low free memory still stop the call. Default admission waits up to six minutes. With `--resume-automatically`, a project can wait for capacity within its original task deadline. The shell reports changing pressure and saves the last capacity reading. Up to eight earlier guard records survive a restart.
+
+### Project trial on MODAI itself
+
+An isolated checkout of `02b4167` reproduced a defect in direct model selection. Selecting a continuation GGUF such as `model-00002-of-00002.gguf` was accepted. A regression test failed before the fix. The release checks the shard number before loading and covers invalid shard counts, mixed case, and non-padded numbers. The release fix was written independently of the Qwen trial.
+
+For the trial, the model received the target function, insertion line and expected behavior. This measures a specified repair, not autonomous discovery. The checkout contained the failing regression test, with no implementation hints in project memory. Use a trusted, clean test checkout at that revision with the regression test added before running this command.
+
+```bash
+modai --metal --ssd --gguf "$MODEL" --num-ctx 2048 --expert-cache-mib 512 \
+  --auto-mode --mode solo --resume-automatically --max-hours 1 --model-timeout 480 \
+  --allow-write --trust-project-commands --no-internet --no-project-memory \
+  --no-visual-review --cycles 2 \
+  "Edit only modai/models/llamacpp.py. Fix identifier(value). Insert before line 45 a check using re that raises ValueError for a non-first GGUF shard like model-00002-of-00002.gguf. Accept the first shard and unsplit files. Use path.name."
+```
+
+With a 512 MiB expert cache and automatic resume the project runner uses a single CPU worker, no busy polling and one token per physical microbatch. It waits for three quiet readings after startup. A Mac reporting fair thermal conditions also needs three idle readings before launch. For a single explicit Python insertion, the offline runner can send only the relevant function and task. The normal edit policy, protected tests and clean delivery checks still apply. Invalid or truncated output is rejected.
+
+The USB SSD and internal SSD both reached 42 offloaded layers and reported direct expert I/O. At 2,048 tokens the USB SSD started in 24.591 s. An internal SSD load took 8.932 s. In that internal trial the monitor observed 9,932 swap-out pages/s and paused the session before a usable edit. These individual starts used different system loads. They do not measure sustained inference speed. A subsequent smaller prefill also hit pressure. Treat the profile as experimental on a busy 16 GiB Mac and count a repair only after its patch passes an independent replay.
