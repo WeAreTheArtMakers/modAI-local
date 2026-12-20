@@ -108,6 +108,17 @@ class VerificationPhase:
                                                excluded.union(remembered), limit=4 - len(remembered))
             if priority:
                 options["priority"] = priority
+        memory = getattr(self, "patch_memory", None)
+        signature = memory.signature(changed) if memory else None
+        if memory and memory.rejected(signature):
+            from modai.quality.project import CheckResult, VerificationReport
+            rejection = CheckResult("repeated_patch", "FAIL", [
+                "This exact candidate already failed a protected pytest test on this revision. "
+                "Change the implementation. Tests were not rerun."])
+            report = VerificationReport("FAIL", [rejection], 0, changed)
+            self.session.append({"type": "verification", "report": report.as_dict()})
+            self.events.emit("verification_finished", **report.as_dict())
+            return report
         report = self.verifier.verify(changed, **options)
         if getattr(self, "transfer", None) and changed and report.verdict == "PASS":
             from .transfer import validate_candidate
@@ -270,6 +281,8 @@ class VerificationPhase:
                 saved = experience.remember(report.checks)
                 if saved:
                     self.events.emit("test_failure_learned", associations=saved)
+            if memory and check.verdict == "PASS":
+                memory.observe(signature, changed, report)
         if (self.coding_tools.checkpoints and not self.independent and report.verdict == "PASS"
                 and any(c.verdict == "PASS" and c.name in {"acceptance", "pytest", "go test", "cargo test", "browser_quality",
                                                              "npm test", "pnpm test", "yarn test", "bun test"}

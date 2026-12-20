@@ -80,6 +80,8 @@ def test_route_by_scope_preserves_evidence_and_risk():
 
 
 def test_strata_routes_by_local_id(monkeypatch):
+    efforts = []
+
     def serve(req):
         assert req.url.host == "127.0.0.1" and req.url.port == 8080
         assert "authorization" not in req.headers
@@ -92,6 +94,7 @@ def test_strata_routes_by_local_id(monkeypatch):
                 {**text, "id": "cold", "status": {"value": "unloaded"}}]})
         assert req.url.path == "/v1/chat/completions" and json.loads(req.content)["model"] == "test"
         assert json.loads(req.content)["max_tokens"] == 80
+        efforts.append(json.loads(req.content).get("reasoning_effort"))
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "OK"}}]})
     client = local_client(SimpleNamespace(model_timeout_seconds=2), "strata:test")
     assert isinstance(client, StrataClient)
@@ -100,6 +103,9 @@ def test_strata_routes_by_local_id(monkeypatch):
     with client.http:
         assert client.list()["models"] == [{"model": "strata:test", "context": 4096, "output": 80}]
         assert client.chat(model="strata:test", messages=[], options={})["message"]["content"] == "OK"
+        for think in (False, True):
+            client.chat(model="strata:test", messages=[], options={}, think=think)
+        assert efforts == [None, "none", None]
         with pytest.raises(ValueError):
             client.show("strata:other")
 
