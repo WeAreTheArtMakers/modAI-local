@@ -1,0 +1,241 @@
+--- a/engine/metal/probe/window_probe.cpp
++++ b/engine/metal/probe/window_probe.cpp
+@@ -1,3 +1,5 @@
++#include "../src/engine/interrupt.hpp"
++#include <iostream>
+ // metal/probe/window_probe.cpp - the Metal decode window on its own: Window::init and a few windows of one token, without the engine around it.
+ //
+ //   window_probe <model-metal.gguf> [tokens N] [--ple <model.gguf>]        (built with the same -DSTRATA_GEOMETRY_FILE as the model)
+@@ -38,6 +40,7 @@
+ }  // namespace strata::metal_engine
+
+ int main(int argc, char** argv) {
++    if (argc > 1 && std::string(argv[1]) == "--serve") { ++argv; --argc; }
+     if (argc < 2) { std::fprintf(stderr, "usage: window_probe <model-metal.gguf> [tokens N]\n"); return 2; }
+     int n = argc > 2 && argv[2][0] >= '0' && argv[2][0] <= '9' ? std::atoi(argv[2]) : 4;
+     setenv("STRATA_METAL_STREAM", "0", 1);
+@@ -73,8 +76,9 @@
+     int64_t nv = 0;
+     void* w = strata::metal_engine::window_create();
+     const auto t0 = std::chrono::steady_clock::now();
+-    if (!strata::metal_engine::window_init(w, strata::core::kCompiledGeometry, ss, 8, 4096, &nv, err)) { std::printf("init failed: %s\n", err.c_str()); return 3; }
++    if (!strata::metal_engine::window_init(w, strata::core::kCompiledGeometry, ss, 8, 2048, &nv, err)) { std::printf("init failed: %s\n", err.c_str()); return 3; }
+     std::printf("window_probe: init ok, vocabulary %lld, %.0f ms\n", (long long) nv, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
++#include "solo.inc"
+     std::vector<int32_t> toks = {1, 2, 3, 4, 5, 6, 7, 8};
+     int32_t out[8] = {};
+     for (int i = 0; i < n; ++i) {
+--- a/engine/metal/src/engine/prompt_chain.inc
++++ b/engine/metal/src/engine/prompt_chain.inc
+@@ -765,7 +765,7 @@
+             return h;
+         });
+     }
+-    const double g = cx_->run(ds);
++    const double g = sx_on_ ? staged(ds, nT, true) : cx_->run(ds);
+     b.gpu_ms += 1000.0 * g;
+     hp_ = 1 - hp_;
+     // the host side of the commit: the PLE history (the last 9 normalized rows) and the n-gram context
+--- a/engine/metal/src/engine/window.cpp
++++ b/engine/metal/src/engine/window.cpp
+@@ -1,3 +1,4 @@
++#include "metal_pacer.hpp"
+ // metal/src/engine/window.cpp - the decode window on Metal: Verifier::init/run/commit's Metal side (the one backend
+ // hook, src/core/verify.cpp under STRATA_GPU_METAL).  Everything above it - the decode loop, MTP control, the serve
+ // protocol, the PLE table reads, the file tier - is the shared host code.
+@@ -525,6 +526,13 @@
+     int lmm_ = -1;   // q4m_mm.metal (the prompt chunk's .strata expert GEMMs), compiled with sk_codes.metal and q4m_moe.metal
+     mtl::Buffer sx4_, sxd_, sxr_, sgu_, sxp_xr_, sxp_gu_, sxp_act_, sxp_ye_, sxp_g_, sxg_;   // sxp_*: the prompt chunk's scratch
+     int sxp_rows_ = 0;
++    struct SxDescH { uint64_t off; int32_t gu, dn, dn_off, body; };
++    struct Row { size_t offset, size; };
++    std::vector<Row> routed_;
++    size_t stride_ = 0;
++    std::unique_ptr<FILE, decltype(&std::fclose)> sx_reader_{nullptr, std::fclose};
++    uint64_t sx_base_ = 0;
++    double staged(const std::vector<mtl::Dispatch>& ds, int rows, bool prompt);
+     void* sx_map_ = nullptr;
+     size_t sx_len_ = 0;
+     bool sx_open(const std::string& path, int layers, mtl::Buffer& b4, mtl::Buffer& bd, void*& map, size_t& len, std::string& err);
+@@ -628,7 +636,7 @@
+     mtl::Buffer predL_, predL2_;     // 48 x MAXT x 512: layer l + 1's (l + 2's) router logits from layer l's FFN input
+     int seg_T_ = 0;
+     bool stream_arena(std::string& err);
+-    double run_ds(Cached& c);
++    double run_ds(Cached& c, int rows);
+     // prompts on the matrix units (prompt_chunk below)
+     struct PromptGemm;
+     PromptGemm* pg_ = nullptr;
+@@ -825,7 +833,7 @@
+ // The routed experts of a Qwen4 .strata file: the header's section table (no zstd: the manifest is not needed), the expert directory
+ // (Section 3, 32-byte entries, [layer * n_expert + expert]) as the descriptor table of q4m_moe.metal, Section 4 mapped and wrapped.
+ bool Window::sx_open(const std::string& path, int layers, mtl::Buffer& b4, mtl::Buffer& bd, void*& map, size_t& len, std::string& err) {
+-    struct SxDescH { uint64_t off; int32_t gu, dn, dn_off, body; };
++
+     std::FILE* fp = std::fopen(path.c_str(), "rb");
+     if (!fp) { err = "metal window: cannot open the .strata experts file " + path; return false; }
+     uint8_t hdr[4096];
+@@ -865,13 +873,27 @@
+     ::close(fd);
+     if (map == MAP_FAILED) { map = nullptr; err = "metal window: mmap of the experts of " + path + " failed"; return false; }
+     len = (size_t) bl[4];
+-    {   // read every page once so that no first token waits for the disk
+-        volatile uint8_t sink = 0;
+-        for (size_t o = 0; o < len; o += 16384) sink = sink + ((const uint8_t*) map)[o];
+-        (void) sink;
++    if (layers != G_NL || G_NL != 40 || want != 10240 || std::getenv("STRATA_PROMPT_KPROF")) {
++        err = "MODAI experiment requires a single Qwen4 compact trunk without MTP or profiling";
++        return false;
+     }
+-    b4 = cx_->wrap(map, len, (size_t) 8 << 20);
+-    if (b4.handle == nullptr) { err = "metal window: cannot wrap the experts of " + path + " as a Metal buffer"; return false; }
++    for (const auto& entry : d) {
++        if (entry.body < 1 || entry.body > 4194304 || entry.off > len ||
++                (size_t) entry.body > len - entry.off || entry.dn_off < 1 || entry.dn_off >= entry.body) {
++            err = "invalid Compact expert extent"; return false;
++        }
++        routed_.push_back({(size_t) entry.off, (size_t) entry.body});
++        stride_ = std::max(stride_, ((size_t) entry.body + 255) & ~size_t(255));
++    }
++    for (size_t i = 0; i < want; ++i) d[i].off = (i % NEXP_SX) * stride_;
++    sx_reader_.reset(std::fopen(path.c_str(), "rb"));
++    sx_base_ = fo[4];
++    if (!sx_reader_ || ::fcntl(fileno(sx_reader_.get()), F_NOCACHE, 1) < 0) {
++        err = "cannot open uncached expert reader"; return false;
++    }
++    b4 = cx_->alloc(stride_ * NEXP_SX);
++    std::fprintf(stderr, "MODAI compact: bounded staging %zu bytes, single slot, route first\n",
++                 stride_ * NEXP_SX);
+     bd = cx_->alloc(want * sizeof(SxDescH));
+     std::memcpy(bd.ptr, d.data(), want * sizeof(SxDescH));
+     std::fprintf(stderr, "strata metal: Qwen4 .strata experts from %s (%.2f GiB, %zu experts)\n", path.c_str(), len / 1073741824.0, want);
+@@ -943,7 +965,7 @@
+             madvise((uint8_t*) f_.map + head, tail - head, MADV_RANDOM);
+             W_ = cx_->wrap_ranges(f_.map, ranges);
+         } else {
+-            madvise(f_.map, f_.map_bytes, MADV_WILLNEED);
++            madvise(f_.map, f_.map_bytes, sx_on_ ? MADV_RANDOM : MADV_WILLNEED);
+             // the chunks of a model bigger than one Metal buffer overlap by the largest range bound at one offset: a tensor,
+             // or a layer's routed experts (gate, up and down, bound together at the first of them: moe_rebase)
+             size_t span = 0;
+@@ -960,7 +982,32 @@
+                 const uint64_t hi = std::max({g->offset + g->bytes, u->offset + u->bytes, d->offset + d->bytes});
+                 span = std::max<size_t>(span, hi - lo);
+             }
+-            W_ = cx_->wrap(f_.map, f_.map_bytes, span);
++            if (sx_on_) {
++                std::vector<size_t> boundaries;
++                for (const auto& item : f_.tensors) {
++                    const auto &t = item.second;
++                    if (t.offset % pg || t.offset > f_.map_bytes || t.bytes > f_.map_bytes-t.offset) {
++                        err = "invalid Compact tensor extent"; return false;
++                    }
++                    boundaries.push_back(t.offset);
++                }
++                std::sort(boundaries.begin(), boundaries.end());
++                std::vector<std::pair<size_t,size_t>> parts;
++                size_t start=0;
++                for (const size_t offset : boundaries) {
++                    if (offset-start >= (32u << 20)) {
++                        parts.push_back({start,offset});
++                        start=offset;
++                    }
++                }
++                parts.push_back({start,f_.map_bytes});
++                for (const auto& item : f_.tensors)
++                    for (const auto& range : parts)
++                        if (item.second.offset < range.second && item.second.offset + item.second.bytes > range.second) {
++                            err = "Compact tensor crosses a Metal range"; return false;
++                        }
++                W_ = cx_->wrap_ranges(f_.map, parts);
++            } else W_ = cx_->wrap(f_.map, f_.map_bytes, span);
+         }
+         if (W_.handle == nullptr) { err = "metal window: cannot wrap " + shard1 + " as a Metal buffer"; return false; }
+     }
+@@ -2000,7 +2047,7 @@
+         }
+         seg_T_ = Tn;
+         const double r0 = now_ms();
+-        last_gpu_ms_ = 1000.0 * run_ds(c);
++        last_gpu_ms_ = 1000.0 * run_ds(c, Tn);
+         {
+             static const int kt = std::getenv("STRATA_METAL_KPROF") ? std::atoi(std::getenv("STRATA_METAL_KPROF")) : 0;
+             static int seen = 0;
+@@ -2102,7 +2149,7 @@
+     cut_l_ = nullptr;
+     seg_T_ = Tn;
+     const double r0 = now_ms();
+-    last_gpu_ms_ = 1000.0 * run_ds(cw);
++    last_gpu_ms_ = 1000.0 * run_ds(cw, Tn);
+     tp_rg_ = now_ms() - r0;
+     last_n_disp_ = (int) ds.size();
+     return rows_ ? finish_rows(Tn, tokens, head, out, t0) : finish(Tn, tokens, pos0, head, out, t0);
+@@ -2279,7 +2326,67 @@
+     return true;
+ }
+
+-double Window::run_ds(Cached& c) {
++double Window::staged(const std::vector<mtl::Dispatch>& ds, int rows, bool prompt) {
++    // The actual router decides every active ID. No prediction or expert pruning.
++    if (rows <= 0 || rows > 64 || !sx_on_ || stream_ || rows_ || loop_adapter_wanted())
++        throw std::runtime_error("unsupported MODAI Compact staging mode");
++    const int* ids = prompt ? pb_.ids.as<int>() : ids_.as<int>();
++    static MetalPacer pace;
++    size_t begin = 0, reads = 0, bytes = 0;
++    double gpu = 0;
++    int current = -NEXP_SX;
++    auto flush = [&](size_t end) {
++        if (begin >= end) throw std::runtime_error("empty Compact graph segment");
++        std::vector<mtl::Dispatch> segment(ds.begin()+begin, ds.begin()+end);
++        gpu += prompt ? cx_->run(segment) : cx_->run_graph(segment);
++        begin = end;
++    };
++    for (size_t i=0; i<ds.size(); ++i) {
++        const auto& args=ds[i].args;
++        if (args.empty() || args.front().buf != &sx4_) continue;
++        int base;
++        if (args.back().bytes.size()<sizeof(base)) throw std::runtime_error("missing Compact layer");
++        std::memcpy(&base, args.back().bytes.data(), sizeof(base));
++        if (base==current) continue;
++        if (base != current+NEXP_SX || base < 0 || (size_t)base+NEXP_SX > routed_.size())
++            throw std::runtime_error("unexpected Compact layer order");
++        flush(i);
++        bool seen[NEXP_SX]{};
++        size_t slot=0;
++        for (int p=0; p<rows*TOPK; ++p) {
++            const int id=ids[p];
++            if (id<0 || id>=NEXP_SX) throw std::runtime_error("invalid Compact expert ID");
++            if (seen[id]) continue;
++            seen[id]=true;
++            const auto& row = routed_[base+id];
++            // Compact live rows into a contiguous prefix. The preceding flush
++            // has finished using both the old offsets and the staging buffer.
++            const size_t offset = slot++ * stride_;
++            sxd_.as<SxDescH>()[base+id].off = offset;
++            const auto start = std::chrono::steady_clock::now();
++            size_t done = 0;
++            while (done < row.size) {
++                const auto got = ::pread(fileno(sx_reader_.get()), (uint8_t*)sx4_.ptr+offset+done,
++                                         row.size-done, (off_t)(sx_base_+row.offset+done));
++                if (got < 0 && errno == EINTR) continue;
++                if (got <= 0) throw std::runtime_error("incomplete expert read");
++                done += (size_t)got;
++            }
++            pace.after_read(start, row.size);
++            bytes += row.size;
++            ++reads;
++        }
++        pace.after_layer();
++        current=base;
++    }
++    if (current != (G_NL-1)*NEXP_SX) throw std::runtime_error("incomplete Compact graph");
++    flush(ds.size());
++    std::fprintf(stderr, "MODAI compact: rows=%d reads=%zu bytes=%zu\n",rows,reads,bytes);
++    return gpu;
++}
++
++double Window::run_ds(Cached& c, int rows) {
++    if (sx_on_) return staged(c.ds, rows, false);
+     if (!stream_) return cx_->run_graph(c.ds);
+     run_cut_l_ = c.cut_l.empty() ? nullptr : &c.cut_l;
+     const double r = cx_->run_graph_seg(c.ds, c.cuts, [](void* u, int s) { ((Window*) u)->at_cut(s); }, this);

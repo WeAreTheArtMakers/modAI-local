@@ -82,7 +82,7 @@ def test_untrusted_receipt_cannot_qualify(replay, kind):
 def test_reverse_links_recheck_the_entire_approved_step(replay, target):
     root, run, memory = replay
     lookup = memory.trace(target)
-    assert lookup["version"] == 3
+    assert lookup["version"] == 4
     hit, = lookup["window"]["hits"]
     assert hit["via"] == "verified_dependency" and hit["target"] == "unit.py:twice"
     assert len(memory.window("unit.py dep.py")["hits"]) == 1

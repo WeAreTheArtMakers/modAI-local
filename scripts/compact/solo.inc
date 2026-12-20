@@ -1,0 +1,64 @@
+// One experimental Qwen4 Metal session. Accept only local, greedy GEN traffic.
+if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
+    using namespace strata::metal_engine;
+    using Clock = std::chrono::steady_clock;
+    if (!ss.ple.table || nv <= 248046) return 10;
+    modai_solo = true;
+    std::printf("READY 2048 stop\n");
+    std::fflush(stdout);
+    std::string command;
+    while (std::getline(std::cin, command)) {
+        if (command == "QUIT") break;
+        if (command == "STOP") continue;
+        std::istringstream fields(command);
+        std::string verb, field;
+        int limit;
+        if (!(fields >> verb >> limit) || verb != "GEN" || limit <= 0) return 11;
+        while (fields >> field && field.find('=') != std::string::npos) {}
+        std::istringstream tokens(field);
+        std::vector<int64_t> ids;
+        while (std::getline(tokens, field, ',')) {
+            if (field.empty() || field.find_first_not_of("0123456789") != std::string::npos
+                || field.size() > 8 || std::stoll(field) >= nv) return 12;
+            ids.push_back(std::stoll(field));
+        }
+        if (ids.size() < 2 || ids.size() > 2048 || limit > 2048 - int(ids.size())) return 13;
+        window_reset(&ss);
+        ss.ple_prev[0] = ss.ple_prev[1] = -1;
+        const auto begin = Clock::now();
+        const int offset = int(ids.size()) - 1;
+        try {
+            if (!prompt_run(ids.data(), offset, 0, nullptr, nullptr, err)) {
+                std::fprintf(stderr, "prefill failed: %s\n", err.c_str());
+                return 14;
+            }
+            const auto decoding = Clock::now();
+            int32_t token = int32_t(ids.back()), next = 0;
+            int produced = 0;
+            bool eos = false;
+            while (produced < limit) {
+                if (!window_run(w, 1, &token, offset + produced, true, &next, err)
+                    || !window_commit(w, 1, err) || next < 0 || next >= nv) {
+                    std::fprintf(stderr, "decode failed: %s\n", err.c_str());
+                    return 15;
+                }
+                std::printf("T %d\n", next);
+                std::fflush(stdout);
+                ++produced;
+                // The upstream detokenizer must see the actual stop ID.
+                if (next == 248044 || next == 248046) { eos = true; break; }
+                token = next;
+            }
+            std::printf("DONE %d %zu %.2f %.2f %s\n", produced, ids.size(),
+                        std::chrono::duration<double, std::milli>(decoding - begin).count(),
+                        std::chrono::duration<double, std::milli>(Clock::now() - decoding).count(),
+                        eos ? "stop" : "length");
+        } catch (const StreamStopped&) {
+            std::printf("DONE 0 %zu %.2f 0 stopped\n", ids.size(),
+                        std::chrono::duration<double, std::milli>(Clock::now() - begin).count());
+            std::fprintf(stderr, "MODAI stream: cancelled by local server\n");
+        }
+        std::fflush(stdout);
+    }
+    return 0;
+}

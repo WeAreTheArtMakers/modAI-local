@@ -69,9 +69,15 @@ def alternative(call, plan):
                     negated = any(isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not)
                                   and n.operand is node for n in ast.walk(guard.test))
                     pivot = f"type({var}) is {'not ' if negated else ''}{kind}"
-                    hint = (f"The previous condition failed. Try the exact type predicate `{pivot}`. "
-                            f"Keep other necessary checks. "
-                            f"Rejected condition (data): {ast.unparse(guard.test)[:160]}")
+                    # Repeating the rejected expression can anchor a small writer on
+                    # the same mistake. Preserve adjacent predicates as separate data.
+                    hint = f"Use the exact type predicate `{pivot}`. Keep other necessary checks."
+                    if isinstance(guard.test, ast.BoolOp):
+                        others = [ast.unparse(value) for value in guard.test.values
+                                  if not any(part is node for part in ast.walk(value))]
+                        if others:
+                            op = "or" if isinstance(guard.test.op, ast.Or) else "and"
+                            hint += f" Combine with {op}. Other checks (data): " + ", ".join(others)[:160]
                     break
             return hint, ast.unparse(guard.body[0])
     return hint, None
@@ -117,3 +123,29 @@ def propose(runtime, task, plan, limit=160, *, redirect=None):
     response.content = ""
     response.tool_calls = [ToolCall(uuid.uuid4().hex, "edit", {"path": name, "edits": [{"old": old, "new": new}]})]
     return response, True
+
+
+def interrupted_insertion(session):
+    """Only a first-turn, unanswered insertion can use the short prompt again."""
+    users = 0
+    attempted = failed = False
+    for index, record in enumerate(session.iter_records()):
+        if index >= 256:
+            return False
+        if record.get("type") == "message":
+            role = (record.get("message") or {}).get("role")
+            if role == "user":
+                users += 1
+            elif role != "system":
+                return False
+        elif record.get("type") == "event":
+            kind = record.get("kind")
+            if kind == "ssd_insertion":
+                attempted = True
+            elif kind == "model_failed" and attempted:
+                failed = True
+            elif kind in {"steering_count", "tool_started", "tool_finished", "model_finished"}:
+                return False
+        elif record.get("type") != "compaction":
+            return False
+    return users == 1 and failed

@@ -1393,6 +1393,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             self.event("score", f"REPRO · {data['exception']} · {data['path']}:{data['line']} · {data['node']}")
         if event.kind == "memory_unavailable":
             self.event("warn", str(data.get("error", "")))
+        if event.kind == "verified_reconstruction":
+            self.event("score", self.t("BELLEK · Önceki doğrulanmış koşul yeniden oluşturuldu. Testler çalışacak.",
+                                       "MEMORY · Reconstructed the verified guard. Tests still required."))
         if event.kind == "repeated_patch":
             self.event("warn", self.t("BELLEK · Testte başarısız olan aynı yama yazılmadan durduruldu.",
                                       "MEMORY · Blocked the same failing patch before writing."))
@@ -2003,7 +2006,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 try:
                     answer = self._execute_attempt(run_dir, state, resume, slot)
                 except InferencePaused as exc:
-                    if not (state.get("ssd_request") or state.get("planner_request")):
+                    if not (state.get("ssd_request") or state.get("planner_request")
+                            or (isinstance(self.client, StrataClient)
+                                and state.get("inference_readiness", {}).get("status") == "paused")):
                         raise
                     self._last_harness_status = "paused"
                     answer = f"PAUSED · {exc}\nSession saved. --resume {run_dir.name}"
@@ -2259,8 +2264,19 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         snapshot = self.resource_probe() if orchestra or adaptive else None
         loaded_context = None
         context_size = min(self.settings.context_size, state.get("context_cap", self.settings.context_size))
+        strata_auto = bool(isinstance(self.client, StrataClient) and not self.cloud_coder
+                           and (self.auto_mode or state.get("auto_mode")))
+        paused_at_gate = state.get("inference_readiness", {}).get("status") == "paused"
         if isinstance(self.client, StrataClient) and not self.cloud_coder:
-            loaded_context = self.client.show(self.settings.model).get("context")
+            if strata_auto:
+                from modai.models.readiness import check
+                self.event("score", "Strata · checking generation and resource pressure")
+                limits = check(self.client, self.settings.model, state.setdefault("inference_readiness", {}),
+                               self.settings.model_timeout_seconds, deadline=self.deadline, probe=self.resource_probe)
+                self._save_state(run_dir, state)
+            else:
+                limits = self.client.show(self.settings.model)
+            loaded_context = limits.get("context")
             if loaded_context:
                 context_size = min(context_size, loaded_context)
         if isinstance(self.client, LMStudioClient) and not self.cloud_coder:
@@ -2439,14 +2455,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             schedule = LocalInferenceScheduler(
                 model_runtime, wait_timeout=self.settings.model_timeout_seconds,
                 probe=probe, prepare=prepare, pace=state.get("resource_policy") if adaptive else None)
-            if self.auto_mode and not self.cloud_coder:
+            if (self.auto_mode or strata_auto) and not self.cloud_coder:
                 schedule.guard_probe = self.resource_probe
                 schedule.guard_deadline = self.deadline
                 schedule.guard_record = state.setdefault("inference_guard", {})
                 local_schedules.append(schedule)
             return schedule
 
-        runtime = scheduled(local_runtime) if orchestra or slot or self.autonomous or adaptive else local_runtime
+        runtime = (scheduled(local_runtime) if orchestra or slot or self.autonomous or adaptive or strata_auto
+                   else local_runtime)
         if self.cloud_coder:
             runtime = local_runtime
         delegate_runtime = runtime
@@ -2522,8 +2539,17 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             and state.get("isolated") and state.get("write_allowed") and not orchestra)
         compact_writer = (isinstance(self.client, (LlamaCppClient, StrataClient)) and context_size <= 4096
                           and state.get("low_memory") and state.get("offline") and not state.get("transfer_from"))
+        retry_compact = False
+        if (resume and compact_writer and self.auto_mode and state.get("auto_mode") and self._owns_client
+                and not orchestra and self.settings.trust_project_commands and state.get("isolated")
+                and state.get("write_allowed") and not state.get("changed_paths") and not state.get("patch")
+                and not (state.get("cloud_allowed") or state.get("parent_job") or state.get("probes")
+                         or self.probe_inputs or request or rotation)):
+            from modai.core.ssd_edit import interrupted_insertion
+            retry_compact = ((paused_at_gate and not harness.session.path.exists())
+                             or interrupted_insertion(harness.session))
         harness.ssd_focused = bool((request or rotation or compact_writer)
-            and ((harness.review_enabled and not resume) or retry_ssd)
+            and ((harness.review_enabled and not resume) or retry_ssd or retry_compact)
             and (state.get("no_project_memory") or state.get("long_memory")) and not harness.review_case
             and not getattr(self, "forced_skills", None) and not state.get("research") and not state.get("staged"))
         if (harness.review_enabled and state.get("low_memory") and
@@ -2583,7 +2609,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     from modai.core.patch_memory import PatchMemory
                     harness.patch_memory = PatchMemory(harness.archive, get_workspace(),
                                                        harness.coding_tools.protected,
-                                                       state.setdefault("patch_memory", {}))
+                                                       state.setdefault("patch_memory", {}), state["task"])
                 book = Continuity(harness.archive, Path(state["workspace"]), self.settings.privacy_profile)
                 harness.coding_tools.experience = book
                 state["decision_evidence"] = {}
@@ -5557,6 +5583,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ssd-plan", metavar="FILE", help="Inspect GGUF shards, expert and N-gram spans without loading weights")
     parser.add_argument("--ssd", action="store_true", help="Opt into Qwen4 lazy mmap and Q8 KV with --metal")
     parser.add_argument("--magnitude-models", action="store_true", help="List local Magnitude model IDs on port 10100")
+    parser.add_argument("--readiness", action="store_true", help="Check local Strata generation before a task")
     parser.add_argument("--strata-models", action="store_true", help="List local Strata model IDs on port 8080")
     parser.add_argument("--cli-contract", metavar="JSON", help="Auto Mode for one offline Python CLI with generated acceptance cases")
     parser.add_argument("--calibration-model", action="append", metavar="ID", help="Local model to compare (repeatable)")
@@ -5665,6 +5692,14 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             raise ValueError("Use --ssd-lookup only with an offline --ssd --auto-mode project task")
         if args.expert_cache_mib is not None and not (args.ssd or args.ssd_plan):
             raise ValueError("Use --expert-cache-mib with --ssd or --ssd-plan")
+        if args.readiness:
+            from modai.models.readiness import inspect
+            allowed = {"readiness", "workspace", "model", "model_timeout_seconds", "no_internet", "no_color", "language"}
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed):
+                raise ValueError("Run --readiness alone with --model strata:ID")
+            result = inspect(args.model, args.model_timeout_seconds if args.model_timeout_seconds is not None else 120)
+            print(json.dumps(result, indent=2))
+            return 0 if result["status"] == "ready" else 1
         if args.ssd_plan is not None or args.magnitude_models or args.strata_models:
             inspect_flags = {"no_internet", "no_color", "language", "workspace"}
             if args.ssd_plan is not None:

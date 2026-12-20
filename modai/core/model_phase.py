@@ -75,14 +75,19 @@ class ModelPhase:
                             "Incomplete, invalid or interrupted insertion. No edit applied.", report, turns)
                     memory = getattr(self, "patch_memory", None)
                     if memory and memory.repeated_insertion(response.tool_calls[0]):
-                        self._record_usage(response)
                         self.events.emit("repeated_patch", path=plan[0])
                         if (redirect or self.deadline is not None and time.monotonic() >= self.deadline
                                 or self.session.pending() or self.session.aborted):
+                            self._record_usage(response)
                             return None, report, self._result("needs_attention",
                                 "Repeated failed insertion blocked. No edit applied.", report, turns)
-                        redirect = alternative(response.tool_calls[0], plan)
-                        continue
+                        recovered = memory.reconstruct(response.tool_calls[0], plan)
+                        if recovered is None:
+                            self._record_usage(response)
+                            redirect = memory.redirect(alternative(response.tool_calls[0], plan))
+                            continue
+                        self.events.emit("verified_reconstruction", path=plan[0])
+                        response.tool_calls = [recovered]
                     self.ssd_insert_target = plan[0]
                     return response, report, None
                 gen_kw: dict[str, Any] = {

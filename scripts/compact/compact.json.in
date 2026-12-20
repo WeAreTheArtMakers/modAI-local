@@ -1,0 +1,35 @@
+{
+  "exe": "@RUN@/staged/strata",
+  "args": [
+    "@MODEL@/metal/compact/Compact.gguf",
+    "--modai-solo",
+    "--ple",
+    "@MODEL@/Qwen4-35B-A3B-PLE-Q4.gguf"
+  ],
+  "arch": "qwen4exp_q4_lite",
+  "cwd": "@RUN@/staged",
+  "model_name": "qwen4-35b-a3b-compact",
+  "port": 8080,
+  "tokenizer": "@MODEL@/metal/compact/pack/tokenizer",
+  "host": "127.0.0.1",
+  "drafting": "off",
+  "backend": "metal",
+  "env": {
+    "STRATA_METAL_STREAM": "0",
+    "STRATA_HC_Q8": "0",
+    "STRATA_PREFILL_CPU_SHARE": "0",
+    "STRATA_METAL_PROMPT_CHUNK": "64",
+    "STRATA_SSD_KEEPALIVE": "0",
+    "STRATA_WINDOW_WARM": "0",
+    "STRATA_METAL_KEEPALIVE_MS": "0",
+    "STRATA_FILL_AHEAD": "16",
+    "STRATA_METAL_PROMPT_HOSTPIPE": "0",
+    "Q4M_PF_MM": "0",
+    "STRATA_METAL_PROMPT_GEMM": "0",
+    "STRATA_METAL_PROMPT_MIN": "1"
+  },
+  "effort": "off",
+  "thinking": "off",
+  "ui_thinking_written": "off",
+  "log": "@RUN@/native.log"
+}

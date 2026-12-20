@@ -41,6 +41,9 @@ class LongMemory:
                     scope BLOB,run TEXT,stamp BLOB,PRIMARY KEY(scope,run));
                 CREATE TABLE IF NOT EXISTS failed_patches(
                     signature BLOB PRIMARY KEY, tests BLOB NOT NULL, seen INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS outcomes_v4(
+                    failed BLOB PRIMARY KEY REFERENCES failed_patches(signature) ON DELETE CASCADE,
+                    scope BLOB NOT NULL, cause TEXT NOT NULL, success BLOB, strategy TEXT);
                 CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
                     run UNINDEXED, pos UNINDEXED, body, tokenize='unicode61'
                 );
@@ -188,7 +191,12 @@ class LongMemory:
         with closing(sqlite3.connect(self.path)) as db:
             active = db.execute("SELECT count(*) FROM failed_patches "
                                 "WHERE seen BETWEEN ? AND ?", (now - TTL, now)).fetchone()[0]
-        return dict(engine=engine.ENGINE, version=3, archive=self.stats(), excluded=counts,
+            links = db.execute(
+                "SELECT count(*) FROM outcomes_v4 o JOIN failed_patches f ON f.signature=o.failed "
+                "WHERE f.seen BETWEEN ? AND ? AND o.success IS NOT NULL AND NOT EXISTS "
+                "(SELECT 1 FROM failed_patches b WHERE b.signature=o.success AND b.seen BETWEEN ? AND ?)",
+                (now - TTL, now, now - TTL, now)).fetchone()[0]
+        return dict(engine=engine.ENGINE, version=4, repairs=dict(verified=links), archive=self.stats(), excluded=counts,
                     failed_patches=dict(active=active, ttl_seconds=TTL),
                     hits=self.recall(query), window=self.window(query))
 
