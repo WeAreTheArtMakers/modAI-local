@@ -8,20 +8,19 @@ import os
 from pathlib import Path
 import platform
 import re
-import shutil
 import signal
 import subprocess
 import threading
 import time
 
-from modai.models.llamacpp import LlamaCppClient, identifier, PREFIX
+from modai.models.llamacpp import LlamaCppClient, identifier, PREFIX, server_binary
 from modai.orchestration.scheduler import InferencePaused, mac_resource_snapshot
 from modai.orchestration.telemetry import host_overload, sample
 from modai.security import secure_atomic_text
 
 
-def fingerprint(model, context, layers):
-    binary = shutil.which(os.environ.get("MODAI_LLAMA_SERVER") or "llama-server")
+def fingerprint(model, context, layers, *, ssd=False):
+    binary = server_binary(ssd=ssd)
     if not binary:
         raise ValueError("Install llama.cpp and put llama-server on PATH")
     stamps = []
@@ -48,13 +47,15 @@ def idle_cpu():
 
 
 def wait_for_room(
-    deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0
+    deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0,
+    continuous=False,
 ):
     start = clock()
     end = min(start + 360, deadline)
     quiet = 0
     progress = start + 15
     while clock() < end:
+        sampled_at = clock()
         busy = host_overload()
         status = busy or "checking local memory"
         # Only this two-thread Metal profile can qualify via measured idle
@@ -83,14 +84,42 @@ def wait_for_room(
         if report and clock() >= progress:
             report(f"Metal · waiting for capacity · {int(clock()-start)}s · {status}")
             progress = clock() + 30
-        sleep(min(1 if quiet else 5, max(0, end - clock())))
+        # vm_stat already samples a full second. When the first reading is
+        # quiet, take the second immediately so a paging burst cannot hide
+        # between them. Keep a one-second minimum sampling interval.
+        delay = max(0, 1 - (clock() - sampled_at)) if quiet or continuous else 5
+        sleep(min(delay, max(0, end - clock())))
     raise InferencePaused("No quiet window for Metal. No new model was started.")
+
+
+def configure_ssd(client, context, cache_mib, key=None):
+    from modai.models.gguf_info import ssd_settings
+
+    if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+        raise ValueError("Metal SSD mode needs native Apple Silicon macOS")
+    if client.gpu_layers != "auto":
+        raise ValueError("Unset MODAI_LLAMA_GPU_LAYERS for the measured SSD profile")
+    if key is None:
+        key = fingerprint(client.model, context, client.gpu_layers, ssd=True)
+    info, key = ssd_settings(client.model.removeprefix(PREFIX), key, context, cache_mib)
+    if client._running() and (
+        not client.ssd_profile or client.expert_cache_mib != info["expert_cache_mib"]
+    ):
+        client.close()
+    client.expert_cache_mib = info["expert_cache_mib"]
+    client.metal_profile = client.ssd_profile = True
+    # The Metal projection includes the expert cache. Reserve headroom for
+    # host buffers and active N-gram pages, then monitor real memory pressure.
+    required = (info["estimate"]["metal_mib"] + 1024) << 20
+    if not client.expert_cache_mib:
+        required = max(required, info["non_ngram_file_bytes"])
+    return info, key, required
 
 
 class ResidentGGUF:
     """Retain only our private socket and one child across calibration, trials and feedback."""
 
-    def __init__(self, path, context, deadline, *, timeout=120):
+    def __init__(self, path, context, deadline, *, timeout=120, ssd=False, cache_mib=None):
         if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
             raise ValueError("Metal needs native Apple Silicon macOS")
         if context not in (1024, 2048, 4096):
@@ -103,8 +132,15 @@ class ResidentGGUF:
             raise ValueError("Metal needs GPU layers. Unset MODAI_LLAMA_GPU_LAYERS=0.")
         self.client.deadline = deadline
         self.client.metal_profile = True
-        self.key = fingerprint(self.model, context, self.client.gpu_layers)
+        self.key = fingerprint(self.model, context, self.client.gpu_layers, ssd=ssd)
+        self.preflight_bytes = Path(self.model.removeprefix(PREFIX)).stat().st_size
+        if ssd:
+            info, self.key, self.preflight_bytes = configure_ssd(
+                self.client, context, cache_mib, self.key
+            )
         self.receipt = dict(key=self.key, context=context, starts=0, calls=[], pressure=[], offline=True)
+        if ssd:
+            self.receipt["ssd"] = info
         self.cache = Path.home() / ".modai" / "metal-v1" / (self.key + ".json")
         self.stop = threading.Event()
         self.reason = None
@@ -188,7 +224,8 @@ class ResidentGGUF:
             wait_for_room(
                 self.deadline,
                 report=lambda message: print(message, flush=True),
-                size=Path(self.model.removeprefix(PREFIX)).stat().st_size,
+                size=self.preflight_bytes,
+                continuous=self.client.ssd_profile,
             )
         finally:
             self.receipt["wait_s"] = round(time.monotonic() - started, 3)
@@ -248,10 +285,12 @@ class ResidentGGUF:
             reply = self.client.chat(
                 model=self.model,
                 messages=messages,
-                stream=False,
+                stream=self.client.ssd_profile,
                 think=False,
                 options=dict(num_ctx=self.context, temperature=temperature, num_predict=cap),
             )
+            if self.client.ssd_profile:
+                reply = measure_stream(reply, row, started)
         except Exception:
             if self.reason:
                 raise InferencePaused(self.reason) from None
@@ -309,3 +348,20 @@ class ResidentGGUF:
         self.receipt["calibration"] = dict(source="live", **row)
         self.cache.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         secure_atomic_text(self.cache, json.dumps(row))
+
+
+def measure_stream(chunks, row, started):
+    """Keep time to first visible content distinct from total response time."""
+    visible = []
+    last = None
+    for chunk in chunks:
+        text = chunk["message"]["content"]
+        if text:
+            if not visible:
+                row["first_content_s"] = round(time.monotonic() - started, 3)
+            visible.append(text)
+        if chunk.get("done_reason"):
+            last = chunk
+    if last is None:
+        raise InferencePaused("Stream ended without a completion reason")
+    return dict(last, message={"content": "".join(visible)})

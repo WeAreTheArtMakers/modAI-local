@@ -21,6 +21,16 @@ from modai.security import redact
 PREFIX = "llamacpp:"
 
 
+def server_binary(*, ssd=False):
+    """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
+    configured = os.getenv("MODAI_LLAMA_SERVER")
+    if ssd and not configured:
+        pinned = Path.home() / ".local/share/modai/runtimes/llama-b13513/llama-server"
+        if pinned.is_file() and os.access(pinned, os.X_OK):
+            return str(pinned)
+    return shutil.which(configured or "llama-server")
+
+
 def metal_stats(startup):
     """Only count actual GPU tensors in this process, not a device listing."""
     match = re.search(r"offloaded (\d+)(?:/\d+)? layers to GPU", startup, re.I)
@@ -32,9 +42,9 @@ def identifier(value: str) -> str:
     path = Path(value.removeprefix(PREFIX)).expanduser().resolve()
     if path.suffix.lower() != ".gguf" or not path.is_file():
         raise ValueError(f"Expected a local .gguf file: {path}")
-    if re.search(r"(?:^|[-_.])(mmproj|mtp|projector)(?:[-_.]|$)", path.name, re.I):
+    if re.search(r"(?:^|[-_.])(mmproj|mtp|projector|patch|engram)(?:[-_.]|$)", path.name, re.I):
         raise ValueError(
-            "Select the main language model, not a projector or draft GGUF"
+            "Select the main language model, not a projector, patch, engram or draft GGUF"
         )
     with path.open("rb") as model:
         if model.read(4) != b"GGUF":
@@ -88,6 +98,8 @@ class LlamaCppClient(ChatCompletions):
         self.low_memory = False
         self.warm_before_inference = False
         self.metal_profile = False
+        self.ssd_profile = False
+        self.expert_cache_mib = 0
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
             raise ValueError("MODAI_LLAMA_GPU_LAYERS must be auto or a nonnegative layer count")
@@ -138,7 +150,7 @@ class LlamaCppClient(ChatCompletions):
                 raise RuntimeError("Resident Metal server lost. No automatic reload.")
             self.close()
             path = identifier(self.model).removeprefix(PREFIX)
-            binary = shutil.which(os.getenv("MODAI_LLAMA_SERVER") or "llama-server")
+            binary = server_binary(ssd=self.ssd_profile)
             if not binary:
                 raise ValueError(
                     "Install llama.cpp (brew install llama.cpp) or set MODAI_LLAMA_SERVER."
@@ -172,6 +184,9 @@ class LlamaCppClient(ChatCompletions):
             if self.metal_profile:
                 cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "192",
                             "--ubatch-size", "128", "--no-warmup", "--no-repack", "--verbosity", "4"])
+                if self.ssd_profile:
+                    from modai.models.gguf_info import ssd_flags
+                    cmd.extend(ssd_flags(self.expert_cache_mib))
             elif self.low_memory:
                 cmd.extend(["--batch-size", "256", "--ubatch-size", "128"])
                 if not self.warm_before_inference:
@@ -192,6 +207,8 @@ class LlamaCppClient(ChatCompletions):
                 )
                 if k in os.environ
             }
+            if self.ssd_profile and self.expert_cache_mib:
+                env["LLAMA_MOE_CACHE_DIRECT_IO"] = "1"
             if self.cpu_only and sys.platform == "darwin":
                 # --gpu-layers 0 still initializes the Metal library on recent
                 # Homebrew builds. Limit this setting to our CPU-only child.
@@ -245,6 +262,9 @@ class LlamaCppClient(ChatCompletions):
                                     # Only report offload confirmed by this process.
                                     startup = os.pread(log.fileno(), 262144, 0).decode(errors="replace")
                                     self.stats.update(metal_stats(startup))
+                                    if self.ssd_profile:
+                                        self.stats["direct_io_confirmed"] = "reading the uploaded experts with direct I/O" in startup
+                                        self.stats["requested_cache_mib"] = self.expert_cache_mib
                                 # Keep server output off the terminal and remove it after startup.
                                 (directory / "startup.log").unlink()
                                 return

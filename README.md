@@ -32,6 +32,17 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## Source preview · Plan SSD use before loading a large GGUF
+
+This experiment is available from the [SSD preview branch](https://github.com/WeAreTheArtMakers/modAI-local/tree/codex/ssd-magnitude). The 6.12.0 release archive predates it.
+
+```bash
+MODEL="$HOME/Downloads/Qwen4-35B-A3B-UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+modai --ssd-plan "$MODEL" --num-ctx 2048 --expert-cache-mib 512
+```
+
+The planner reads GGUF indexes, checks the split files, and separates shared weights, routed experts and N-gram tables. A compatible llama.cpp build adds an estimate. On Apple Silicon, opt into offline Auto Mode with `--metal --ssd`. A separate `--magnitude-models` command lists the models exposed by an existing local Magnitude server. [Setup, examples and measured limits on a 16 GiB Mac](docs/experiments/ssd-magnitude.md).
+
 ## MODAI 6.12.0 · Build a local Python CLI on Apple Silicon
 
 [Download the macOS pilot](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.12.0) · [Reproduce the experiment](docs/experiments/metal-auto.md) · [Download the starter project](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.12.0/metal-fixture.zip) · [Review the 14 checks](docs/experiments/metal-fixture/)
@@ -1184,6 +1195,17 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### Kaynak kod önizlemesi · Büyük bir GGUF yüklemeden önce SSD kullanımını planlayın
+
+Bu özellik [SSD deneme dalında](https://github.com/WeAreTheArtMakers/modAI-local/tree/codex/ssd-magnitude) bulunuyor. 6.12.0 kurulum paketi daha önce yayımlandı.
+
+```bash
+MODEL="$HOME/Downloads/Qwen4-35B-A3B-UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+modai --ssd-plan "$MODEL" --num-ctx 2048 --expert-cache-mib 512
+```
+
+MODAI dosya parçalarını denetler ve ortak ağırlıkları, uzmanları ve N-gram tablosunu ayrı gösterir. Uyumlu bir llama.cpp sürümüyle Metal bellek tahmini de alabilirsiniz. Çevrimdışı Auto Mode için `--metal --ssd` kullanın. Ayrı bir yerel Magnitude sunucunuz varsa model kimliklerini `--magnitude-models` ile görebilirsiniz. [Kurulum, deneme komutları ve 16 GiB Mac’teki sınırlar](docs/experiments/ssd-magnitude.md).
 
 ### MODAI 6.12.0 · Apple Silicon’da tek bir GGUF ile komut satırı uygulaması üretin
 

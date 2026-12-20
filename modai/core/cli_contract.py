@@ -16,6 +16,8 @@ def dispatch(args, defaults, runs):
         "gguf",
         "workspace",
         "metal",
+        "ssd",
+        "expert_cache_mib",
         "context_size",
         "no_color",
         "language",
@@ -56,7 +58,7 @@ def dispatch(args, defaults, runs):
     if not (0.1 <= hours <= 168 and 60 <= timeout <= 3600 and 1 <= args.cycles <= 12):
         raise ValueError("Check --max-hours, --model-timeout and --cycles")
     ctx = args.context_size if args.context_size is not None else 1024
-    session = ResidentGGUF(args.gguf, ctx, time.monotonic() + hours * 3600, timeout=timeout)
+    session = ResidentGGUF(args.gguf, ctx, time.monotonic() + hours * 3600, timeout=timeout, ssd=args.ssd, cache_mib=args.expert_cache_mib)
     if args.calibrate:
         print(f"Metal · {Path(args.gguf).name} · ctx {ctx} · checking capacity", flush=True)
         try:

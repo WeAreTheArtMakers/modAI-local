@@ -58,6 +58,7 @@ from modai.core.session import SessionStore
 from modai.core.handoff import context as handoff_context, note_failure, summarize
 from modai.models.llamacpp import LlamaCppClient, PREFIX as CPP_PREFIX, catalog as gguf_catalog, identifier as gguf_id
 from modai.models.lmstudio import LMStudioClient, PREFIX as LM_PREFIX
+from modai.models.magnitude import MagnitudeClient, PREFIX as MAG_PREFIX
 from modai.models.scores import score_lines, measured_ranking, task_category
 from modai.core.project_history import TESTS, decisions, performance, project_memory
 from modai.core.graph import index_scope, project_graph
@@ -440,6 +441,8 @@ class Orchestrator:
         self.finish_on_pass = False
         self.auto_mode = self.hybrid_auto = False
         self.no_project_memory = False
+        self.ssd = False
+        self.expert_cache_mib = None
         self.share_decision = None
         self.transfer_from = None
         self.staged = False
@@ -702,6 +705,10 @@ class Orchestrator:
     def _friendly_error(self, exc: Exception) -> str:
         message = str(exc)
         lowered = message.lower()
+        if self.settings.model.startswith(MAG_PREFIX):
+            if isinstance(exc, httpx.ConnectError):
+                return "Magnitude · 127.0.0.1:10100 · magnitude serve"
+            return redact(message)
         if self.settings.model.startswith(CPP_PREFIX):
             return redact(message)
         if self.settings.model.startswith(LM_PREFIX):
@@ -1633,6 +1640,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["strategy"] = self.candidate
             self.candidate_folder = run_dir
         state["model"] = plan["primary"]
+        if self.ssd:
+            state["ssd_request"] = {"model": state["model"], "cache_mib": self.expert_cache_mib,
+                                    "context": self.settings.context_size}
+            state["context_cap"] = self.settings.context_size
         if plan.get("calibration"):
             state.update(context_cap=plan["calibration"]["context"], adaptive=True,
                          dynamic_load=state["model"].startswith(LM_PREFIX))
@@ -2182,6 +2193,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             self.ollama_slot = None
 
     def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool, slot: ModelSlot | None = None) -> str:
+        request = state.get("ssd_request")
+        if request and (not state.get("offline") or state.get("cloud_allowed") or self.cloud_coder
+                        or not isinstance(self.client, LlamaCppClient) or request["model"] != self.client.model):
+            raise ValueError("An SSD task needs its original offline GGUF")
         network_enabled = self.settings.internet_enabled and not state.get("offline")
         orchestra = state.get("mode") == "orchestra"
         adaptive = state.get("adaptive") or state.get("low_memory") or state.get("dynamic_context")
@@ -2235,7 +2250,20 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         else:
             if isinstance(self.client, LlamaCppClient):
                 self.client.low_memory = bool(state.get("low_memory") or profile)
-                if profile and "MODAI_LLAMA_GPU_LAYERS" not in os.environ:
+                if request:
+                    from modai.models.metal import configure_ssd, wait_for_room
+                    info, _, required = configure_ssd(self.client, context_size, request["cache_mib"])
+                    state["ssd"] = info
+                    if not self.client._running():
+                        info["wait_s"] = wait_for_room(self.deadline or time.monotonic() + 360,
+                            report=lambda line: self.event("detail", line), size=required, continuous=True)
+                    self.event("score", f"SSD · {self.client.expert_cache_mib} MiB · ctx {context_size}")
+                    self._save_state(run_dir, state)
+                elif self.client.ssd_profile:
+                    self.client.close()
+                    self.client.metal_profile = self.client.ssd_profile = False
+                    self.client.expert_cache_mib = 0
+                if profile and not request and "MODAI_LLAMA_GPU_LAYERS" not in os.environ:
                     self.client.gpu_layers = profile["gpu_layers"]
                     self.client.cpu_only = self.client.gpu_layers == "0"
                 self.client.deadline = self.deadline
@@ -2243,7 +2271,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     self.event("score", "llama.cpp · CPU only")
             local_runtime = self._harness_runtime(context_size)
         if ((state.get("low_memory") or profile) and not self.cloud_coder and self._owns_client
-                and not isinstance(self.client, (LMStudioClient, LlamaCppClient))):
+                and not isinstance(self.client, (LMStudioClient, LlamaCppClient, MagnitudeClient))):
             self.ollama_slot = OllamaSlot(self.client, self.settings.model)
         if state.get("low_memory"):
             local_runtime.options["num_predict"] = min(2048, self.settings.model_max_output_tokens)
@@ -2266,7 +2294,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     # Warm once during managed load, then wait for quiet samples.
                     cold = active_gguf._process
                     active_gguf.warm_before_inference = bool(
-                        self.auto_mode and state.get("low_memory") and sys.platform == "darwin"
+                        not active_gguf.ssd_profile and self.auto_mode and state.get("low_memory") and sys.platform == "darwin"
                         and self.resource_probe is mac_resource_snapshot
                         and Path(active_gguf.model.removeprefix("llamacpp:")).stat().st_size >= 2 * 1024**3)
                     active_gguf.start(context_size, bool(model_runtime.options.get("think")))
@@ -3940,15 +3968,21 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
     def model_choices(self) -> list[tuple[str, str]]:
         rows = []
         errors = []
-        for backend in ("LM Studio", "Ollama"):
-            borrowed = not self._owns_client and (
-                self.settings.model.startswith(LM_PREFIX) == (backend == "LM Studio"))
+        backends = ["LM Studio", "Ollama"]
+        if self.settings.model.startswith(MAG_PREFIX) or shutil.which("magnitude"):
+            backends.append("Magnitude")
+        selected = ("Magnitude" if self.settings.model.startswith(MAG_PREFIX) else
+                    "LM Studio" if self.settings.model.startswith(LM_PREFIX) else "Ollama")
+        for backend in backends:
+            borrowed = not self._owns_client and selected == backend
             client = None
             try:
                 if borrowed:
                     client = self.client
                 elif backend == "LM Studio":
                     client = LMStudioClient(self.settings.lmstudio_host, timeout=3)
+                elif backend == "Magnitude":
+                    client = MagnitudeClient(None, timeout=3)
                 else:
                     client = ollama_client(self.settings, timeout=3)
                 for model in _get(client.list(), "models", []):
@@ -5359,7 +5393,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--research-topic", action="append", default=[], metavar="NAME", help="Select a documentation topic (up to three)")
     parser.add_argument("--research-topics", action="store_true", help="List supported primary sources without a network request")
     parser.add_argument("--calibrate", action="store_true", help="Measure reads, edits, checks and recovery in a disposable project")
-    parser.add_argument("--metal", action="store_true", help="Use the measured Apple Silicon GGUF path with --calibrate or --cli-contract")
+    parser.add_argument("--metal", action="store_true", help="Use Apple Silicon GGUF with --calibrate, --cli-contract or --ssd --auto-mode")
+    parser.add_argument("--expert-cache-mib", type=int, help="Metal expert cache in MiB for --ssd or --ssd-plan (0 for lazy N-grams alone)")
+    parser.add_argument("--ssd-plan", metavar="FILE", help="Inspect GGUF shards, expert and N-gram spans without loading weights")
+    parser.add_argument("--ssd", action="store_true", help="Opt into Qwen4 lazy mmap and Q8 KV with --metal")
+    parser.add_argument("--magnitude-models", action="store_true", help="List local Magnitude model IDs on port 10100")
     parser.add_argument("--cli-contract", metavar="JSON", help="Auto Mode for one offline Python CLI with generated acceptance cases")
     parser.add_argument("--calibration-model", action="append", metavar="ID", help="Local model to compare (repeatable)")
     parser.add_argument("--calibration-contexts", metavar="4096,8192", help="Context sizes to test (default 4096)")
@@ -5373,7 +5411,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--verify-delivery", metavar="RUN_ID", help="Replay an exported patch or a preserved pytest timeout candidate in a fresh checkout")
     parser.add_argument("--handoff", action="store_true", help="Show the latest verified work, failed attempts and next action")
     models = parser.add_mutually_exclusive_group()
-    models.add_argument("--model", help="Ollama, lmstudio:ID or llamacpp:/path/model.gguf")
+    models.add_argument("--model", help="Ollama, lmstudio:ID, magnitude:ID or llamacpp:/path/model.gguf")
     models.add_argument("--gguf", help="Run a local GGUF directly with llama-server")
     parser.add_argument('--doctor', action='store_true', help='Real local model and environment diagnostics')
     parser.add_argument('--check-logins', action='store_true', help='Check native Codex and Claude Code sessions without a model request')
@@ -5441,9 +5479,42 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     egress.install(MEMORY / "egress.jsonl")  # /network lists every connection beyond this computer
     explicit_dynamic = args.dynamic_load
     try:
-        if args.metal or args.cli_contract is not None:
+        if args.expert_cache_mib is not None and not (args.ssd or args.ssd_plan):
+            raise ValueError("Use --expert-cache-mib with --ssd or --ssd-plan")
+        if args.ssd_plan is not None or args.magnitude_models:
+            inspect_flags = {"no_internet", "no_color", "language", "workspace"}
+            if args.ssd_plan is not None:
+                inspect_flags.update({"ssd_plan", "context_size", "expert_cache_mib"})
+            else:
+                inspect_flags.add("magnitude_models")
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in inspect_flags):
+                raise ValueError("Run one inspection command at a time")
+            if args.ssd_plan is not None:
+                from modai.models.gguf_info import plan
+                ctx = 2048 if args.context_size is None else args.context_size
+                print(json.dumps(plan(args.ssd_plan, ctx, args.expert_cache_mib), indent=2))
+            else:
+                client = MagnitudeClient(None, timeout=4)
+                try:
+                    print(json.dumps(client.list(), indent=2))
+                finally:
+                    client.http.close()
+            return 0
+        if args.cli_contract is not None or (args.calibrate and (args.metal or args.ssd)):
             from modai.core.cli_contract import dispatch
             return dispatch(args, parser.parse_args([]), RUNS)
+        if args.metal or args.ssd:
+            if not (args.metal and args.ssd and args.gguf and args.auto_mode and args.no_internet
+                    and args.task and args.resume is None and not args.allow_cloud and not args.cloud_coder):
+                raise ValueError("Use --metal --ssd --gguf FILE --auto-mode --no-internet for a local project task")
+            if args.context_size is None:
+                args.context_size = 4096
+            if args.context_size not in (2048, 4096):
+                raise ValueError("Use 2048 or 4096 context tokens for a local SSD project task")
+            if args.review_model or args.fallback_model or args.dynamic_load or args.background:
+                raise ValueError("Run one offline GGUF in the foreground with --ssd")
+            args.review_model = args.fallback_model = ""
+            args.low_memory = True
         if args.trial_token_budget is not None and (not 1 <= args.trial_token_budget <= 1_000_000_000
                 or not (args.alternatives or (args.auto_mode and (args.discover or args.staged or args.resume is not None)))):
             raise ValueError("Use --trial-token-budget 1–1000000000 with --alternatives or Auto Mode --discover/--staged")
@@ -5701,7 +5772,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.auto_model = False
         elif args.auto_model:
             settings.auto_model = True
-        if settings.model.startswith(CPP_PREFIX):
+        if settings.model.startswith((CPP_PREFIX, MAG_PREFIX)):
             settings.dynamic_load = False  # llama.cpp owns its process without LM Studio.
         for name in ("fallback_model", "review_model"):
             if getattr(args, name) is not None:
@@ -5814,6 +5885,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.finish_on_pass = args.finish_on_pass
         orchestrator.probe_inputs = args.probe_inputs
         orchestrator.auto_mode = args.auto_mode
+        orchestrator.ssd = args.ssd
+        orchestrator.expert_cache_mib = args.expert_cache_mib
         orchestrator.resume_automatically = args.resume_automatically
         orchestrator.local_first, orchestrator.cloud_review = args.local_first, args.cloud_review
         orchestrator.hybrid_auto = args.auto_mode and args.allow_cloud

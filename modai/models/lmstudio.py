@@ -64,7 +64,7 @@ def _check(response: httpx.Response, service="LM Studio") -> None:
     if response.is_success:
         return
     error = ""
-    if response.status_code in (401, 403):
+    if response.status_code in (401, 403) and service == "LM Studio":
         detail = say("LM_API_TOKEN erişim anahtarını kontrol edin.", "Check the LM_API_TOKEN access key.")
     else:
         try:
@@ -124,9 +124,10 @@ class ChatCompletions:
     """OpenAI-compatible chat shared by the two local HTTP transports."""
 
     service = "LM Studio"
+    model_prefix = PREFIX
 
     def chat(self, *, model, messages, options, tools=None, stream=False, format=None, **kwargs):
-        payload = {"model": (self.instance or model).removeprefix(PREFIX), "messages": _messages(messages),
+        payload = {"model": (self.instance or model).removeprefix(self.model_prefix), "messages": _messages(messages),
                    "max_tokens": options.get("num_predict", 2048), "stream": stream}
         payload.update({k: options[k] for k in ("temperature", "top_k", "top_p") if k in options})
         if kwargs.get("think") is False and payload["model"] in self.reasoning_optional:
