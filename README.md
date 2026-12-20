@@ -50,6 +50,8 @@ modai --model strata:qwen4-35b-a3b-compact --auto-mode --mode solo \
 
 This experimental path is limited to a new top-level AppleScript, Swift or Python file. It requires a complete model reply, protected pytest checks and a clean delivery replay. A partial response cannot create a file. An interrupted attempt leaves a session record. Rerun the original command to start a fresh private engine. See [the measured outcome](docs/experiments/adaptive-governor.md) before choosing this setup for a 16 GiB Mac.
 
+**M1 Pro, 16 GiB, internal SSD.** Qwen4 35B passed readiness and entered the writing turn. QuickCount timed out after 11 native decode steps. Both checkouts stayed clean. This experiment verifies pressure recovery and rejection of partial output. Independent delivery of QuickCount remains unproven.
+
 ## MODAI 6.20 · Reuse dense weights on Apple Silicon
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.20.0) · [Trial and limits](docs/experiments/dense-weights.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.20.0/results.json)
@@ -1424,6 +1426,8 @@ modai --model strata:qwen4-35b-a3b-compact --auto-mode --mode solo \
 ```
 
 Bu deney tek bir yeni AppleScript, Swift veya Python dosyasıyla sınırlı. MODAI eksik cevabı diske yazmaz. Başarı için korunan pytest kontrollerinin ve temiz kopyadaki teslim doğrulamasının geçmesi gerekir. Kesilen denemenin kaydı saklanır. Yeni bir özel motor başlatmak için aynı komutu tekrar çalıştırın. 16 GB Mac’te kullanmadan önce [ölçülen sonuçları](docs/experiments/adaptive-governor.md) inceleyin.
+
+**M1 Pro, 16 GB, dahili SSD.** Qwen4 35B hazırlık kontrolünü geçti ve kod üretimine başladı. QuickCount isteği 11 üretim adımından sonra zaman aşımına uğradı. Her iki çalışma kopyası da temiz kaldı. Bellek baskısından sonra devam etme ve yarım yanıtı reddetme doğrulandı. QuickCount’un bağımsız teslimi doğrulanamadı.
 
 ### MODAI 6.20 · Apple Silicon’da yoğun ağırlıkları yeniden kullanma
 

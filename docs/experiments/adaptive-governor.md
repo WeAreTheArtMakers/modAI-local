@@ -45,3 +45,25 @@ The governor checks swap activity, available memory, thermal state and host load
 Earlier attempts exposed a startup banner before the READY line, a pause request during tokenization and a long first Metal compilation. The integration now handles the banners under a bounded timer, monitors the active native request separately from tokenization and checks for pauses between library builds. The experiment initially encountered an untracked Python cache during the clean-checkout check. The reproduction command avoids creating that cache.
 
 For per-attempt results and the independent application verdict see the [versioned release measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.21.0/results.json). Only an application that also passes the UI checks counts as a successful independent coding demonstration.
+
+## 16 GiB M1 Pro result on the internal SSD
+
+**QuickCount did not reach delivery.** Of five invocations during development, one was blocked by the dirty test checkout. Three paused on startup or readiness. The fifth reached the real writing turn. The host was busy. No other application was paused or closed. The experiment used a development build of 6.21. Subsequent edits tightened validation and added diagnostics. The release package and the native engine are tested separately.
+
+| Measurement in the fifth invocation | Observed value |
+| --- | ---: |
+| Whole run | 1,568.336 s |
+| Readiness, including a verified OK | 358.433 s |
+| Readiness pauses and resumes | 53 / 53 |
+| Writer prefill, 70 rows | 664.357 s |
+| Completed native writer decode steps before timeout | 11 |
+| Writer wall time, 1,200 s budget | 1,200.061 s |
+| Total memory holds and resumes, including readiness | 164 / 163 |
+| Time spent sampling and waiting for admission or recovery | 1,056.266 s |
+| Dense block hits across both calls | 8 |
+| Avoided logical dense reads | 14,352,384 bytes (0.048%) |
+| Files changed, tool writes, exported patches | 0 / 0 / 0 |
+
+The final hold ended at the deadline. The session recorded the unsuccessful call. Both Git trees remained clean, the protected test digest matched and there was no application to compile or launch. The two readiness steps are excluded from the eleven writing steps. They are native counters, not a completed model answer. Ordinary usage accounting only includes committed responses. The dense report counts complete native steps. Its cancellation field counts cooperative STOP records and does not count a terminated process.
+
+The practical limit was the time spent waiting for quiet memory windows. Increasing the cache ceiling cannot guarantee resident pages on this host. On a busy 16 GiB system, use the separate experimental engine only when active paging has settled. For everyday development, use a smaller local writer if pressure persists. No alternative writer was used here.
