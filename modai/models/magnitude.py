@@ -102,6 +102,10 @@ class StrataClient(LoopbackClient):
 
     def chat(self, *, model, options, **kwargs):
         limits = self.show(model)
+        if kwargs.get("think") is False:
+            # Strata supports reasoning_effort=none. Avoid spending a short
+            # insertion's output allowance on hidden reasoning.
+            self.reasoning_optional.add(self.instance or model)
         if "output" in limits:
             options = {**options, "num_predict": min(options.get("num_predict", 2048), limits["output"])}
         return ChatCompletions.chat(self, model=model, options=options, **kwargs)

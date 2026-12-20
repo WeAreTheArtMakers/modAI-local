@@ -1393,6 +1393,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             self.event("score", f"REPRO · {data['exception']} · {data['path']}:{data['line']} · {data['node']}")
         if event.kind == "memory_unavailable":
             self.event("warn", str(data.get("error", "")))
+        if event.kind == "repeated_patch":
+            self.event("warn", self.t("BELLEK · Testte başarısız olan aynı yama yazılmadan durduruldu.",
+                                      "MEMORY · Blocked the same failing patch before writing."))
         if event.kind == "harness_started":
             if state.get("mode") != "orchestra":
                 self.event('task_reset', '')
@@ -2517,11 +2520,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             and state.get("pressure_recovery", {}).get("action") == "same_writer"
             and not state.get("changed_paths") and self.settings.trust_project_commands
             and state.get("isolated") and state.get("write_allowed") and not orchestra)
-        small_gguf = (isinstance(self.client, LlamaCppClient) and context_size <= 4096
-                      and state.get("low_memory") and state.get("offline") and not state.get("transfer_from"))
-        harness.ssd_focused = bool((request or rotation or small_gguf)
+        compact_writer = (isinstance(self.client, (LlamaCppClient, StrataClient)) and context_size <= 4096
+                          and state.get("low_memory") and state.get("offline") and not state.get("transfer_from"))
+        harness.ssd_focused = bool((request or rotation or compact_writer)
             and ((harness.review_enabled and not resume) or retry_ssd)
-            and state.get("no_project_memory") and not harness.review_case
+            and (state.get("no_project_memory") or state.get("long_memory")) and not harness.review_case
             and not getattr(self, "forced_skills", None) and not state.get("research") and not state.get("staged"))
         if (harness.review_enabled and state.get("low_memory") and
                 sum(name.endswith(".py") for name in (harness.coding_tools.protected or {})) >= 40):
@@ -2574,6 +2577,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             or (self.settings.fallback_model and not state.get("model_plan",{}).get("switched"))))
         if harness.archive:
             try:
+                if (state.get("auto_mode") and state.get("isolated") and state.get("write_allowed")
+                        and self.settings.trust_project_commands and not self.cloud_coder
+                        and not state.get("no_project_memory") and not state.get("transfer_from")):
+                    from modai.core.patch_memory import PatchMemory
+                    harness.patch_memory = PatchMemory(harness.archive, get_workspace(),
+                                                       harness.coding_tools.protected,
+                                                       state.setdefault("patch_memory", {}))
                 book = Continuity(harness.archive, Path(state["workspace"]), self.settings.privacy_profile)
                 harness.coding_tools.experience = book
                 state["decision_evidence"] = {}

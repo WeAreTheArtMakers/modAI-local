@@ -32,6 +32,25 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.16 · Stop repeating a failed Python patch
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.16.0) · [Reproduce the experiment](docs/experiments/failed-patch-memory.md) · [Run data](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.16.0/results.json)
+
+In a trusted, isolated Auto Mode session, Neural Memory Engine can recognize a patch that already failed a protected pytest check. On a small MODAI regression, Qwen2.5 Coder 1.5B initially accepted `True` as an integer. The next run caught the identical edit **before writing**, asked for a different condition and passed all 14 tests in a fresh copy. Switching off project memory reproduced the failure. This was a directed edit with a known location.
+
+For a local Strata server already running on `127.0.0.1:8080`, use the loaded text model ID returned by the first command. Adapt the example to an existing project you trust. The last command shows the number of active failure records for this project and privacy profile.
+
+```bash
+modai --strata-models
+modai --model strata:qwen4-35b-a3b-compact --auto-mode --mode solo \
+  --low-memory --num-ctx 2048 --long-memory --no-internet \
+  --allow-write --trust-project-commands \
+  "Edit only src/cart.py. In total(items) insert before line 12 a guard for missing items."
+modai --memory-trace "src/cart.py"
+```
+
+Use `--gguf "$WRITER"` in place of `--model strata:…` for a single llama.cpp writer. Exact matches expire after 24 hours. A changed candidate must still pass the normal checks. Use `--no-project-memory` to bypass the project archive, or `MODAI_TEST_LEARNING=0` to disable test learning. Strata and model weights are installed separately.
+
 ## MODAI 6.15.1 · A large planner and a small local writer
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.15.1) · [Native build, measurements and limitations](docs/experiments/predictive-rotation.md)
@@ -1297,6 +1316,24 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.16 · Aynı başarısız yamayı yeniden denemeyi önleme
+
+[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.16.0) · [Deney ve sınırlar](docs/experiments/failed-patch-memory.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.16.0/results.json)
+
+Yerel Auto Mode, güvenilen Git projelerinin yalıtılmış kopyalarında, korunan pytest testlerinde başarısız olan aynı yamayı tanır. MODAI’den alınan küçük bir örnekte Qwen2.5 Coder 1.5B ilk seferde `True` değerini tamsayı kabul etti. Sonraki çalıştırmada Neural Memory Engine aynı yamayı yazmadan durdurdu. Modelin ürettiği yeni koşul temiz kopyada 14 testin tamamını geçti. Proje belleğini kapattığımızda aynı hata tekrarlandı. Bu deneyde dosya, işlev ve satır belirtildi.
+
+Strata’yı ayrıca başlatın. `modai --strata-models` çıktısındaki yüklü metin modelinin adını kullanın. Güvendiğiniz projede dosyayı ve satırı uyarlayın.
+
+```bash
+modai --model strata:qwen4-35b-a3b-compact --auto-mode --mode solo \
+  --low-memory --num-ctx 2048 --long-memory --no-internet \
+  --allow-write --trust-project-commands \
+  "Sadece src/cart.py dosyasını düzenle. total(items) işlevinde boş girdi kontrolünü 12. satırdan önce ekle."
+modai --memory-trace "src/cart.py"
+```
+
+`failed_patches.active` proje ve gizlilik profili genelindeki etkin kayıt sayısıdır. Kayıtlar 24 saat sonra etkisizleşir. `--no-project-memory` proje belleğini devre dışı bırakır. `MODAI_TEST_LEARNING=0` ile testlerden öğrenmeyi kapatabilirsiniz.
 
 ### MODAI 6.15.1 · Büyük model planlar, küçük model kodu yazar
 

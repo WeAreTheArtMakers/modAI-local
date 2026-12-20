@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import time
 from . import neural_memory as engine
 from contextlib import closing
 from pathlib import Path
@@ -38,6 +39,8 @@ class LongMemory:
                     input BLOB,scope BLOB,run TEXT,PRIMARY KEY(input,scope,run));
                 CREATE TABLE IF NOT EXISTS deliveries_v3(
                     scope BLOB,run TEXT,stamp BLOB,PRIMARY KEY(scope,run));
+                CREATE TABLE IF NOT EXISTS failed_patches(
+                    signature BLOB PRIMARY KEY, tests BLOB NOT NULL, seen INTEGER NOT NULL);
                 CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
                     run UNINDEXED, pos UNINDEXED, body, tokenize='unicode61'
                 );
@@ -180,7 +183,13 @@ class LongMemory:
 
     def trace(self, query):
         counts = self.maintain()
+        from .patch_memory import TTL
+        now = int(time.time())
+        with closing(sqlite3.connect(self.path)) as db:
+            active = db.execute("SELECT count(*) FROM failed_patches "
+                                "WHERE seen BETWEEN ? AND ?", (now - TTL, now)).fetchone()[0]
         return dict(engine=engine.ENGINE, version=3, archive=self.stats(), excluded=counts,
+                    failed_patches=dict(active=active, ttl_seconds=TTL),
                     hits=self.recall(query), window=self.window(query))
 
     def search(self, query: str, current: str = "", *, include_incomplete=False, limit=4):

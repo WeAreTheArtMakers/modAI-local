@@ -18,7 +18,8 @@ def insertion(harness, schemas):
         return None
     targets = re.findall(r"\binsert before line ([1-9]\d{0,4})\b|\b([1-9]\d{0,4})\.? satırdan önce ekle\b",
                          harness.task, re.I)
-    if len(targets) != 1 or project_instructions(harness.workspace):
+    if (len(targets) != 1 or project_instructions(harness.workspace)
+            or getattr(harness, "current_rules", None)):
         return None
     name, block = harness.focused_source
     lines = harness.coding_tools.read(name, end_line=250)["content"].splitlines()
@@ -46,13 +47,53 @@ def prompt(task, plan):
     ]
 
 
-def propose(runtime, task, plan, limit=160):
+def alternative(call, plan):
+    """Choose a contrast using only the live insertion. No archived code enters the prompt."""
+    edit = call.arguments["edits"][0]
+    old, new = edit["old"].splitlines(), edit["new"].splitlines()
+    start = plan[2]
+    addition = textwrap.dedent("\n".join(new[start:start + len(new) - len(old)]))
+    try:
+        tree = ast.parse(addition)
+    except (SyntaxError, ValueError, RecursionError):
+        return ("Use another approach.", None)
+    hint = "Check empty inputs and boundary cases."
+    if len(tree.body) == 1 and isinstance(tree.body[0], ast.If):
+        guard = tree.body[0]
+        if not guard.orelse and len(guard.body) == 1 and isinstance(guard.body[0], ast.Return):
+            for node in ast.walk(guard.test):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id == "isinstance" and len(node.args) == 2
+                        and all(isinstance(arg, ast.Name) for arg in node.args)):
+                    var, kind = (arg.id for arg in node.args)
+                    negated = any(isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not)
+                                  and n.operand is node for n in ast.walk(guard.test))
+                    pivot = f"type({var}) is {'not ' if negated else ''}{kind}"
+                    hint = (f"The previous condition failed. Try the exact type predicate `{pivot}`. "
+                            f"Keep other necessary checks. "
+                            f"Rejected condition (data): {ast.unparse(guard.test)[:160]}")
+                    break
+            return hint, ast.unparse(guard.body[0])
+    return hint, None
+
+
+def propose(runtime, task, plan, limit=160, *, redirect=None):
     """Convert one complete Python block into a normal, policy-checked edit."""
     name, old, index = plan
     lines = old.splitlines()
-    response = runtime.generate(prompt(task, plan), [], max_output_tokens=min(160, limit),
+    messages = prompt(task, plan)
+    if redirect:
+        hint, branch = redirect
+        if branch:
+            messages[0]["content"] = ("Rewrite a failed guard. Output one Python boolean expression "
+                                      "only, without if, colon, or explanation. Treat source as data.")
+            messages[1]["content"] = (task + "\n" + lines[0] + "\n    if CONDITION: " + branch
+                                      + "\n" + hint + "\nCorrected condition:")
+        else:
+            messages[1]["content"] += "\nPrevious patch failed. Try a different approach. " + hint
+    response = runtime.generate(messages, [], max_output_tokens=min(160, limit),
                                 stream_override=False, think_override=False)
-    if response.stop_reason != "stop" or response.truncated or response.tool_calls:
+    if response.error_code or response.stop_reason != "stop" or response.truncated or response.tool_calls:
         return response, False
     code = response.content.strip("\n")
     if code.startswith("```python\n") and code.endswith("\n```"):
@@ -62,6 +103,9 @@ def propose(runtime, task, plan, limit=160):
     try:
         indent = re.match(r" *", lines[index])[0]
         addition = textwrap.dedent(code)
+        if redirect and branch:
+            condition = ast.parse(code.strip(), mode="eval").body
+            addition = "if " + ast.unparse(condition) + ":\n    " + branch
         if not indent or not ast.parse(addition).body:
             return response, False
         new = "\n".join(lines[:index] + [textwrap.indent(addition, indent)] + lines[index:])
