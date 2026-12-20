@@ -104,6 +104,11 @@ class Cache {
     };
     std::map<Key, Slot> pages;
     std::vector<Key> order;
+    // Compare demand in bytes per slot. A scan of small early matrices must
+    // not displace recurring full blocks that fit in exactly the same space.
+    bool adaptive = false;
+    std::map<Key, unsigned> uses;
+    std::map<Key, size_t> priority;
     uint64_t epoch = 0;
     uint64_t resume = 0;
     unsigned char* scratch = nullptr;
@@ -133,7 +138,26 @@ public:
         }
     }
     size_t reserved() const { return pages.size() * block; }
-    void begin() { ++epoch; }
+    void plan(bool enabled) { adaptive = enabled; }
+    bool anticipate(size_t off, size_t bytes) const {
+        Key key{off, bytes};
+        return adaptive && limit && !pages.count(key) && seen.count(key);
+    }
+    void begin() {
+        if (adaptive && !uses.empty()) {
+            std::vector<std::pair<size_t,Key>> ranking;
+            for (const auto& row : uses)
+                ranking.emplace_back(row.first.second * row.second, row.first);
+            std::sort(ranking.begin(), ranking.end(), [](const auto& a, const auto& b) {
+                if (a.first != b.first) return a.first > b.first;
+                return a.second < b.second;
+            });
+            priority.clear();
+            for (size_t i=0; i<ranking.size(); ++i) priority[ranking[i].second] = i;
+            uses.clear();
+        }
+        ++epoch;
+    }
     void resize(size_t budget, Stats& st) {
         limit = std::min(cap, budget / block);
         trim(limit, st);
@@ -144,6 +168,10 @@ public:
         if (!n || n > block) throw std::invalid_argument("invalid dense block");
         const Key key{off, n};
         const bool eligible = cap && n >= MiB;
+        if (adaptive && eligible && (uses.size() < 4096 || uses.count(key))) {
+            auto& times = uses[key];
+            if (times < 256) ++times;
+        }
         if (eligible) {
             auto it = pages.find(key);
             if (it != pages.end()) {
@@ -168,6 +196,7 @@ public:
             return;
         }
         if (prior->second == epoch || pages.size() >= limit) return;
+        if (adaptive && (!priority.count(key) || priority.at(key) >= limit)) return;
         Slot slot{};
         if (order.size() < slots) {
             slot.borrowed = scratch + order.size() * block;

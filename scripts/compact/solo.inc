@@ -4,7 +4,8 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
     using Clock = std::chrono::steady_clock;
     if (!ss.ple.table || nv <= 248046) return 10;
     modai_solo = true;
-    std::printf("READY 2048 stop\n");
+    const bool ranked = std::getenv("MODAI_RANKED") != nullptr;
+    std::printf(ranked ? "READY 2048 ranked1\n" : "READY 2048 stop\n");
     std::fflush(stdout);
     std::string command;
     int live = 0;
@@ -28,7 +29,11 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
         }
         const bool resume = verb == "NEXT", durable = resume || verb == "SAVE";
         if (durable ? image < 3 : verb != "GEN") return 11;
-        while (fields >> field && field.find('=') != std::string::npos) {}
+        bool guide = false;
+        while (fields >> field && field.find('=') != std::string::npos) {
+            if (field == "guide=1") guide = true;
+        }
+        if (guide && (!ranked || !durable)) return 19;
         std::istringstream tokens(field);
         std::vector<int64_t> ids;
         while (std::getline(tokens, field, ',')) {
@@ -55,12 +60,18 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
             const auto decoding = Clock::now();
             int32_t token = int32_t(ids.back()), next = 0;
             int produced = 0;
-            bool eos = false;
+            bool eos = false, blocked = false;
+            std::vector<float> scores(guide ? nv : 0);
             while (produced < limit) {
                 if (!window_run(w, 1, &token, offset + produced, true, &next, err)
                     || !window_commit(w, 1, err) || next < 0 || next >= nv) {
                     std::fprintf(stderr, "decode failed: %s\n", err.c_str());
                     return 15;
+                }
+                if (guide) {
+                    if (!window_copy_logits(w, 0, scores.data())) return 20;
+                    next = modai_rank(scores.data(), int(nv));
+                    if (next < 0) { blocked = true; break; }
                 }
                 std::printf("T %d\n", next);
                 std::fflush(stdout);
@@ -69,14 +80,14 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
                 if (next == 248044 || next == 248046) { eos = true; break; }
                 token = next;
             }
-            if (durable && !eos) {
+            if (durable && !eos && !blocked) {
                 live = offset + produced;  // the most recent output is the next input, not yet in KV
                 if (!modai_image(w, image, false, live, err)) return 18;
             }
             std::printf("DONE %d %zu %.2f %.2f %s\n", produced, ids.size(),
                         resume ? 0.0 : std::chrono::duration<double, std::milli>(decoding - begin).count(),
                         std::chrono::duration<double, std::milli>(Clock::now() - decoding).count(),
-                        eos ? "stop" : durable ? "saved" : "length");
+                        blocked ? "blocked" : eos ? "stop" : durable ? "saved" : "length");
         } catch (const StreamStopped&) {
             std::printf("DONE 0 %zu %.2f 0 stopped\n", ids.size(),
                         std::chrono::duration<double, std::milli>(Clock::now() - begin).count());

@@ -33,7 +33,8 @@ def codec(control, pack, data):
     return json.loads(result.stdout)
 
 
-def ready(pipe, deadline):
+def ready(pipe, deadline, *, ranked=False):
+    marker = b"READY 2048 ranked1" if ranked else b"READY 2048 stop"
     # The pinned probe writes its PLE, session and vocabulary banners to stdout.
     # A partial banner must not block the startup timer.
     data = b""
@@ -41,30 +42,47 @@ def ready(pipe, deadline):
         if not select.select([pipe], [], [], remaining)[0] or not (part := os.read(pipe.fileno(), 4096)):
             break
         data += part
-        if data.endswith(b"READY 2048 stop\n"):
+        if data.endswith((b"READY 2048 stop\n", b"READY 2048 ranked1\n")):
             rows = data.splitlines()
-            return rows[-1] == b"READY 2048 stop" and all(
+            return rows[-1] == marker and all(
                 row.startswith(b"window_probe: ") for row in rows[:-1])
     return False
 
 
-def receive(pipe, count, limit, paused, *, allow_save=False, quality_probe=False):
+def receive(pipe, count, limit, paused, *, allow_save=False, quality_probe=False, guide=None, send=None):
     ids = []
+    selected = None
     while True:
-        line = pipe.readline(256)
+        line = pipe.readline(8192 if guide else 256)
         if not line.endswith(b"\n"):
             break
         row = line.split()
         if row == [b"PAUSED"]:
             paused.set()
             continue
-        if len(row) == 2 and row[0] == b"T" and row[1].isdigit() and len(ids) < limit:
+        if guide and row[:1] == [b"R"]:
+            if (selected is not None or len(row) != 1025 or len(ids) >= limit or ids and ids[-1] in EOS
+                    or not all(i.isdigit() and len(i) <= 6 for i in row[1:])):
+                break
+            ranked = list(map(int, row[1:]))
+            if max(ranked) >= 248320 or len(set(ranked)) != 1024:
+                break
+            rank = guide.choose(ranked)
+            selected = ranked[rank] if rank >= 0 else -1
+            send(f"PICK {rank}")
+            continue
+        if len(row) == 2 and row[0] == b"T" and len(row[1]) <= 6 and row[1].isdigit() and len(ids) < limit:
             token = int(row[1])
             if token >= 248320 or ids and ids[-1] in EOS:
                 break
+            if guide and token != selected:
+                break
+            selected = None
             ids.append(token)
             continue
-        if (len(row) == 6 and row[0] == b"DONE" and ids
+        blocked = guide and selected == -1 and row[-1:] == [b"blocked"]
+        if (len(row) == 6 and row[0] == b"DONE" and (ids or blocked)
+                and (selected is None or blocked)
                 and row[1:3] == [str(len(ids)).encode(), str(count).encode()]):
             try:
                 prefill, decode = map(float, row[3:5])
@@ -72,6 +90,8 @@ def receive(pipe, count, limit, paused, *, allow_save=False, quality_probe=False
                 break
             if all(math.isfinite(t) and t >= 0 for t in (prefill, decode)):
                 metrics = dict(input_tokens=count, output_tokens=len(ids), prefill_ms=prefill, decode_ms=decode)
+                if blocked:
+                    return [], dict(metrics, rejected="grammar")
                 if ids[-1] in EOS and row[-1] == b"stop":
                     if allow_save:
                         metrics["stop_id"] = ids[-1]
@@ -87,6 +107,8 @@ def receive(pipe, count, limit, paused, *, allow_save=False, quality_probe=False
 class CompactEngine:
     candidate = None
     quality_probe = False
+    guide = None
+    adaptive_ssd = False
 
     def __init__(self, lab, record):
         self.lab = Path(lab)
@@ -148,6 +170,12 @@ class CompactEngine:
         if log_path.is_symlink() or log_path.exists() and not log_path.is_file():
             raise ValueError("Compact log must be a regular file")
         env.pop("MODAI_IMAGE_FD", None)
+        for name in ("MODAI_RANKED", "MODAI_SSD_PLAN"):
+            env.pop(name, None)
+        if self.guide or self.adaptive_ssd:
+            env["MODAI_RANKED"] = "1"
+        if self.adaptive_ssd:
+            env["MODAI_SSD_PLAN"] = "1"
         inherited = ()
         if self.store:
             inherited = (self.store.transfer.fileno(),)
@@ -159,7 +187,7 @@ class CompactEngine:
                 [self.binary, "--serve", self.weights, "--modai-solo", "--ple", self.ple],
                 cwd=self.stage, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
                 start_new_session=True, pass_fds=inherited)
-        if not ready(p.stdout, min(deadline, time.monotonic() + 45)):
+        if not ready(p.stdout, min(deadline, time.monotonic() + 45), ranked=bool(self.guide or self.adaptive_ssd)):
             raise InferencePaused("Compact engine failed to become ready")
 
     def abort(self):
@@ -228,6 +256,8 @@ class CompactEngine:
             result, metrics = self._segment("GEN", ids, limit)
         text = prefix + codec(self.control, self.pack, {"ids": result}) if result else ""
         self.candidate_error = metrics.get("rejected")
+        if self.candidate and self.guide:
+            metrics["grammar"] = self.guide.stats()
         metrics["reply_sha256"] = hashlib.sha256(text.encode()).hexdigest()
         self.record.setdefault("generations", []).append(metrics)
         return text, {"prompt_tokens": len(ids), "completion_tokens": metrics.get("output_tokens", len(result) + 1)}
@@ -236,11 +266,13 @@ class CompactEngine:
         if self.stopped.is_set():
             raise InferencePaused("Compact generation cancelled")
         self.paused.clear()
-        self.send(f"{verb} {limit} " + ",".join(map(str, ids)))
+        guide = self.guide if self.candidate and verb != "GEN" else None
+        mode = "guide=1 " if guide else ""
+        self.send(f"{verb} {limit} " + mode + ",".join(map(str, ids)))
         self.active.set()
         try:
             return receive(self.process.stdout, len(ids), limit, self.paused, allow_save=verb != "GEN",
-                           quality_probe=self.quality_probe)
+                           quality_probe=self.quality_probe, guide=guide, send=self.send)
         finally:
             self.active.clear()
 
@@ -276,6 +308,8 @@ class CompactEngine:
             self._restore(len(ids) + len(outputs) - 1, digest)
             self.receipt["saved_tokens"] = len(outputs)
         metrics = dict(input_tokens=len(ids), resumed_tokens=len(outputs), prefill_ms=0, decode_ms=0)
+        if self.candidate and self.guide:
+            self.guide.reset(outputs, self.candidate == "feedback", concise=self.candidate == "concise")
         checked = not self.candidate or len(outputs) >= 8
         if self.candidate and checked and self._prose(outputs):
             return [], dict(metrics, rejected="format", output_tokens=0)
@@ -288,6 +322,8 @@ class CompactEngine:
             part, row = self._segment("NEXT" if outputs else "SAVE", ids + outputs, count)
             metrics["prefill_ms"] += row["prefill_ms"]
             metrics["decode_ms"] += row["decode_ms"]
+            if row.get("rejected"):
+                return [], dict(metrics, rejected=row["rejected"], output_tokens=len(outputs)+row["output_tokens"])
             outputs.extend(part)
             if not row.get("saved"):
                 return outputs, dict(metrics, output_tokens=len(outputs) + 1)

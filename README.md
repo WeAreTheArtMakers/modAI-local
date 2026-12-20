@@ -32,6 +32,21 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.24 · Check a Compact model before coding
+
+[macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.24.0) · [Model checks and QuickCount results](docs/experiments/conversion-integrity.md) · [Build the Metal lab](scripts/compact/README.md#model-conversion-integrity) · [Test-only project](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.24.0/quickcount-replay.zip)
+
+**Model Conversion Integrity** checks the pinned Qwen4 35B Compact v3 inputs, tokenizer, chat template, expert offsets, router rankings and selected converted weights. With a trusted staged lab on Apple Silicon, run the audit locally. Set `CORE` to the Strata control directory and `RUN` to the staged lab. Add `--compact-rebuilt-gguf /absolute/path/to/rebuild.gguf` to compare against a separate full conversion.
+
+```bash
+export MODAI_STRATA_CONTROL="$CORE"
+modai --strata-lab "$RUN" --compact-integrity --no-internet
+```
+
+In the [offline Auto Mode example](scripts/compact/README.md#private-auto-mode-with-adaptive-memory-governor), `--compact-grammar` filters ranked tokens for small AppleScript, Python and Swift files. `--compact-ssd` favors recurring dense blocks and requests bounded read-ahead when pressure allows. A separate calibrated GGUF writer needs explicit opt-in. Build the 6.24 engine separately. The installer excludes model weights and the Metal engine.
+
+**Experimental on 16 GiB.** The rebuilt GGUF matched byte for byte and all 744,960 measured scores matched the stored paged reference. Qwen alone delivered **0 verified QuickCount patches in 4 sessions**. No generated file was applied. Use `--compact-quality strict` to stop early when the language check fails. The lab still needs supervision.
+
 ## MODAI 6.23 · Verify a Qwen4 restart and test candidates before writing
 
 [macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.23.0) · [Measurements and limitations](docs/experiments/compact-fidelity.md) · [Build the Metal lab](scripts/compact/README.md#numerical-parity-and-cold-replay) · [QuickCount tests only](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.23.0/quickcount-replay.zip)
@@ -1435,6 +1450,16 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.24 · Kodlamadan önce model dönüşümünü doğrula
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.24.0) · [Ölçümler ve QuickCount raporu](docs/experiments/conversion-integrity.md) · [Metal kurulumu](scripts/compact/README.md#model-conversion-integrity)
+
+**Model Conversion Integrity** kaynak dosyalarını, sözcük ve özel token eşlemelerini, sohbet şablonunu, uzman konumlarını ve 40 katmandaki seçili ağırlıkları kontrol eder. Ayrı kurulan 6.24 Metal laboratuvarında `MODAI_STRATA_CONTROL` değişkenini ayarladıktan sonra `modai --strata-lab "$RUN" --compact-integrity --no-internet` komutunu çalıştır. İkinci bir dönüşümün tamamını karşılaştırmak için `--compact-rebuilt-gguf /tam/yol/rebuild.gguf` ekle.
+
+[Auto Mode örneğinde](scripts/compact/README.md#private-auto-mode-with-adaptive-memory-governor) `--compact-grammar` AppleScript, Swift ve Python için modelin ürettiği token seçeneklerini sınırlar. `--compact-ssd` sık okunan büyük bloklara öncelik verir. Başka bir yerel GGUF modeline geçiş açık izin ve geçerli kalibrasyon gerektirir.
+
+**16 GiB M1 Pro deneyi.** Yeniden dönüştürülen dosya ve 744.960 puanın tamamı ilgili referansla eşleşti. Qwen4 35B dört QuickCount koşusunda doğrulanmış yama üretemedi. Proje değişmedi. Dil kontrolü başarısız olduğunda erken durmak için `--compact-quality strict` kullan. Bu deneysel yapı gözetim gerektirir.
 
 ### MODAI 6.23 · Qwen4 yeniden başlatma ve aday testi
 

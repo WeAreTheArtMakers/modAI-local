@@ -1,6 +1,6 @@
-# Qwen4 numerical parity, replay and candidate tests · MODAI 6.23 Metal lab
+# Qwen4 conversion audit, ranked decoding and SSD reads · MODAI 6.24 Metal lab
 
-This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one greedy, text-only slot and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
+This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one text-only slot with optional constrained greedy decoding and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
 ## Inputs
 
@@ -12,9 +12,9 @@ This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A norma
 2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60  Qwen4-35B-A3B-PLE-Q4.gguf
 ```
 
-Use absolute paths. Set LAB to this directory, SRC to a fresh pinned Strata checkout, CORE to its separately distributed control directory, METAL_CPP to the headers, RESOURCES to the q4_lite metal directory, MODEL to the verified model folder, and RUN to a new directory outside the checkout. For a prepared v6.16 installation keep the existing model path. The converted GGUF refers to the expert file by absolute path.
+Use absolute paths. Set LAB to this directory, SRC to a fresh pinned Strata checkout, CORE to its separately distributed control directory, METAL_CPP to the headers, RESOURCES to the q4_lite metal directory, MODEL to the verified model folder, and RUN to a new directory outside the checkout. For an existing installation keep the model path and place the pinned tokenizer assets at MODEL/hf. The converted GGUF refers to the expert file by absolute path.
 
-Only for a fresh conversion, set HF to the upstream tokenizer directory with generation_config.json and tokenizer-compat. Run these commands from a trusted control directory. The helper checks the original converter hash and uses disk spooling and 512-row groups for two large vocabulary matrices. It checks the boundary rows. The experiment has no full-file parity result.
+Only for a fresh conversion, set HF to the upstream tokenizer directory with generation_config.json and tokenizer-compat. Run these commands from a trusted control directory. The helper checks the original converter hash and uses disk spooling and 512-row groups for two large vocabulary matrices. It checks the boundary rows. The audit below can compare a second full conversion.
 
 ```bash
 set -e
@@ -42,15 +42,39 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-623-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-624-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 export MODAI_STRATA_PORT=18089
 python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 64
 ```
 
+## Model Conversion Integrity
+
+Use a trusted conversion and control installation. Keep the input files unchanged. This offline check reads the source, PLE, GGUF and tokenizer assets. Allow time for a full sequential read. It does not start generation.
+
+```bash
+export MODAI_STRATA_CONTROL="$CORE"
+modai --strata-lab "$RUN" --compact-integrity --no-internet
+```
+
+For a full comparison, repeat the conversion in a new directory with exactly the same absolute input paths. Never overwrite the active model. The GGUF embeds the source path. Use a new destination on a volume with at least 4 GiB of additional free space plus room for scratch files.
+
+```bash
+cd "$CORE"
+COPY_DIR=$(mktemp -d)
+"$CORE/python/bin/python3" -B "$LAB/metal-compact.py" \
+  --strata "$MODEL/Qwen4-35B-A3B-Compact.strata" \
+  --ple-gguf "$MODEL/Qwen4-35B-A3B-PLE-Q4.gguf" --hf-dir "$MODEL/hf" \
+  --out "$COPY_DIR/rebuild.gguf"
+modai --strata-lab "$RUN" --compact-integrity \
+  --compact-rebuilt-gguf "$COPY_DIR/rebuild.gguf" --no-internet
+```
+
+Check `passed` and `rebuild_compared` separately. The default audit checks pinned inputs and selected conversion operations across all 40 layers. Only the additional comparison checks both full GGUF digests. Neither establishes the quality of the original weights. See the [measurement record](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.24.0/docs/experiments/conversion-integrity.md).
+
 ## Numerical parity and cold replay
 
-Use two separate, trusted builds. Keep the same verified model folder, tokenizer and Metal resources throughout both runs. The 6.23 writer uses the same native protocol and patches as 6.22. The reference uses the upstream window probe with a stand-alone paging adapter. Its expert slots are indexed by expert ID. It keeps upstream dense projection and arithmetic and has no MODAI adaptive expert cache. It still shares the underlying conversion, kernels and quantization with the writer. Never apply both patches to the same checkout.
+Use two separate, trusted builds. Keep the same verified model folder, tokenizer and Metal resources throughout both runs. Build the 6.24 writer with ranked.hpp and solo.inc from this kit. An older engine cannot negotiate ranked tokens. The reference uses the upstream window probe with a stand-alone paging adapter. Its expert slots are indexed by expert ID. It keeps upstream dense projection and arithmetic and has no MODAI adaptive expert cache. It still shares the underlying conversion, kernels and quantization with the writer. Never apply both patches to the same checkout.
 
 Set REF to a second clean checkout at the same pinned revision. Make sure its build/metal directory contains exactly the same resources as RUN/staged/metal. Run each diagnostic separately when the Mac is idle. A probe is a local executable, so use only a trusted build.
 
@@ -68,7 +92,7 @@ ninja -j 2 -C build window_probe
 test ! -e build/metal
 cp -R "$RESOURCES" build/metal
 export MODAI_STRATA_CONTROL="$CORE"
-modai --strata-lab "$RUN" --compact-parity "$REF/build/window_probe" --no-internet
+modai --strata-lab "$RUN" --compact-parity "$REF/build/window_probe" --compact-ssd --no-internet
 modai --strata-lab "$RUN" --compact-replay --no-internet
 ```
 
@@ -80,31 +104,37 @@ Replay uses a fresh temporary image for an unrelated one-line language question.
 
 The example below enables an advisory language check, bounded search and optional trial history. For an admission gate use `--compact-quality strict`. This requires one precise response in the target language before the writer sees the task. A valid but unhelpful answer in `report` mode is recorded. Missing protocol receipts always stop execution.
 
-With `--compact-candidates 1` through `3`, each completed proposal must pass a separate project copy with unchanged protected inputs and a full pytest suite. Python receives a syntax check, AppleScript also requires macOS osacompile. The normal write policy, verification and clean delivery remain mandatory. Repeated output, incomplete generations and malformed answers cannot become files. The feedback strategy can prefill an opening Markdown language fence, never an implementation. A Git copy does not sandbox test commands. Only run trusted projects.
+With `--compact-candidates 1` through `3`, each completed proposal must pass a separate project copy with unchanged protected inputs and a full pytest suite. Python receives a syntax check, Swift requires swiftc with frontend parsing and AppleScript requires macOS osacompile. The normal write policy, verification and clean delivery remain mandatory. Repeated output, incomplete generations and malformed answers cannot become files. The feedback strategy can prefill an opening Markdown language fence, never an implementation. A Git copy does not sandbox test commands. Only run trusted projects.
 
 `--compact-learn` uses up to 64 recent run records, matching the project, commit, test fingerprints, task, destination and writer identity. It ranks strategies and skips previously rejected source digests. For malformed, looping or exhausted generations it can skip the same greedy prompt before inference. Changing the prompt or its output budget permits a new attempt. Only a completed patch with passing delivery counts as a win. Candidate feedback uses fixed failure categories. General project memory stays off. For isolated runs without reading previous trials replace `--compact-learn` with `--no-project-memory`. Each strategy and prompt uses its own private checkpoint. Up to three images can persist per run. Reruns with different feedback may add files. Use a fresh directory for a different experiment and remove private checkpoints after testing.
 
+### Optional controls in 6.24
+
+- `--compact-grammar` requires candidate checks and a checkpoint. Metal ranks 1,024 next tokens. The controller chooses among those IDs using a restricted AppleScript, Swift or Python prefix grammar and checks the echo. No admissible ID means rejection. A partial grammar can reject valid programs or allow invalid ones. Parsing, compilation where applicable and the protected tests still decide. Changing the grammar invalidates matching trial history and checkpoints.
+- `--compact-ssd` prioritizes recurring dense blocks by observed bytes per slot in the preceding pass. When the pacer permits it, the engine can ask macOS to read ahead one familiar block in the next group. Checked reads remain mandatory on a miss. Use `modai --strata-cache-report "$RUN/native.log"` to inspect logical reads and advice counts. An accepted hint cannot prove a physical read or a speedup.
+- The example uses Qwen alone. For a separate multi-model experiment, add `--compact-handoff /absolute/path/to/writer.gguf` only if you want a second local model. It needs a current passing `--calibrate` writer profile on this machine, the same GGUF, sufficient headroom and llama-server. After the bounded candidate plan fails in a clean isolated project, MODAI releases Metal before allowing one draft. It cannot override a readiness failure. The same tests and delivery checks apply.
+
 ## Private Auto Mode with Adaptive Memory Governor
 
-Use the **6.23** build above or a matching **6.22** engine for this path. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
+Use the **6.24** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
 
 Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Start with only the committed tests.
 
 ```bash
 export MODAI_STRATA_CONTROL="$CORE"
 # Choose a new, private path outside the project. Keep it unchanged on retry.
-CHECKPOINT="$HOME/.modai-quickcount-623"
+CHECKPOINT="$HOME/.modai-quickcount-624"
 modai --workspace "$PWD" --model strata:qwen4-35b-a3b-compact \
   --auto-mode --mode solo --low-memory --no-internet --allow-write \
   --trust-project-commands --compact-learn --no-visual-review \
-  --compact-candidates 3 --compact-quality report \
+  --compact-candidates 3 --compact-grammar --compact-ssd --compact-quality report \
   --cycles 1 --max-hours 1 --model-timeout 1200 --num-ctx 2048 \
   --compact-checkpoint "$CHECKPOINT" --compact-restart-after 1 \
   --strata-lab "$RUN" --compact-create QuickCount.applescript \
   "Create a macOS AppleScript app. Ask for text in a dialog, then show only its word count in a second dialog. Use built-ins. At most four lines."
 ```
 
-MODAI uses the pack's tokenizer and chat template with reasoning disabled. It requires a complete OK response before sending the task. The text-only writer gets one user message and a ceiling of 256 output tokens. It can create a single new top-level `.applescript`, `.swift` or `.py` file. It cannot pick the destination, edit an existing file, run tools from its response or switch writers. MODAI checks the native token count and end token, removes an optional complete code fence and normalizes surrounding whitespace. The normal write, protected test and delivery checks still apply. The original checkout stays clean. Review the resulting patch before applying it. MODAI never restores executable paths from project memory.
+MODAI uses the pack's tokenizer and chat template with reasoning disabled. It requires a complete OK response before sending the task. The text-only writer gets one user message and a ceiling of 256 output tokens. It can create a single new top-level `.applescript`, `.swift` or `.py` file. The model cannot pick the destination, edit an existing file, run tools from its response or request another writer. MODAI checks the native token count and end token, removes an optional complete code fence and normalizes surrounding whitespace. The normal write, protected test and delivery checks still apply. The original checkout stays clean. Review the resulting patch before applying it. MODAI never restores executable paths from project memory.
 
 Before startup, two consecutive samples must show at least 22% free memory and fewer than 64 swap-out pages/s with nominal or fair thermal state. A fair thermal state, nonzero swap traffic or less than 30% free selects a 64 MiB ceiling and 64-row prompt setting. Otherwise the ceilings are 512 MiB and 128 rows. A lower user ceiling always wins. The engine can choose smaller working sets. During generation a burst triggers a PAUSE request. The engine acknowledges at an I/O boundary, keeps its current window and waits for RESUME. A hold is bounded by 90 seconds and the call deadline. Missing telemetry, severe thermal pressure, a failed acknowledgement or a timeout stops the attempt. Only the private child is managed. Check `memory_governor`, `inference_readiness` and `inference_guard` in the run state for measurements.
 

@@ -1,12 +1,13 @@
 --- a/engine/metal/probe/window_probe.cpp
 +++ b/engine/metal/probe/window_probe.cpp
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
 +#include "../src/engine/interrupt.hpp"
++#include "../src/engine/ranked.hpp"
 +#include <iostream>
  // metal/probe/window_probe.cpp - the Metal decode window on its own: Window::init and a few windows of one token, without the engine around it.
  //
  //   window_probe <model-metal.gguf> [tokens N] [--ple <model.gguf>]        (built with the same -DSTRATA_GEOMETRY_FILE as the model)
-@@ -27,6 +29,7 @@
+@@ -27,6 +30,7 @@
 
  namespace strata::metal_engine {
  void set_model_shard(const char* shard1);
@@ -14,7 +15,7 @@
  void* window_create();
  bool window_init(void* w, const strata::core::ModelGeometry& g, strata::core::SessionState& ss, int max_t, int64_t max_cells, int64_t* n_vocab, std::string& err);
  bool window_run(void* w, int T, const int32_t* tokens, int64_t pos0, bool head, int32_t* out, std::string& err);
-@@ -38,6 +41,7 @@
+@@ -38,6 +42,7 @@
  }  // namespace strata::metal_engine
 
  int main(int argc, char** argv) {
@@ -22,7 +23,7 @@
      if (argc < 2) { std::fprintf(stderr, "usage: window_probe <model-metal.gguf> [tokens N]\n"); return 2; }
      int n = argc > 2 && argv[2][0] >= '0' && argv[2][0] <= '9' ? std::atoi(argv[2]) : 4;
      setenv("STRATA_METAL_STREAM", "0", 1);
-@@ -73,8 +77,9 @@
+@@ -73,8 +78,9 @@
      int64_t nv = 0;
      void* w = strata::metal_engine::window_create();
      const auto t0 = std::chrono::steady_clock::now();
@@ -171,12 +172,13 @@
 -        volatile uint8_t sink = 0;
 -        for (size_t o = 0; o < len; o += 16384) sink = sink + ((const uint8_t*) map)[o];
 -        (void) sink;
+-    }
+-    b4 = cx_->wrap(map, len, (size_t) 8 << 20);
+-    if (b4.handle == nullptr) { err = "metal window: cannot wrap the experts of " + path + " as a Metal buffer"; return false; }
 +    if (layers != G_NL || G_NL != 40 || want != 10240 || std::getenv("STRATA_PROMPT_KPROF")) {
 +        err = "MODAI experiment requires a single Qwen4 compact trunk without MTP or profiling";
 +        return false;
-     }
--    b4 = cx_->wrap(map, len, (size_t) 8 << 20);
--    if (b4.handle == nullptr) { err = "metal window: cannot wrap the experts of " + path + " as a Metal buffer"; return false; }
++    }
 +    for (const auto& entry : d) {
 +        if (entry.body < 1 || entry.body > 4194304 || entry.off > len ||
 +                (size_t) entry.body > len - entry.off || entry.dn_off < 1 || entry.dn_off >= entry.body) {
@@ -197,7 +199,7 @@
      bd = cx_->alloc(want * sizeof(SxDescH));
      std::memcpy(bd.ptr, d.data(), want * sizeof(SxDescH));
      std::fprintf(stderr, "strata metal: Qwen4 .strata experts from %s (%.2f GiB, %zu experts)\n", path.c_str(), len / 1073741824.0, want);
-@@ -904,6 +937,33 @@
+@@ -904,6 +937,34 @@
      cx_ = std::make_unique<mtl::Context>();
      if (const auto it = f_.meta_str.find("qwen4exp.strata_experts"); it != f_.meta_str.end()) {
          sx_on_ = true;
@@ -224,6 +226,7 @@
 +                dense_tile_ = cx_->alloc(128u << 20);
 +                auto cap = modai_dense::ceiling(std::getenv("MODAI_DENSE_CACHE_MIB"));
 +                dense_cache_.configure(cap);
++                dense_cache_.plan(std::getenv("MODAI_SSD_PLAN") != nullptr);
 +                dense_cache_.lend(dense_tile_.ptr, dense_tile_.bytes);
 +                std::fprintf(stderr,"MODAI dense policy: limit=%zu\n",cap);
 +            }
@@ -231,7 +234,7 @@
          if (!sx_open(it->second, G_NL, sx4_, sxd_, sx_map_, sx_len_, err)) return false;
          if (const auto dr = f_.meta_str.find("qwen4exp.dense_rot"); dr != f_.meta_str.end() && dr->second == "1") {
              if (loop_adapter_wanted()) { err = "metal window: this GGUF keeps the dense weights in the .strata's rotated domain (qwen4exp.dense_rot); the Loop adapter reads the raw activations: convert with Q4S_ROT=0 for the Loop"; return false; }
-@@ -943,7 +1003,7 @@
+@@ -943,7 +1004,7 @@
              madvise((uint8_t*) f_.map + head, tail - head, MADV_RANDOM);
              W_ = cx_->wrap_ranges(f_.map, ranges);
          } else {
@@ -240,7 +243,7 @@
              // the chunks of a model bigger than one Metal buffer overlap by the largest range bound at one offset: a tensor,
              // or a layer's routed experts (gate, up and down, bound together at the first of them: moe_rebase)
              size_t span = 0;
-@@ -960,7 +1020,32 @@
+@@ -960,7 +1021,32 @@
                  const uint64_t hi = std::max({g->offset + g->bytes, u->offset + u->bytes, d->offset + d->bytes});
                  span = std::max<size_t>(span, hi - lo);
              }
@@ -274,7 +277,7 @@
          }
          if (W_.handle == nullptr) { err = "metal window: cannot wrap " + shard1 + " as a Metal buffer"; return false; }
      }
-@@ -2000,7 +2085,7 @@
+@@ -2000,7 +2086,7 @@
          }
          seg_T_ = Tn;
          const double r0 = now_ms();
@@ -283,7 +286,7 @@
          {
              static const int kt = std::getenv("STRATA_METAL_KPROF") ? std::atoi(std::getenv("STRATA_METAL_KPROF")) : 0;
              static int seen = 0;
-@@ -2102,7 +2187,7 @@
+@@ -2102,7 +2188,7 @@
      cut_l_ = nullptr;
      seg_T_ = Tn;
      const double r0 = now_ms();
@@ -292,7 +295,7 @@
      tp_rg_ = now_ms() - r0;
      last_n_disp_ = (int) ds.size();
      return rows_ ? finish_rows(Tn, tokens, head, out, t0) : finish(Tn, tokens, pos0, head, out, t0);
-@@ -2279,7 +2364,157 @@
+@@ -2279,7 +2365,179 @@
      return true;
  }
 
@@ -311,6 +314,7 @@
 +    int current = -NEXP_SX;
 +    size_t dense_max=0;
 +    modai_dense::Stats dense_stats;
++    size_t hints=0, advised=0;
 +    dense_cache_.begin();
 +    dense_cache_.resize(pace.dense_budget(), dense_stats);
 +    auto read_block = [&](size_t off, size_t size, void* dest) {
@@ -356,6 +360,25 @@
 +                }
 +            }
 +            dense_max=std::max(dense_max,used);
++        }
++        // Ask macOS about a single recurring block in the following group.
++        // Advisory only. The checked pread path remains authoritative.
++        if (dense_tile_.ptr && pace.allow_hint() && end < ds.size()) {
++            bool requested = false;
++            for (size_t j=end; !requested && j<std::min(ds.size(),end+96); ++j) {
++                for (const auto& arg : ds[j].args) {
++                    if (arg.buf != &W_) continue;
++                    const auto pos = dense_extents_.find(arg.off);
++                    if (pos == dense_extents_.end()) continue;
++                    const size_t n = std::min(modai_dense::block, pos->second);
++                    if (!dense_cache_.anticipate(arg.off, n)) continue;
++                    struct radvisory spec{off_t(arg.off), int(n)};
++                    ++hints;
++                    if (::fcntl(fileno(head_reader_.get()), F_RDADVISE, &spec) == 0) ++advised;
++                    requested = true;
++                    break;
++                }
++            }
 +        }
 +        gpu += prompt ? cx_->run(segment) : cx_->run_graph(segment);
 +        begin = end;
@@ -435,6 +458,8 @@
 +    }
 +    if (current != (G_NL-1)*NEXP_SX) throw std::runtime_error("incomplete Compact graph");
 +    flush(ds.size());
++    if (std::getenv("MODAI_SSD_PLAN"))
++        std::fprintf(stderr, "MODAI advice: requests=%zu accepted=%zu\n", hints, advised);
 +    std::fprintf(stderr, "MODAI compact: rows=%d reads=%zu bytes=%zu hits=%zu saved=%zu\n",
 +                 rows,reads,bytes,hits,saved);
 +    if (dense_tile_.ptr)
@@ -451,7 +476,7 @@
      if (!stream_) return cx_->run_graph(c.ds);
      run_cut_l_ = c.cut_l.empty() ? nullptr : &c.cut_l;
      const double r = cx_->run_graph_seg(c.ds, c.cuts, [](void* u, int s) { ((Window*) u)->at_cut(s); }, this);
-@@ -4719,6 +4954,15 @@
+@@ -4719,6 +4977,15 @@
      }
      return g_the_window;
  }

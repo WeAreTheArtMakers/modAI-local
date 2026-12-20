@@ -36,6 +36,9 @@ def dump(engine, binary, prompts, directory, timeout=420):
     if before.swap_used_bytes is None or guard.observe(before) == "wait":
         raise InferencePaused("Parity requires stable memory and swap telemetry before startup")
     env.pop("MODAI_IMAGE_FD", None)
+    env.pop("MODAI_SSD_PLAN", None)
+    if engine.adaptive_ssd and binary == engine.binary:
+        env["MODAI_SSD_PLAN"] = "1"
     cmd = [binary, engine.weights, "0", "--ple", engine.ple, "--requests", requests, "--logits-out", output]
     with (directory / "engine.log").open("wb") as log:
         child = subprocess.Popen(cmd, cwd=binary.parent, env=env, stdin=subprocess.DEVNULL,
@@ -168,11 +171,12 @@ def replay(engine, message=CHALLENGE, limit=8, timeout=600):
         client.http.close()
 
 
-def run_diagnostic(lab, reference=None):
+def run_diagnostic(lab, reference=None, *, adaptive_ssd=False):
     from modai.models.compact import CompactEngine, codec
     if not Path(lab).is_absolute():
         raise ValueError("Use an absolute path to a trusted lab")
     engine = CompactEngine(lab, {})
+    engine.adaptive_ssd = adaptive_ssd
     if reference is None:
         return replay(engine)
     from modai.quality.independent import digest
@@ -229,3 +233,26 @@ def code_check(engine, scheduler):
         source = fence[1].strip()
     return dict(mode=engine.quality, passed=not reply.error_code and bool(re.fullmatch(pattern, source)),
                 language=engine.language, output_tokens=reply.usage.output_tokens)
+
+
+def conversion_report(lab, rebuilt=None):
+    """Keep numpy, GGUF and the pinned artifact reader in the trusted control environment."""
+    from modai.models.compact import CompactEngine
+    engine = CompactEngine(lab, {})
+    command = [engine.control / "python/bin/python3", "-IB", Path(__file__).with_name("conversion.py"),
+               engine.control, engine.weights, engine.ple]
+    if rebuilt is not None:
+        path = Path(rebuilt)
+        if not path.is_absolute() or not path.is_file() or path.is_symlink():
+            raise ValueError("Use an absolute path to a separate trusted rebuild")
+        command.append(path)
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=600,
+                            env=dict(os.environ, OPENBLAS_NUM_THREADS="1", VECLIB_MAXIMUM_THREADS="2"))
+    if result.returncode:
+        detail = result.stderr.decode(errors="replace").splitlines()
+        reason = detail[-1] if detail and detail[-1].startswith("ValueError: Conversion check failed at ") else "check pinned assets"
+        raise ValueError(f"Compact integrity failed, {reason}")
+    record = json.loads(result.stdout)
+    if not isinstance(record, dict) or record.get("passed") is not True:
+        raise ValueError("Incomplete Compact integrity report")
+    return record
