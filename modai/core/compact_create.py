@@ -4,11 +4,15 @@ import uuid
 from pathlib import Path
 
 from modai.models.base import ToolCall
-from modai.models.compact import MODEL
+from modai.models.compact import MODEL, LANGUAGES
 from modai.quality.project import project_instructions
 
 
 def validate(args):
+    if args.compact_checkpoint is not None and not Path(args.compact_checkpoint).is_absolute():
+        raise ValueError("Use --compact-checkpoint with an absolute private directory")
+    if args.compact_restart_after is not None and (not args.compact_checkpoint or not 1 <= args.compact_restart_after <= 8):
+        raise ValueError("Use --compact-restart-after 1..8 with --compact-checkpoint DIR")
     if not (args.strata_lab and Path(args.strata_lab).is_absolute() and args.compact_create
             and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}\.(applescript|swift|py)", args.compact_create)
             and args.task and args.model == MODEL and args.mode == "solo" and args.auto_mode
@@ -52,7 +56,12 @@ def project(response, workspace, name):
     fence = re.fullmatch(r"```[\w+-]*[ \t]*\n(.+?)\n```", source, re.S)
     if fence:
         source = fence[1]
-    if not source.strip() or any(x in source for x in ("\0", "```", "<think", "<|", "<tool_call")):
+    comments = {".applescript": ("--", "//", "#"), ".swift": ("//",), ".py": ("#",)}
+    suffix = Path(name).suffix
+    body = [line.strip() for line in source.splitlines()
+            if line.strip() and not line.lstrip().startswith(comments[suffix])]
+    if (not body or (len(body) == 1 and body[0].casefold() == LANGUAGES[suffix])
+            or any(x in source for x in ("\0", "```", "<think", "<|", "<tool_call"))):
         return False
     response.content = ""
     response.tool_calls = [ToolCall(uuid.uuid4().hex, "write", {"path": name, "content": source + "\n"})]

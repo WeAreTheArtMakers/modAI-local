@@ -16,6 +16,12 @@ from modai.orchestration.scheduler import InferencePaused
 
 MODEL = "strata:qwen4-35b-a3b-compact"
 EOS = {248044, 248046}
+LANGUAGES = {".applescript": "applescript", ".swift": "swift", ".py": "python"}
+
+
+def repeated_suffix(ids):
+    """Catch sustained greedy loops at a save boundary, never edit the output."""
+    return any(ids[-width:] * 3 == ids[-3 * width:] for width in range(8, min(32, len(ids) // 3) + 1))
 
 
 def codec(control, pack, data):
@@ -42,7 +48,7 @@ def ready(pipe, deadline):
     return False
 
 
-def receive(pipe, count, limit, paused):
+def receive(pipe, count, limit, paused, *, allow_save=False):
     ids = []
     while True:
         line = pipe.readline(256)
@@ -58,15 +64,18 @@ def receive(pipe, count, limit, paused):
                 break
             ids.append(token)
             continue
-        if (len(row) == 6 and row[0] == b"DONE" and ids and ids[-1] in EOS and row[-1] == b"stop"
+        if (len(row) == 6 and row[0] == b"DONE" and ids
                 and row[1:3] == [str(len(ids)).encode(), str(count).encode()]):
             try:
                 prefill, decode = map(float, row[3:5])
             except ValueError:
                 break
             if all(math.isfinite(t) and t >= 0 for t in (prefill, decode)):
-                return ids[:-1], dict(input_tokens=count, output_tokens=len(ids),
-                                      prefill_ms=prefill, decode_ms=decode)
+                metrics = dict(input_tokens=count, output_tokens=len(ids), prefill_ms=prefill, decode_ms=decode)
+                if ids[-1] in EOS and row[-1] == b"stop":
+                    return ids[:-1], metrics
+                if allow_save and row[-1] == b"saved" and len(ids) == limit and ids[-1] not in EOS:
+                    return ids, dict(metrics, saved=True)
         break
     raise InferencePaused("Missing or invalid Compact stop receipt. Partial output discarded.")
 
@@ -80,6 +89,8 @@ class CompactEngine:
         self.paused = threading.Event()
         self.active = threading.Event()
         self.stopped = threading.Event()
+        self.store = None
+        self.writer = False
         self.control = Path(os.environ.get("MODAI_STRATA_CONTROL",
                             Path.home() / ".local/share/modai/runtimes/strata-0.2.35/control"))
         if not self.lab.is_absolute() or not self.control.is_absolute():
@@ -108,8 +119,18 @@ class CompactEngine:
         if not 0 <= self.ceiling <= 2048 or self.ceiling % 4:
             raise ValueError("Invalid Compact cache budget")
 
+    def persist(self, directory, state, restart, event):
+        from .window_store import WindowStore
+        self.scope = {k: state[k] for k in ("workspace", "base_commit", "task", "compact_create", "test_baseline")}
+        self.store = WindowStore(directory, state["workspace"])
+        self.restart_after = restart
+        self.event = event
+        self.receipt = self.record["checkpoint"] = dict(saves=0, restores=0, restarts=0)
+
     def start(self, deadline):
-        cap, chunk = self.governor.budget(deadline, self.ceiling)
+        if self.stopped.is_set():
+            raise InferencePaused("Compact startup cancelled")
+        cap, chunk = self.governor.budget(deadline, self.ceiling, self.stopped)
         env = dict(os.environ, MODAI_DENSE_STREAM="1", MODAI_DENSE_CACHE_MIB=str(cap),
                    STRATA_METAL_STREAM="0", STRATA_METAL_PROMPT_CHUNK=str(chunk),
                    STRATA_HC_Q8="0", STRATA_PREFILL_CPU_SHARE="0", STRATA_SSD_KEEPALIVE="0",
@@ -119,23 +140,40 @@ class CompactEngine:
         log_path = self.lab / "native.log"
         if log_path.is_symlink() or log_path.exists() and not log_path.is_file():
             raise ValueError("Compact log must be a regular file")
+        env.pop("MODAI_IMAGE_FD", None)
+        inherited = ()
+        if self.store:
+            inherited = (self.store.transfer.fileno(),)
+            env["MODAI_IMAGE_FD"] = str(inherited[0])
         with log_path.open("ab") as log:
+            if self.stopped.is_set():
+                raise InferencePaused("Compact startup cancelled")
             p = self.process = subprocess.Popen(
                 [self.binary, "--serve", self.weights, "--modai-solo", "--ple", self.ple],
                 cwd=self.stage, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
-                start_new_session=True)
+                start_new_session=True, pass_fds=inherited)
         if not ready(p.stdout, min(deadline, time.monotonic() + 45)):
             raise InferencePaused("Compact engine failed to become ready")
 
     def abort(self):
         self.stopped.set()
-        if self.process and self.process.poll() is None:
-            self.process.kill()
+        process = self.process
+        if process and process.poll() is None:
+            process.kill()
 
     def close(self):
+        self.stopped.set()
+        try:
+            self._reap()
+        finally:
+            if self.store:
+                self.store.close()
+
+    def _reap(self):
         p = self.process
         if p is not None:
-            self.abort()
+            if p.poll() is None:
+                p.kill()
             p.wait(timeout=5)
             p.stdin.close()
             p.stdout.close()
@@ -171,14 +209,84 @@ class CompactEngine:
             raise InferencePaused("Compact request exceeds the private slot budget")
         if not self.governor.settle(time.monotonic() + 90, self.stopped) or self.stopped.is_set():
             raise InferencePaused("Compact generation cancelled before submission")
-        self.paused.clear()
-        self.send(f"GEN {limit} " + ",".join(map(str, ids)))
-        self.active.set()
-        try:
-            result, metrics = receive(self.process.stdout, len(ids), limit, self.paused)
-        finally:
-            self.active.clear()
+        if self.store and self.writer:
+            result, metrics = self._durable(ids, limit)
+        else:
+            result, metrics = self._segment("GEN", ids, limit)
         text = codec(self.control, self.pack, {"ids": result})
         metrics["reply_sha256"] = hashlib.sha256(text.encode()).hexdigest()
         self.record.setdefault("generations", []).append(metrics)
         return text, {"prompt_tokens": len(ids), "completion_tokens": len(result) + 1}
+
+    def _segment(self, verb, ids, limit):
+        if self.stopped.is_set():
+            raise InferencePaused("Compact generation cancelled")
+        self.paused.clear()
+        self.send(f"{verb} {limit} " + ",".join(map(str, ids)))
+        self.active.set()
+        try:
+            return receive(self.process.stdout, len(ids), limit, self.paused, allow_save=verb != "GEN")
+        finally:
+            self.active.clear()
+
+    def _restore(self, cells, digest):
+        self.send(f"RESTORE {cells}")
+        if self.process.stdout.readline(64) != f"RESTORED {cells}\n".encode():
+            raise InferencePaused("Compact restore did not confirm the expected position")
+        self.store.verify_restored(digest)
+        self.receipt["restores"] += 1
+        self.receipt.update(verified_cells=cells, image_sha256=digest.hex())
+        self.event("score", f"Compact · restored and compared {cells} cells · no writer prefill replay")
+
+    def _durable(self, ids, limit):
+        from .window_store import identity
+        key = identity(self, self.scope, ids, limit)
+        try:
+            outputs, digest = self.store.load(key, limit)
+        except (InferencePaused, OSError):
+            self.receipt["rejected"] = True
+            raise
+        if outputs:
+            if repeated_suffix(outputs):
+                self.receipt["repetition_at"] = len(outputs)
+                raise InferencePaused("Repeated Compact prefix. Rephrase the task and use a new checkpoint directory.")
+            self._restore(len(ids) + len(outputs) - 1, digest)
+            self.receipt["saved_tokens"] = len(outputs)
+        metrics = dict(input_tokens=len(ids), resumed_tokens=len(outputs), prefill_ms=0, decode_ms=0)
+        restart = self.restart_after if not outputs else None
+        while len(outputs) < limit:
+            # Preserve expensive prefill even if the first decode interval times out.
+            count = min(restart or (8 if outputs else 1), limit - len(outputs))
+            # A stale image from an earlier receipt must never cover more tokens.
+            self.store.transfer.truncate(0)
+            part, row = self._segment("NEXT" if outputs else "SAVE", ids + outputs, count)
+            metrics["prefill_ms"] += row["prefill_ms"]
+            metrics["decode_ms"] += row["decode_ms"]
+            outputs.extend(part)
+            if not row.get("saved"):
+                return outputs, dict(metrics, output_tokens=len(outputs) + 1)
+            if len(outputs) >= limit or self.stopped.is_set():
+                break
+            if repeated_suffix(outputs):
+                self.receipt["repetition_at"] = len(outputs)
+                raise InferencePaused("Compact generation is repeating. Rephrase the task and use a new checkpoint directory.")
+            size = self.store.save(key, outputs)
+            self.receipt["saves"] += 1
+            self.receipt.update(saved_tokens=len(outputs), bytes=size)
+            self.event("score", f"Compact · saved {len(outputs)} generated tokens and Metal state")
+            if restart:
+                previous = self.process.pid
+                self._reap()
+                self.store.transfer.truncate(0)
+                self.start(time.monotonic() + 135)
+                if self.process.pid == previous:
+                    raise InferencePaused("Expected a fresh Metal worker")
+                self.receipt["restarts"] += 1
+                saved, digest = self.store.load(identity(self, self.scope, ids, limit), limit)
+                if saved != outputs:
+                    raise InferencePaused("Checkpoint prefix mismatch")
+                self._restore(len(ids) + len(saved) - 1, digest)
+                restart = None
+            if not self.governor.settle(time.monotonic() + 90, self.stopped):
+                break
+        raise InferencePaused("No complete reply within Compact budget. Checkpoint retained.")

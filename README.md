@@ -32,6 +32,16 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.22 · Resume Qwen4 from an SSD checkpoint
+
+[macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.22.0) · [Metal lab setup](scripts/compact/README.md#private-auto-mode-with-adaptive-memory-governor) · [QuickCount results](docs/experiments/compact-checkpoint.md) · [Test-only project](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.22.0/quickcount-replay.zip)
+
+**Keep progress across a private Metal process restart.** With the separately built 6.22 lab, add `--compact-checkpoint "$HOME/.modai-quickcount-622"` to a new offline solo `--compact-create` job. After an interruption, run the same command in the same clean project. MODAI checks the image, model files, engine, prompt, commit and tests. It compares the restored state byte for byte using SHA-256 before continuing the unfinished response. Only a complete answer can reach the protected tests and clean delivery check.
+
+Use a private, empty directory outside the project. Treat it as sensitive, unencrypted data and remove it after verification. To exercise the restart, add `--compact-restart-after 4` on the first run. Omit this test flag for ordinary use. The standard installer excludes the model weights and custom Metal build. This option applies only to one new AppleScript, Swift or Python file with a 2,048-token context and up to 256 output tokens.
+
+**16 GiB M1 Pro result · supervised preview.** Eight real process restarts restored matching images. One response ended before restart. **QuickCount delivered 0 verified patches in 9 development runs.** Use this setup to test recovery under supervision. Keep it out of unattended coding workflows.
+
 ## MODAI 6.21 · Adaptive Memory Governor
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.21.0) · [QuickCount experiment](docs/experiments/adaptive-governor.md) · [Metal build instructions](scripts/compact/README.md)
@@ -1408,6 +1418,16 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.22 · Qwen4 ile SSD kaydından devam
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.22.0) · [Metal kurulumu](scripts/compact/README.md#private-auto-mode-with-adaptive-memory-governor) · [QuickCount ölçümleri](docs/experiments/compact-checkpoint.md) · [Yalnızca testleri içeren proje](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.22.0/quickcount-replay.zip)
+
+**Özel Metal süreci kapandığında son kayıttan devam edin.** 6.22 Metal motorunu ayrıca derleyin. Tek modelli, çevrimdışı bir `--compact-create` görevine `--compact-checkpoint "$HOME/.modai-quickcount-622"` ekleyin. Kesinti sonrasında aynı komutu aynı temiz projede çalıştırın. MODAI model dosyalarını, motoru, istemi, Git sürümünü ve testleri kontrol eder. Geri yüklediği durumu yeniden dışa aktarır ve SHA-256 özetini karşılaştırır. Yarım yanıt dosyaya yazılmaz.
+
+Kayıt için proje dışında size özel, boş bir klasör seçin. Kayıt şifrelenmez ve kaynak kod bilgisi içerebilir. Doğrulamadan sonra klasörü kaldırın. Yeniden başlatmayı sınamak için ilk çalıştırmada `--compact-restart-after 4` ekleyin. Normal kullanımda bu test seçeneğini atlayın. Standart yükleyici model ağırlıklarını ve özel Metal derlemesini içermez. Bu özellik tek bir yeni AppleScript, Swift veya Python dosyasıyla, 2.048 token bağlam ve en fazla 256 token çıktıyla sınırlı.
+
+**16 GiB M1 Pro sonucu · gözetimli önizleme.** Sekiz gerçek süreç yeniden başlatmasında kayıtlar doğrulandı. Bir yanıt kesinti noktasından önce bitti. **Dokuz QuickCount denemesinde doğrulanmış yama üretilemedi.** Bu yapılandırmayı gözetimsiz kodlama için önermiyoruz.
 
 ### MODAI 6.21 · Adaptive Memory Governor
 

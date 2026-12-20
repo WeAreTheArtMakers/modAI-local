@@ -1,5 +1,7 @@
 # MODAI Local · 12–20 Aralık 2026 deney raporu
 
+[6.22.0 · Qwen4 35B, SSD kaydı ve QuickCount yeniden başlatma deneyi](compact-checkpoint.md)
+
 [6.21.0 · Adaptive Memory Governor ve tek modelli QuickCount deneyi](adaptive-governor.md)
 
 [6.20.0 · Uyarlanabilir yoğun ağırlık önbelleği ve tek model deneyi](dense-weights.md)

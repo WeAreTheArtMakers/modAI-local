@@ -2061,7 +2061,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
                 if state.get("status") == "paused" and isinstance(self.client, StrataClient):
                     if state.get("compact_create"):
-                        answer += f"\nSession saved ({run_dir.name}). Retry with the original --strata-lab command."
+                        checkpoint = state.get("memory_governor", {}).get("checkpoint", {})
+                        answer += f"\nSession saved ({run_dir.name})."
+                        if checkpoint.get("rejected") or checkpoint.get("repetition_at"):
+                            answer += " Keep this record for inspection. Use a fresh --compact-checkpoint directory."
+                        elif prefix := checkpoint.get("saved_tokens"):
+                            answer += (f" {prefix} output tokens saved. Repeat the same --strata-lab command "
+                                       "with the same --compact-checkpoint directory to resume.")
+                        else:
+                            answer += " Retry with the original --strata-lab command."
                         state["final"] = answer
                         return answer
                     if (self.auto_mode and self._owns_client and not self.cloud_coder and not self.hybrid_auto
@@ -2335,6 +2343,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         state["inference_readiness"] = {"status": "paused", "phase": "admission"}
         self.client.compact = engine
         try:
+            if getattr(self, "compact_checkpoint", None):
+                engine.persist(self.compact_checkpoint, state, self.compact_restart_after, self.event)
             self._save_state(run_dir, state)
             self.event("score", "Compact · checking memory before Metal startup")
             engine.start(min(self.deadline, time.monotonic() + self.settings.model_timeout_seconds))
@@ -2366,6 +2376,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self.event("score", "Strata · checking generation and resource pressure")
                 limits = check(self.client, self.settings.model, state.setdefault("inference_readiness", {}),
                                self.settings.model_timeout_seconds, deadline=self.deadline, probe=self.resource_probe)
+                if self.client.compact is not None:
+                    self.client.compact.writer = True
                 self._save_state(run_dir, state)
             else:
                 limits = self.client.show(self.settings.model)
@@ -5690,6 +5702,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--strata-cache-report", metavar="LOG", help="Summarize dense reads in a local Compact Metal lab log")
     parser.add_argument("--strata-lab", metavar="RUN", help="Use an explicitly trusted private Compact Metal build")
     parser.add_argument("--compact-create", metavar="FILE", help="Generate one new source file under protected tests")
+    parser.add_argument("--compact-checkpoint", metavar="DIR", help="Save and resume a private Compact Metal image outside the project")
+    parser.add_argument("--compact-restart-after", type=int, metavar="N", help="Restart the private writer after 1–8 tokens and verify its SSD image")
     parser.add_argument("--cli-contract", metavar="JSON", help="Auto Mode for one offline Python CLI with generated acceptance cases")
     parser.add_argument("--calibration-model", action="append", metavar="ID", help="Local model to compare (repeatable)")
     parser.add_argument("--calibration-contexts", metavar="4096,8192", help="Context sizes to test (default 4096)")
@@ -5775,7 +5789,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     explicit_context = args.context_size is not None
     try:
-        if args.strata_lab is not None or args.compact_create is not None:
+        if any(x is not None for x in (args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after)):
             from modai.core.compact_create import validate
             validate(args)
         planner_request = None
@@ -6247,6 +6261,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.low_memory = args.low_memory
         orchestrator.strata_lab = args.strata_lab
         orchestrator.compact_create = args.compact_create
+        orchestrator.compact_checkpoint = args.compact_checkpoint
+        orchestrator.compact_restart_after = args.compact_restart_after
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
         orchestrator.counterexamples = args.counterexamples
         orchestrator.independent = args.independent_review

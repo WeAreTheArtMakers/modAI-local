@@ -7,6 +7,9 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
     std::printf("READY 2048 stop\n");
     std::fflush(stdout);
     std::string command;
+    int live = 0;
+    const char* inherited = std::getenv("MODAI_IMAGE_FD");
+    const int image = inherited ? std::atoi(inherited) : -1;
     while (std::getline(std::cin, command)) {
         if (command == "QUIT") break;
         // A pressure sample can race the final token.
@@ -14,7 +17,17 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
         std::istringstream fields(command);
         std::string verb, field;
         int limit;
-        if (!(fields >> verb >> limit) || verb != "GEN" || limit <= 0) return 11;
+        if (!(fields >> verb >> limit) || limit <= 0) return 11;
+        if (verb == "RESTORE") {
+            window_reset(&ss);
+            if (!modai_image(w, image, true, limit, err) || !modai_image(w, image, false, limit, err)) return 16;
+            live = limit;
+            std::printf("RESTORED %d\n", live);
+            std::fflush(stdout);
+            continue;
+        }
+        const bool resume = verb == "NEXT", durable = resume || verb == "SAVE";
+        if (durable ? image < 3 : verb != "GEN") return 11;
         while (fields >> field && field.find('=') != std::string::npos) {}
         std::istringstream tokens(field);
         std::vector<int64_t> ids;
@@ -24,12 +37,18 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
             ids.push_back(std::stoll(field));
         }
         if (ids.size() < 2 || ids.size() > 2048 || limit > 2048 - int(ids.size())) return 13;
-        window_reset(&ss);
-        ss.ple_prev[0] = ss.ple_prev[1] = -1;
         const auto begin = Clock::now();
         const int offset = int(ids.size()) - 1;
+        if (resume) {
+            if (live != offset || ss.ple_prev[1] != ids[offset - 1] ||
+                (offset > 1 && ss.ple_prev[0] != ids[offset - 2])) return 17;
+        } else {
+            window_reset(&ss);
+            ss.ple_prev[0] = ss.ple_prev[1] = -1;
+        }
+        live = 0;
         try {
-            if (!prompt_run(ids.data(), offset, 0, nullptr, nullptr, err)) {
+            if (!resume && !prompt_run(ids.data(), offset, 0, nullptr, nullptr, err)) {
                 std::fprintf(stderr, "prefill failed: %s\n", err.c_str());
                 return 14;
             }
@@ -50,10 +69,14 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
                 if (next == 248044 || next == 248046) { eos = true; break; }
                 token = next;
             }
+            if (durable && !eos) {
+                live = offset + produced;  // the most recent output is the next input, not yet in KV
+                if (!modai_image(w, image, false, live, err)) return 18;
+            }
             std::printf("DONE %d %zu %.2f %.2f %s\n", produced, ids.size(),
-                        std::chrono::duration<double, std::milli>(decoding - begin).count(),
+                        resume ? 0.0 : std::chrono::duration<double, std::milli>(decoding - begin).count(),
                         std::chrono::duration<double, std::milli>(Clock::now() - decoding).count(),
-                        eos ? "stop" : "length");
+                        eos ? "stop" : durable ? "saved" : "length");
         } catch (const StreamStopped&) {
             std::printf("DONE 0 %zu %.2f 0 stopped\n", ids.size(),
                         std::chrono::duration<double, std::milli>(Clock::now() - begin).count());
