@@ -1,4 +1,5 @@
 #pragma once
+#include "prefill.hpp"
 #include <cstdlib>
 #include <stdexcept>
 
@@ -24,7 +25,7 @@ public:
     }
     struct Entry { int id, slot; bool hit, retain; };
     int plan(int l, const int* ids, int n) {
-        if (l < 0 || l >= layers || !ids || n <= 0 || n > 512)
+        if (l < 0 || l >= layers || !ids || n <= 0 || n > PrefillPolicy::max_rows * 8)
             throw std::runtime_error("bad route size");
         layer = l;
         unique = prefix = cursor = 0;

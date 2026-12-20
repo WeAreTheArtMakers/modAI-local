@@ -27,7 +27,18 @@
      for (int i = 0; i < n; ++i) {
 --- a/engine/metal/src/engine/prompt_chain.inc
 +++ b/engine/metal/src/engine/prompt_chain.inc
-@@ -765,7 +765,7 @@
+@@ -523,6 +523,10 @@
+             // Qwen4 .strata routed experts for the chunk: pair kernels (q4m_moe.metal) on the router's ids / weights, the weighted sum into yr;
+             // the shared expert and moe_out below are the GGUF path's
+             if (sxp_rows_ < b.C) {
++                if (sxp_rows_) {
++                    cx_->free(sxp_xr_); cx_->free(sxp_gu_); cx_->free(sxp_act_);
++                    cx_->free(sxp_ye_); cx_->free(sxp_g_);
++                }
+                 sxp_rows_ = b.C;
+                 sxp_xr_ = cx_->alloc(4 * (size_t) b.C * N);
+                 sxp_gu_ = cx_->alloc(4 * (size_t) b.C * TOPK * 2 * NFF);
+@@ -765,7 +769,7 @@
              return h;
          });
      }
@@ -36,19 +47,59 @@
      b.gpu_ms += 1000.0 * g;
      hp_ = 1 - hp_;
      // the host side of the commit: the PLE history (the last 9 normalized rows) and the n-gram context
+@@ -798,14 +802,22 @@
+         const char* e = std::getenv("STRATA_METAL_PROMPT_CHUNK");
+         return std::max(64, std::min(8192, e ? std::atoi(e) : 2048));
+     }();
+-    if (!pc_setup((int) std::min<int64_t>(C, std::max<int64_t>(n, 64)))) { err = "metal prompt: setup failed"; return false; }
++    const bool adaptive = sx_on_ && modai_solo && C > 64;
++    const int cap = adaptive ? std::min(C, PrefillPolicy::max_rows) : C;
++    const int ceiling = adaptive ? std::min(cap, pace_.target()) : cap;
++    const int capacity = int(std::min<int64_t>(ceiling, std::max<int64_t>(64, n)));
++    if (!pc_setup(capacity)) { err = "metal prompt: setup failed"; return false; }
+     const double t0 = now_ms();
+     pb_.gpu_ms = pb_.host_ms = pb_.mtp_ms = pb_.hidden_ms = pb_.emb_ms = pb_.ple_ms = 0;
+     struct MtpJoin { Window* w; ~MtpJoin() { w->mtp_wait(); w->pc_drain(); } } mtp_join{this};   // (every way out waits for the drafter's last rows)
+-    for (int64_t c = 0; c < n; c += C) {
+-        const int nT = (int) std::min<int64_t>(C, n - c);
++    for (int64_t c = 0; c < n;) {
++        const int nT = adaptive ? PrefillPolicy{pace_.target()}.chunk(int(n-c),capacity)
++                                : (int) std::min<int64_t>(C, n - c);
++        if (nT < 1 || nT > capacity) { err = "invalid prefill chunk"; return false; }
++        if (adaptive) std::fprintf(stderr, "MODAI prefill: pos=%lld rows=%d capacity=%d target=%d\n",
++                                   (long long)(pos0+c),nT,capacity,pace_.target());
+         if (pos0 + c + nT + 1 >= max_cells_) { err = "metal prompt: the prompt runs past the context"; return false; }
+-        const int next_nT = (int) std::min<int64_t>(C, n - c - nT);
++        const int next_nT = adaptive ? 0 : (int) std::min<int64_t>(C, n - c - nT);
+         if (!pc_chunk(tokens + c, nT, pos0 + c, err, next_nT > 0 ? tokens + c + nT : nullptr, next_nT)) return false;
+         if (on_chunk) {
+             const double tm0 = now_ms();
+@@ -816,6 +828,7 @@
+             pb_.mtp_ms += now_ms() - tm0;
+             if (!ok) return false;
+         }
++        c += nT;
+     }
+     if (std::getenv("STRATA_METAL_TRACE") || std::getenv("STRATA_METAL_PROFILE"))
+         std::fprintf(stderr, "strata metal: prompt %lld tokens in %.1f ms (GPU %.1f ms, host rows %.1f ms [+%.1f ms beside the GPU; embeddings %.1f, PLE %.1f], drafter rows %.1f ms) "
 --- a/engine/metal/src/engine/window.cpp
 +++ b/engine/metal/src/engine/window.cpp
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
 +#include "metal_pacer.hpp"
++#include "head_tiles.hpp"
 +#include "expert_cache.hpp"
  // metal/src/engine/window.cpp - the decode window on Metal: Verifier::init/run/commit's Metal side (the one backend
  // hook, src/core/verify.cpp under STRATA_GPU_METAL).  Everything above it - the decode loop, MTP control, the serve
  // protocol, the PLE table reads, the file tier - is the shared host code.
-@@ -525,6 +527,14 @@
+@@ -525,6 +528,18 @@
      int lmm_ = -1;   // q4m_mm.metal (the prompt chunk's .strata expert GEMMs), compiled with sk_codes.metal and q4m_moe.metal
      mtl::Buffer sx4_, sxd_, sxr_, sgu_, sxp_xr_, sxp_gu_, sxp_act_, sxp_ye_, sxp_g_, sxg_;   // sxp_*: the prompt chunk's scratch
      int sxp_rows_ = 0;
 +    ExpertCache expert_cache_;
++    MetalPacer pace_;
++    std::unique_ptr<FILE, decltype(&std::fclose)> head_reader_{nullptr, std::fclose};
++    mtl::Buffer head_tile_, dense_tile_;
++    std::map<size_t,size_t> dense_extents_;
 +    struct SxDescH { uint64_t off; int32_t gu, dn, dn_off, body; };
 +    struct Row { size_t offset, size; };
 +    std::vector<Row> routed_;
@@ -59,7 +110,7 @@
      void* sx_map_ = nullptr;
      size_t sx_len_ = 0;
      bool sx_open(const std::string& path, int layers, mtl::Buffer& b4, mtl::Buffer& bd, void*& map, size_t& len, std::string& err);
-@@ -628,7 +638,7 @@
+@@ -628,7 +643,7 @@
      mtl::Buffer predL_, predL2_;     // 48 x MAXT x 512: layer l + 1's (l + 2's) router logits from layer l's FFN input
      int seg_T_ = 0;
      bool stream_arena(std::string& err);
@@ -68,7 +119,7 @@
      // prompts on the matrix units (prompt_chunk below)
      struct PromptGemm;
      PromptGemm* pg_ = nullptr;
-@@ -825,7 +835,7 @@
+@@ -825,7 +840,7 @@
  // The routed experts of a Qwen4 .strata file: the header's section table (no zstd: the manifest is not needed), the expert directory
  // (Section 3, 32-byte entries, [layer * n_expert + expert]) as the descriptor table of q4m_moe.metal, Section 4 mapped and wrapped.
  bool Window::sx_open(const std::string& path, int layers, mtl::Buffer& b4, mtl::Buffer& bd, void*& map, size_t& len, std::string& err) {
@@ -77,7 +128,7 @@
      std::FILE* fp = std::fopen(path.c_str(), "rb");
      if (!fp) { err = "metal window: cannot open the .strata experts file " + path; return false; }
      uint8_t hdr[4096];
-@@ -865,13 +875,27 @@
+@@ -865,13 +880,27 @@
      ::close(fd);
      if (map == MAP_FAILED) { map = nullptr; err = "metal window: mmap of the experts of " + path + " failed"; return false; }
      len = (size_t) bl[4];
@@ -111,7 +162,37 @@
      bd = cx_->alloc(want * sizeof(SxDescH));
      std::memcpy(bd.ptr, d.data(), want * sizeof(SxDescH));
      std::fprintf(stderr, "strata metal: Qwen4 .strata experts from %s (%.2f GiB, %zu experts)\n", path.c_str(), len / 1073741824.0, want);
-@@ -943,7 +967,7 @@
+@@ -904,6 +933,29 @@
+     cx_ = std::make_unique<mtl::Context>();
+     if (const auto it = f_.meta_str.find("qwen4exp.strata_experts"); it != f_.meta_str.end()) {
+         sx_on_ = true;
++        const auto* output = f_.find("output.weight");
++        if (!(std::getenv("MODAI_HEAD_TILES") && std::string(std::getenv("MODAI_HEAD_TILES"))=="0")) {
++            if (!output || output->type != ref::Q8_0 || output->shape.size()!=2
++                    || output->shape[0] != HeadTiles::width || output->shape[1] != HeadTiles::rows
++                    || output->bytes != HeadTiles::rows * HeadTiles::stride) {
++                err="unexpected Compact output projection"; return false;
++            }
++            head_reader_.reset(std::fopen(shard1.c_str(),"rb"));
++            if (!head_reader_ || ::fcntl(fileno(head_reader_.get()), F_NOCACHE, 1) < 0) {
++                err="cannot open Compact head"; return false;
++            }
++            head_tile_ = cx_->alloc(HeadTiles::scratch);
++            const char* dense = std::getenv("MODAI_DENSE_STREAM");
++            if (dense && std::string(dense)=="1") {
++                for (const auto& item : f_.tensors) {
++                    const auto& t = item.second;
++                    if (t.offset > f_.map_bytes || t.bytes > f_.map_bytes-t.offset)
++                        throw std::runtime_error("bad dense extent");
++                    if (t.bytes) dense_extents_[t.offset] = t.bytes;
++                }
++                dense_tile_ = cx_->alloc(128u << 20);
++            }
++        }
+         if (!sx_open(it->second, G_NL, sx4_, sxd_, sx_map_, sx_len_, err)) return false;
+         if (const auto dr = f_.meta_str.find("qwen4exp.dense_rot"); dr != f_.meta_str.end() && dr->second == "1") {
+             if (loop_adapter_wanted()) { err = "metal window: this GGUF keeps the dense weights in the .strata's rotated domain (qwen4exp.dense_rot); the Loop adapter reads the raw activations: convert with Q4S_ROT=0 for the Loop"; return false; }
+@@ -943,7 +995,7 @@
              madvise((uint8_t*) f_.map + head, tail - head, MADV_RANDOM);
              W_ = cx_->wrap_ranges(f_.map, ranges);
          } else {
@@ -120,7 +201,7 @@
              // the chunks of a model bigger than one Metal buffer overlap by the largest range bound at one offset: a tensor,
              // or a layer's routed experts (gate, up and down, bound together at the first of them: moe_rebase)
              size_t span = 0;
-@@ -960,7 +984,32 @@
+@@ -960,7 +1012,32 @@
                  const uint64_t hi = std::max({g->offset + g->bytes, u->offset + u->bytes, d->offset + d->bytes});
                  span = std::max<size_t>(span, hi - lo);
              }
@@ -154,7 +235,7 @@
          }
          if (W_.handle == nullptr) { err = "metal window: cannot wrap " + shard1 + " as a Metal buffer"; return false; }
      }
-@@ -2000,7 +2049,7 @@
+@@ -2000,7 +2077,7 @@
          }
          seg_T_ = Tn;
          const double r0 = now_ms();
@@ -163,7 +244,7 @@
          {
              static const int kt = std::getenv("STRATA_METAL_KPROF") ? std::atoi(std::getenv("STRATA_METAL_KPROF")) : 0;
              static int seen = 0;
-@@ -2102,7 +2151,7 @@
+@@ -2102,7 +2179,7 @@
      cut_l_ = nullptr;
      seg_T_ = Tn;
      const double r0 = now_ms();
@@ -172,28 +253,97 @@
      tp_rg_ = now_ms() - r0;
      last_n_disp_ = (int) ds.size();
      return rows_ ? finish_rows(Tn, tokens, head, out, t0) : finish(Tn, tokens, pos0, head, out, t0);
-@@ -2279,7 +2328,70 @@
+@@ -2279,7 +2356,142 @@
      return true;
  }
 
 -double Window::run_ds(Cached& c) {
 +double Window::staged(const std::vector<mtl::Dispatch>& ds, int rows, bool prompt) {
 +    // The actual router decides every active ID. No prediction or expert pruning.
-+    if (rows <= 0 || rows > 64 || !sx_on_ || stream_ || rows_ || loop_adapter_wanted())
++    if (rows <= 0 || rows > PrefillPolicy::max_rows || !sx_on_ || stream_ || rows_ || loop_adapter_wanted())
 +        throw std::runtime_error("unsupported MODAI Compact staging mode");
 +    const int* ids = prompt ? pb_.ids.as<int>() : ids_.as<int>();
-+    static MetalPacer pace;
++    static_assert(TOPK == 8, "Compact v3 expects eight experts");
++    auto& pace = pace_;
++    pace.cancel_batch();
++    const double chunk_start = now_ms();
 +    size_t begin = 0, reads = 0, bytes = 0, hits = 0, saved = 0;
 +    double gpu = 0;
 +    int current = -NEXP_SX;
++    size_t dense_bytes=0, dense_max=0;
 +    auto flush = [&](size_t end) {
 +        if (begin >= end) throw std::runtime_error("empty Compact graph segment");
 +        std::vector<mtl::Dispatch> segment(ds.begin()+begin, ds.begin()+end);
++        if (dense_tile_.ptr) {
++            // Remap only the current synchronous group. Never change the
++            // cached graph, global offsets, host embedding or the routing.
++            std::map<size_t,size_t> offsets;
++            size_t used=0;
++            for (auto& op : segment) for (auto& arg : op.args) {
++                if (arg.buf != &W_) continue;
++                auto found = dense_extents_.find(arg.off);
++                if (found == dense_extents_.end()) throw std::runtime_error("unbound Compact dense tensor");
++                if (!offsets.count(arg.off)) {
++                    const size_t bytes=found->second;
++                    if (used > dense_tile_.bytes || bytes > dense_tile_.bytes-used)
++                        throw std::runtime_error("Compact dense staging limit");
++                    offsets[arg.off] = used;
++                    used += (bytes + 255) & ~size_t(255);
++                }
++                arg.buf=&dense_tile_;
++                arg.off=offsets.at(arg.off);
++            }
++            for (auto entry : offsets) {
++                size_t done=0, bytes=dense_extents_.at(entry.first);
++                while (done<bytes) {
++                    check_stream_stop();
++                    const auto got=::pread(fileno(head_reader_.get()),(uint8_t*)dense_tile_.ptr+entry.second+done,
++                                           std::min(bytes-done, size_t(4)<<20), (off_t)(entry.first+done));
++                    if (got < 0 && errno == EINTR) continue;
++                    if (got <= 0) throw std::runtime_error("incomplete Compact dense read");
++                    done += (size_t)got;
++                }
++                dense_bytes+=bytes;
++            }
++            dense_max=std::max(dense_max,used);
++        }
 +        gpu += prompt ? cx_->run(segment) : cx_->run_graph(segment);
 +        begin = end;
 +    };
 +    for (size_t i=0; i<ds.size(); ++i) {
 +        const auto& args=ds[i].args;
++        if (head_reader_ && !prompt && rows == 1 && args.size() == 5
++                && args.front().buf == &W_ && args[3].buf == &lm_
++                && args.front().off == T("output.weight").offset) {
++            // Finish the final mixer first. The normal global argmax runs only
++            // after the last tile. Each synchronous dispatch owns the scratch.
++            flush(i);
++            const auto& output = T("output.weight");
++            const auto started = now_ms();
++            for (int first=0; first<HeadTiles::rows; first+=HeadTiles::block) {
++                check_stream_stop();
++                const auto tile = HeadTiles::at(first);
++                size_t done = 0;
++                while (done < tile.bytes) {
++                    const auto got = ::pread(fileno(head_reader_.get()), (uint8_t*)head_tile_.ptr+done,
++                            tile.bytes-done, (off_t)(output.offset+tile.input+done));
++                    if (got < 0 && errno == EINTR) continue;
++                    if (got <= 0) throw std::runtime_error("incomplete output projection");
++                    done += (size_t)got;
++                }
++                auto slice=output;
++                slice.offset=0;
++                slice.bytes=tile.bytes;
++                slice.shape[1]=tile.rows;
++                std::vector<mtl::Dispatch> part;
++                gemv(part, slice, XA_, lm_, HeadTiles::rows, 1, tile.output, &head_tile_);
++                gpu += cx_->run_graph(part);
++            }
++            std::fprintf(stderr, "MODAI head: rows=%d bytes=%zu scratch=%zu ms=%.3f\n",
++                        HeadTiles::rows,HeadTiles::rows*HeadTiles::stride,HeadTiles::scratch,now_ms()-started);
++            begin=i+1;
++            continue;
++        }
 +        if (args.empty() || args.front().buf != &sx4_) continue;
 +        int base;
 +        if (args.back().bytes.size()<sizeof(base)) throw std::runtime_error("missing Compact layer");
@@ -236,6 +386,9 @@
 +    flush(ds.size());
 +    std::fprintf(stderr, "MODAI compact: rows=%d reads=%zu bytes=%zu hits=%zu saved=%zu\n",
 +                 rows,reads,bytes,hits,saved);
++    if (dense_bytes) std::fprintf(stderr,"MODAI dense: bytes=%zu max=%zu\n",dense_bytes,dense_max);
++    std::fprintf(stderr, "MODAI timing: stage=%s rows=%d ms=%.3f next=%d\n",
++                 prompt ? "prefill" : "decode",rows,now_ms()-chunk_start,pace.target());
 +    return gpu;
 +}
 +

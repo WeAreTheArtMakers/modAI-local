@@ -32,6 +32,26 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.19 · Choose a local writer from verified project results
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.19.0) · [Experiment and limitations](docs/experiments/adaptive-prefill.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.19.0/results.json)
+
+**Auto Mode** can avoid a repeated memory stall. Start Strata on a free loopback port, install llama.cpp with `llama-server`, and substitute your actual model identifiers, port and Python task below. Only allow project commands in a repository you trust.
+
+```bash
+export MODAI_STRATA_PORT=18089
+MOD_AGENT_MODEL=strata:qwen4-35b-a3b-compact modai --auto-model --auto-mode \
+  --mode solo --low-memory --no-internet --num-ctx 2048 --long-memory \
+  --fallback-model "llamacpp:/absolute/path/to/writer.gguf" --cycles 2 \
+  --allow-write --trust-project-commands "Fix the input bounds in rate.py"
+```
+
+With `--auto-model`, two comparable pressure events in 24 hours and a verified handoff to the same local GGUF can select it immediately. See the decision by adding `--explain-model`. Explicit `--model` keeps your chosen starting model. Omit `--fallback-model` to keep the whole task on one writer. `--no-project-memory` disables history-based selection.
+
+**Adaptive Prefill** in the [optional Strata Metal lab](scripts/compact/README.md) adapts prompt chunks to memory pressure and read speed. The normal Mac installer leaves your inference engine unchanged. **Neural Memory Engine v6** can suggest an input validation strategy for up to four connected Python modules when project and test fingerprints still match. Every proposed edit still needs fresh verification.
+
+**16 GiB M1 Pro trial.** Qwen4 35B processed 169 prompt rows in one pass on the internal SSD. Paging interrupted its response after 51 tokens. Qwen2.5 Coder 1.5B completed the task using verified repair memory. All 14 tests passed in a clean checkout. The full run took 263.29 s. An earlier repeat that selected the small writer directly took 9.28 s on the same known problem.
+
 ## MODAI 6.18 · Keep a local repair moving under memory pressure
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.18.0) · [Trial and limits](docs/experiments/persistent-experts.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.18.0/results.json)
@@ -1354,6 +1374,26 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.19 · Projede doğrulanmış sonuçlarla yerel model seçimi
+
+[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.19.0) · [Deney ve sınırlar](docs/experiments/adaptive-prefill.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.19.0/results.json)
+
+**Auto Mode**, son 24 saatte benzer koşullarda iki kez bellek baskısı ve aynı GGUF dosyasına doğrulanmış bir devir gördüyse göreve küçük modelle başlayabilir. Strata’yı boş bir yerel portta başlatın, llama.cpp ile `llama-server` kurun. Aşağıdaki örnekte portu, modelleri ve görevi kendi projenize uyarlayın. Proje komutlarına yalnızca güvendiğiniz depolarda izin verin.
+
+```bash
+export MODAI_STRATA_PORT=18089
+MOD_AGENT_MODEL=strata:qwen4-35b-a3b-compact modai --auto-model --auto-mode \
+  --mode solo --low-memory --no-internet --num-ctx 2048 --long-memory \
+  --fallback-model "llamacpp:/absolute/path/to/writer.gguf" --cycles 2 \
+  --allow-write --trust-project-commands "rate.py dosyasındaki girdi sınırlarını düzelt"
+```
+
+Kararı önceden görmek için `--explain-model` ekleyin. Başlangıç modelini `--model` ile sabitleyebilirsiniz. Tek model için `--fallback-model` seçeneğini çıkarın. `--no-project-memory` geçmişe göre seçimi kapatır.
+
+**Adaptive Prefill**, [isteğe bağlı Strata Metal deneyinde](scripts/compact/README.md) girdiyi bellek baskısına ve okuma hızına göre böler. Standart kurulum mevcut motoru değiştirmez. **Neural Memory Engine v6**, proje ve test kayıtları eşleştiğinde birbirine bağlı en fazla dört Python modülünde girdi denetimi önerebilir. Her yeni yama tekrar doğrulanır.
+
+**16 GB M1 Pro deneyi.** Qwen4 35B dahili SSD ile 169 satırı tek geçişte işledi. Bellek baskısı 51 token sonra yanıtı kesti. Qwen2.5 Coder 1.5B, doğrulanmış düzeltme belleğiyle görevi tamamladı. Temiz kopyada 14 test geçti. Toplam süre 263,29 saniyeydi. Aynı bilinen sorunda doğrudan küçük modeli seçen önceki tekrar 9,28 saniye sürdü.
 
 ### MODAI 6.18 · Bellek baskısında yerel görevi sürdürme
 

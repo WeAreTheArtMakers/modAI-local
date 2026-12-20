@@ -47,6 +47,8 @@ class LongMemory:
                 CREATE TABLE IF NOT EXISTS patterns_v5(
                     failed BLOB PRIMARY KEY REFERENCES failed_patches(signature) ON DELETE CASCADE,
                     shape BLOB NOT NULL, confirmed BLOB);
+                CREATE TABLE IF NOT EXISTS groups_v6(
+                    fingerprint BLOB PRIMARY KEY, success BLOB NOT NULL, files INTEGER NOT NULL, seen INTEGER NOT NULL);
                 CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
                     run UNINDEXED, pos UNINDEXED, body, tokenize='unicode61'
                 );
@@ -200,7 +202,12 @@ class LongMemory:
                 "WHERE f.seen BETWEEN ? AND ? AND o.success IS NOT NULL AND NOT EXISTS "
                 "(SELECT 1 FROM failed_patches b WHERE b.signature=o.success AND b.seen BETWEEN ? AND ?)",
                 (now - TTL, now, now - TTL, now)).fetchone()
-        return dict(engine=engine.ENGINE, version=5, repairs=dict(verified=links, patterns=patterns),
+            groups = db.execute("SELECT count(*), count(CASE WHEN files>1 THEN 1 END) FROM groups_v6 g "
+                                "WHERE seen BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM failed_patches f "
+                                "WHERE f.signature=g.success AND f.seen BETWEEN ? AND ?)",
+                                (now-TTL, now, now-TTL, now)).fetchone()
+        return dict(engine=engine.ENGINE, version=6,
+                    repairs=dict(verified=links, patterns=patterns, guards=groups[0], multi_file=groups[1]),
                     archive=self.stats(), excluded=counts,
                     failed_patches=dict(active=active, ttl_seconds=TTL),
                     hits=self.recall(query), window=self.window(query))

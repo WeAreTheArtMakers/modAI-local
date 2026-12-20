@@ -1653,6 +1653,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["strategy"] = self.candidate
             self.candidate_folder = run_dir
         state["model"] = plan["primary"]
+        if plan.get("selection") == "verified_pressure_history":
+            state["context_cap"] = min(2048, self.settings.context_size)
         if self.planner_request:
             state["planner_request"] = dict(self.planner_request)
             state["context_cap"] = self.settings.context_size
@@ -1729,11 +1731,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         profiles = []
         hardware_ranking, samples = {}, []
         unqualified = set()
+        strata_pair = (primary.startswith(StrataClient.prefix) and fallback.startswith(CPP_PREFIX)
+                       and self.auto_mode and self.low_memory and not self.settings.internet_enabled
+                       and not review and not self.settings.dynamic_load)
         if self.settings.dynamic_load and not self.settings.auto_model and not primary.startswith((LM_PREFIX, CPP_PREFIX)):
             raise ValueError("Select an LM Studio model for dynamic loading, e.g. --model lmstudio:google/gemma-4-e2b")
         if self.settings.auto_model or review or fallback:
             try:
-                direct = (fallback.startswith(CPP_PREFIX) and not review and not self.settings.auto_model
+                direct = strata_pair or (fallback.startswith(CPP_PREFIX) and not review and not self.settings.auto_model
                           and not self.settings.dynamic_load)
                 available = [] if direct else self.model_names()
             except RuntimeError:
@@ -1760,7 +1765,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     continue
                 if candidate and candidate not in available:
                     raise ValueError(f"Unknown local model {candidate}. See modai --list-models")
-            if self.settings.auto_model and not self.explicit_model:
+            if self.settings.auto_model and not self.explicit_model and not strata_pair:
                 candidates = [m for m in available if m not in (review, fallback)
                               and m not in unqualified and not m.startswith("cloud:")]
                 if profiles:
@@ -1806,7 +1811,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             raise ValueError("Review requires a different local model from both coders")
         if primary == fallback:
             raise ValueError("Fallback model must differ from the primary model")
-        return {"primary": primary, "fallback": fallback, "review": review,
+        plan = {"primary": primary, "fallback": fallback, "review": review,
                 **({"calibration": profiles[0], "alternatives": profiles[1:]} if profiles else {}),
                 "category": category, "language": language, "switched": False,
                 "ranking": ranking, "experience": decision,
@@ -1817,6 +1822,23 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                              "measured" if ranking else "calibration" if profiles else "configured",
                 "project_scope": model_scope,
                 "project_results": {m: [sum(rows), len(rows)] for m, rows in evidence.items()}}
+
+        if (primary.startswith(StrataClient.prefix) and self.auto_mode and self.low_memory
+                and self.settings.long_memory and not self.no_project_memory and allowed
+                and self.settings.trust_project_commands and not self.settings.internet_enabled
+                and not (review or profiles or self.cloud_coder or self.hybrid_auto or self.transfer_from
+                         or self.settings.dynamic_load or self.staged or self.discover_task)):
+            from modai.models.pressure_history import conditions, recommend
+            snap = self.resource_probe()
+            plan["conditions"] = conditions(task, self.settings.context_size, snap)
+            if (self.settings.auto_model and not self.explicit_model and self._owns_client
+                    and self.settings.harness_mode == "solo" and fallback.startswith(CPP_PREFIX)
+                    and (prior := recommend(get_workspace(), RUNS, plan, snap))):
+                plan.update(primary=prior["model"], fallback="", selection="verified_pressure_history",
+                            pressure_history=prior, previous_primary=primary)
+                if not quiet:
+                    self.event("score", f"AUTO · verified local handoff · {prior['pressure_runs']} pressure runs")
+        return plan
 
     def _execute_harness(self, run_dir: Path, state: dict[str, Any], resume: bool) -> str:
         if getattr(self, "on_run", None):
@@ -2644,6 +2666,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     harness.patch_memory = PatchMemory(harness.archive, get_workspace(),
                                                        harness.coding_tools.protected,
                                                        state.setdefault("patch_memory", {}), state["task"])
+                    if state.get("offline") and not state.get("cloud_allowed") and not resume:
+                        from modai.core.guard_memory import recall as guard_hint
+                        harness.guard_hint = guard_hint(harness.patch_memory, state["task"])
                 book = Continuity(harness.archive, Path(state["workspace"]), self.settings.privacy_profile)
                 harness.coding_tools.experience = book
                 state["decision_evidence"] = {}

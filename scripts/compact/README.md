@@ -1,4 +1,4 @@
-# Persistent Expert Cache · Metal lab for MODAI 6.18
+# Adaptive Prefill · Metal lab for MODAI 6.19
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one greedy, text-only slot and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
@@ -42,26 +42,31 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-618-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-619-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
-python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES"
+export MODAI_STRATA_PORT=18089
+python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT"
 ```
 
 ## Run locally with supervision
 
-Save other work first. Check that port 8080 is free. Keep Activity Monitor visible. Stop the test server on sustained swap activity or thermal pressure. The MODAI call guard can cancel a request but cannot stop a server you started. Our lab also used a separate observer of the test process group. Its stop conditions and the sample intervals are in the experiment report.
+Save other work first. Check that the chosen port is free. Use the same value for preparation, server and client. Keep Activity Monitor visible. Stop the test server on sustained swap activity or thermal pressure. The MODAI call guard can cancel a request but cannot stop a server you started. Our lab also used a separate observer of the test process group. Its stop conditions and the sample intervals are in the experiment report.
 
 ```bash
 cd "$CORE"
 mkdir "$RUN/home"
 HOME="$RUN/home" OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=2 \
   nice -n 10 ./python/bin/python3 -B -u serve/server.py --engine strata \
-  --config "$RUN/compact.json" --host 127.0.0.1 --port 8080 --parallel 1 --offline --strict-model
+  --config "$RUN/compact.json" --host 127.0.0.1 --port "$MODAI_STRATA_PORT" --parallel 1 --offline --strict-model
 ```
 
-Once loading and paging have settled, use `modai --readiness --model strata:qwen4-35b-a3b-compact` from another terminal. Auto Mode repeats this check on its own. End the server with Ctrl+C after the test.
+Once loading and paging have settled, use `MODAI_STRATA_PORT=18089 modai --readiness --model strata:qwen4-35b-a3b-compact` from another terminal. Auto Mode repeats this check on its own. End the server with Ctrl+C after the test.
 
-## What changes
+## Adaptive Prefill
+
+The lab starts at 64 rows. The Metal window samples uncached expert reads, reclaimable pages and host swap activity between layers. After three quiet samples it can request 128 or 192 rows for the next prompt. Each request caps its scratch allocation at the initial target and prompt length, with a 64-row floor. Under pressure, subsequent chunks can shrink to 96 or 64. Ten seconds without fresh samples resets the requested capacity to 64. Chunking balances the tail and retains every prompt position. For a fixed baseline set `STRATA_METAL_PROMPT_CHUNK` to `"64"` in the staged JSON. Compare `MODAI prefill` and `MODAI timing` lines with the same input, model and load. A higher target in a log is only a suggestion for future work.
+
+## Persistent expert slots
 
 The router runs before each layer. A single Metal window keeps immutable expert rows between tokens and requests for the same model. Two slots per layer are reserved in the tail of the existing 256-row staging buffer. Each route halves that layer’s past scores and adds weight for current selections. A hot miss can displace a colder row that the current route does not need. Every unretained miss uses a temporary slot. A wide route can reclaim the tail. The code invalidates a slot before overwriting it, commits a cache entry only after a complete positional read and waits for synchronous dispatch before reusing buffers.
 
@@ -70,3 +75,9 @@ The tested model uses a 457,179,136-byte staging allocation plus small CPU bookk
 To change the per-layer limit, set `MODAI_COMPACT_WAYS` as a string inside the staged `compact.json` object's `env` before starting the server. Use `"0"` for a read-through control, `"2"` for the tested setting or another integer up to six. The native log gives `reads`, `bytes`, `hits` and `saved` for each completed chunk. Compare `saved / (bytes + saved)` on identical routes. This counts avoided expert read calls at the application layer. It cannot establish physical SSD traffic, swap writes or end-to-end speedup.
 
 The reader starts with a 192 MiB/s ceiling. It observes read throughput, a Mach reclaimable-page estimate and active swap at layer boundaries. It lowers the ceiling as low as 96 MiB/s under pressure and increases it by 32 MiB/s after three healthy intervals up to 768 MiB/s. A paging burst also triggers a brief wait. No experts are pruned. These numbers describe software pacing, not measured disk speed or token throughput. Client cancellation can interrupt at read boundaries. See STRATA-LICENSE for upstream attribution.
+
+## Experimental streaming of dense weights
+
+For the pinned Q8_0 output matrix the lab processes 4,096 vocabulary rows at a time in 8.5 MiB, then runs the original global argmax over all 248,320 logits. A separate 128 MiB buffer stages the dense weights used in each synchronous segment. The original GGUF remains mapped. These numbers bound two scratch areas only. Streaming trades additional reads per token for a smaller active weight set and may be slower on your machine. Keep the model files immutable during a run.
+
+In the generated configuration, set `MODAI_DENSE_STREAM` to `"0"` for mapped dense weights, or `MODAI_HEAD_TILES` to `"0"` to disable both experiments. Count dense and head reads separately from expert reads when assessing total I/O. The lab can still put a 16 GB machine under severe swap pressure. See the [trial report](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.19.0/docs/experiments/adaptive-prefill.md) before running it.

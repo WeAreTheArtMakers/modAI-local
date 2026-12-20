@@ -1,5 +1,6 @@
 #pragma once
 #include "adaptive.hpp"
+#include "prefill.hpp"
 #include "interrupt.hpp"
 #include <chrono>
 #include <mach/mach.h>
@@ -8,21 +9,38 @@
 class MetalPacer {
     using Clock = std::chrono::steady_clock;
     AdaptiveStream policy;
+    PrefillPolicy prefill;
+    Clock::time_point batch_start{};
+    size_t batch_bytes = 0;
+    // Pay pacing debt in small bursts rather than sleeping after every row.
+    void drain() {
+        if (!batch_bytes) return;
+        const auto due = batch_start + std::chrono::duration<double>(batch_bytes / (1048576.0 * policy.rate));
+        if (due > Clock::now()) std::this_thread::sleep_until(due);
+        batch_bytes = 0;
+        check_stream_stop();
+    }
     Clock::time_point last = Clock::now();
     uint64_t swapouts = 0, bytes = 0;
     double elapsed = 0;
     bool sampled = false;
     const mach_port_t host = mach_host_self();
 public:
+    int target() const {
+        if (!sampled || Clock::now() - last > std::chrono::seconds(10)) return 64;
+        return prefill.target;
+    }
+    void cancel_batch() { batch_bytes = 0; }
     void after_read(Clock::time_point start, size_t count) {
         const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
         bytes += count;
         elapsed += seconds;
-        const double delay = count / (1048576.0 * policy.rate) - seconds;
-        check_stream_stop();
-        if (delay > 0) std::this_thread::sleep_for(std::chrono::duration<double>(delay));
+        if (!batch_bytes) batch_start = start;
+        batch_bytes += count;
+        if (batch_bytes >= 4 * 1024 * 1024) drain();
     }
     void after_layer() {
+        drain();
         auto now = Clock::now();
         const double dt = std::chrono::duration<double>(now - last).count();
         if (sampled && dt < 0.4) return;
@@ -40,6 +58,7 @@ public:
             swapouts = vm.swapouts;
         }
         if (sampled || available < 0) policy.observe(speed, available, swap);
+        prefill.observe(available, swap, speed);
         fprintf(stderr, "MODAI stream: rate=%d read=%.1f reclaim=%d swap=%.1f\n",
                 policy.rate, speed, available, swap);
         if (swap >= 64 || available < 10) {

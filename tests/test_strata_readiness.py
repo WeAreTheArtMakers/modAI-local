@@ -152,3 +152,20 @@ def test_readiness_accepts_workspace_supplied_by_macos_launcher(tmp_path, monkey
     assert orchestrator.main(args + ["--allow-write", "edit my project"]) == 1
     assert calls == [("strata:unit", 120)]
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("value", ["", "-1", "0", "65536", "abc", "8080/path", "8111@example.org", "１２"])
+def test_bad_port_never_changes_the_host(monkeypatch, value):
+    monkeypatch.setenv("MODAI_STRATA_PORT", value)
+    with pytest.raises(ValueError, match="MODAI_STRATA_PORT"):
+        StrataClient("strata:test", 2)
+
+
+def test_alternate_port_keeps_strata_on_loopback(monkeypatch):
+    monkeypatch.setenv("MODAI_STRATA_PORT", "18089")
+    def server(request):
+        assert str(request.url) == "http://127.0.0.1:18089/v1/models"
+        return httpx.Response(200, json={"data": []})
+    client = StrataClient("strata:test", 2, transport=httpx.MockTransport(server))
+    with client.http:
+        assert client.list() == {"models": []}
