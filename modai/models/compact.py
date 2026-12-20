@@ -45,7 +45,10 @@ def ready(pipe, deadline):
 def receive(pipe, count, limit, paused):
     ids = []
     while True:
-        row = pipe.readline(256).split()
+        line = pipe.readline(256)
+        if not line.endswith(b"\n"):
+            break
+        row = line.split()
         if row == [b"PAUSED"]:
             paused.set()
             continue
@@ -57,7 +60,10 @@ def receive(pipe, count, limit, paused):
             continue
         if (len(row) == 6 and row[0] == b"DONE" and ids and ids[-1] in EOS and row[-1] == b"stop"
                 and row[1:3] == [str(len(ids)).encode(), str(count).encode()]):
-            prefill, decode = map(float, row[3:5])
+            try:
+                prefill, decode = map(float, row[3:5])
+            except ValueError:
+                break
             if all(math.isfinite(t) and t >= 0 for t in (prefill, decode)):
                 return ids[:-1], dict(input_tokens=count, output_tokens=len(ids),
                                       prefill_ms=prefill, decode_ms=decode)

@@ -93,9 +93,10 @@ def test_pause_keeps_ids_and_checks_prompt_length():
         receive(BytesIO(data), 5, 3, ack)
 
 
-@pytest.mark.parametrize("suffix", [b"", b"DONE 1 2 3 4 stop", b"T 248046\nDONE 2 2 3 4 length",
-                                    b"T 248046\nDONE 2 2 nan 4 stop", b"T 248046\nT 3\n",
-                                    b"T 248320\n", b"T 248044\nDONE 3 2 3 4 stop"])
+@pytest.mark.parametrize("suffix", [b"", b"DONE 1 2 3 4 stop\n", b"T 248046\nDONE 2 2 3 4 length\n",
+                                    b"T 248046\nDONE 2 2 nan 4 stop\n", b"T 248046\nT 3\n",
+                                    b"T 248320\n", b"T 248044\nDONE 3 2 3 4 stop\n",
+                                    b"T 248046\nDONE 2 2 3 4 stop", b"T 248046\nDONE 2 2 ? 4 stop\n"])
 def test_partial_or_inconsistent_results_rejected(suffix):
     with pytest.raises(InferencePaused):
         receive(BytesIO(b"T 11\n" + suffix), 2, 5, threading.Event())
@@ -203,6 +204,7 @@ def test_native_pause_resume_and_disconnect(tmp_path):
     import select
     import shutil
     import subprocess
+    import sys
     from pathlib import Path
 
     if not shutil.which("c++"):
@@ -225,7 +227,11 @@ int main() {
 }
 """)
     binary = tmp_path / "probe"
-    subprocess.run(["c++", "-std=c++17", "-I", lab, source, "-o", binary], check=True, timeout=60)
+    flags = []
+    if sys.platform == "darwin":
+        sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+        flags = ["-isystem", sdk + "/usr/include/c++/v1"]
+    subprocess.run(["c++", "-std=c++17", *flags, "-I", lab, source, "-o", binary], check=True, timeout=60)
     for termination in (b"RESUME\n", b"STOP\n", b""):
         with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as child:
             try:
