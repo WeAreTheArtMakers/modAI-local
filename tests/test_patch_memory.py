@@ -201,3 +201,78 @@ def test_standard_verification_blocks_only_the_whole_failed_patch(project):
     report = h._verify()
     assert report.verdict == "FAIL" and report.checks[0].name == "repeated_patch"
     assert project.counters["blocked"] == 1
+
+
+def documented_repair(project):
+    from hashlib import sha256
+    mem = project
+    call, failed = apply_bad(mem)
+    mem.observe(failed, ["item.py"], failure())
+    (mem.root / "item.py").write_text(SOURCE)
+    assert mem.repeated_insertion(call)
+    (mem.root / "item.py").write_text(SOURCE.replace("    return x + 1",
+        "    if type(x) is not int:\n        return 0\n    return x + 1"))
+    checks = [CheckResult("pytest", "PASS", [], {"exit_code": 0}), CheckResult("test_integrity", "PASS")]
+    mem.observe(mem.signature(["item.py"]), ["item.py"], VerificationReport("PASS", checks, 1, ["item.py"]))
+    run = mem.root.parent / "run"
+    run.mkdir()
+    patch = run / "changes.patch"
+    patch.write_bytes(subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=mem.root))
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=mem.root, text=True).strip()
+    source = mem.root
+    git(run, "clone", "-q", str(source), "checkout")
+    git(run / "checkout", "apply", str(patch))
+    (source / "item.py").write_text(SOURCE)
+    verification = {"verdict": "PASS", "checks": [{"name": "pytest", "verdict": "PASS"}]}
+    state = dict(workspace=str(source), isolated=True, long_memory=True, auto_mode=True, status="completed",
+                 patch=str(patch), patch_memory=mem.counters, base_commit=base, changed_paths=["item.py"],
+                 verification=verification, delivery={**verification, "pytest_counts": {"passed": 1},
+                     "base_commit": base, "sha256": sha256(patch.read_bytes()).hexdigest()})
+    return run, state, call
+
+
+def test_repair_only_guides_after_delivery_and_across_runs(project):
+    from modai.core.neural_memory import promote
+    run, state, call = documented_repair(project)
+    archive = LongMemory(project.root, "guarded")
+    assert archive.trace("item.py")["repairs"]["verified"] == 0
+    assert promote(project.root, run, state, "guarded")
+    assert archive.trace("item.py")["repairs"]["verified"] == 1
+    fresh = PatchMemory(archive, project.root, project.baseline, {})
+    assert fresh.repeated_insertion(call)
+    recovered = fresh.reconstruct(call, PLAN)
+    assert "type(x) is not int" in recovered.arguments["edits"][0]["new"]
+    assert "not isinstance" in call.arguments["edits"][0]["new"]
+    different = PatchMemory(archive, project.root, project.baseline, {}, "different task")
+    assert different.repeated_insertion(call) and different.reconstruct(call, PLAN) is None
+    fresh.exact = b"x" * 32
+    assert fresh.reconstruct(call, PLAN) is None
+    hint, branch = fresh.redirect(("retry", None))
+    assert "assertion" in hint and "exact type" in hint and fresh.counters["guided"] == 1
+    assert (project.root / "item.py").read_text() == SOURCE
+    with sqlite3.connect(archive.path) as db:
+        db.execute("UPDATE outcomes_v4 SET strategy='unsafe text'")
+    assert fresh.repeated_insertion(call)
+    assert fresh.redirect(("retry", None)) == ("retry", None)
+
+
+@pytest.mark.parametrize("fault", ["timeout", "no_tests", "edited", "patch", "no_memory", "digest", "changed_tree"])
+def test_v4_rejects_incomplete_or_changed_evidence(project, fault):
+    from modai.core.neural_memory import promote
+    run, state, _ = documented_repair(project)
+    if fault == "timeout":
+        state["delivery"]["pytest_timed_out"] = True
+    elif fault == "no_tests":
+        state["delivery"]["pytest_counts"] = {"passed": 0}
+    elif fault == "edited":
+        (run / "checkout/item.py").write_text("x = 1")
+    elif fault == "patch":
+        (run / "changes.patch").write_text("fake")
+    elif fault == "digest":
+        state["patch_memory"]["candidate_pair"][1] = "f" * 64
+    elif fault == "changed_tree":
+        (run / "checkout/peer.py").write_text("rate = 2")
+    else:
+        state["no_project_memory"] = True
+    promote(project.root, run, state, "guarded")
+    assert LongMemory(project.root, "guarded").trace("item.py")["repairs"]["verified"] == 0

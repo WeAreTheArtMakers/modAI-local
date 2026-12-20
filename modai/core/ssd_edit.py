@@ -117,3 +117,29 @@ def propose(runtime, task, plan, limit=160, *, redirect=None):
     response.content = ""
     response.tool_calls = [ToolCall(uuid.uuid4().hex, "edit", {"path": name, "edits": [{"old": old, "new": new}]})]
     return response, True
+
+
+def interrupted_insertion(session):
+    """Only a first-turn, unanswered insertion can use the short prompt again."""
+    users = 0
+    attempted = failed = False
+    for index, record in enumerate(session.iter_records()):
+        if index >= 256:
+            return False
+        if record.get("type") == "message":
+            role = (record.get("message") or {}).get("role")
+            if role == "user":
+                users += 1
+            elif role != "system":
+                return False
+        elif record.get("type") == "event":
+            kind = record.get("kind")
+            if kind == "ssd_insertion":
+                attempted = True
+            elif kind == "model_failed" and attempted:
+                failed = True
+            elif kind in {"steering_count", "tool_started", "tool_finished", "model_finished"}:
+                return False
+        elif record.get("type") != "compaction":
+            return False
+    return users == 1 and failed

@@ -32,6 +32,22 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.17 · Check a local writer before it reads the task
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.17.0) · [Reproduce the tests](docs/experiments/inference-readiness.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.17.0/results.json)
+
+**Inference Readiness Gate** asks a loaded Strata model for a short, tool-free answer before Auto Mode sends the project prompt. On macOS it also samples memory, paging and thermal pressure. Start your local Strata server first and replace the example ID with one shown by the first command.
+
+```bash
+modai --strata-models
+modai --readiness --model strata:qwen4-35b-a3b-compact
+modai --memory-trace "modai/models/experience.py"
+```
+
+**Neural Memory Engine v4** links a test failure to a later verified repair. On a directed Python task, Qwen2.5 Coder 1.5B initially passed 13/14 tests. A retry passed 14/14. On the next attempt MODAI rebuilt the previously verified condition from the new proposal, matched the file digest and ran all checks again. The repeat used one model call and passed 14/14 in a clean copy.
+
+**16 GB Mac recommendation** — use a small writer for project work. Our [Adaptive Expert Streaming lab](scripts/compact/README.md) ran Qwen4 35B Compact v3 from the internal SSD. The short check passed in 43.21 seconds. The coding request paused under active swap pressure before producing a patch. The optional engine experiment is distributed as source only. MODAI leaves existing Strata, llama.cpp, Ollama and LM Studio installations in place.
+
 ## MODAI 6.16 · Stop repeating a failed Python patch
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.16.0) · [Reproduce the experiment](docs/experiments/failed-patch-memory.md) · [Run data](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.16.0/results.json)
@@ -1316,6 +1332,22 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.17 · Yerel modeli işe başlamadan önce sınayın
+
+[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.17.0) · [Deney raporu](docs/experiments/inference-readiness.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.17.0/results.json)
+
+**Inference Readiness Gate** ile Auto Mode, proje istemini göndermeden önce Strata modelinden kısa bir yanıt ister. macOS’ta bellek, takas hareketi ve sıcaklık durumunu da ölçer. Sunucuyu açın ve ikinci komutta ilk komutun listelediği model kimliğini kullanın.
+
+```bash
+modai --strata-models
+modai --readiness --model strata:qwen4-35b-a3b-compact
+modai --memory-trace "modai/models/experience.py"
+```
+
+**Neural Memory Engine v4** başarısız test ile daha sonra doğrulanan çözümü ilişkilendirir. Dosyası ve hedef satırı belirtilen Python görevinde Qwen2.5 Coder 1.5B önce 13/14, ikinci çalıştırmada 14/14 aldı. Üçüncü çalıştırmada MODAI doğrulanmış koşulu yeni öneriden tekrar oluşturdu. Dosya özeti eşleşti ve tek model çağrısıyla temiz kopyada 14 test yeniden geçti.
+
+**16 GB Mac’te günlük işler için küçük model öneriyoruz.** [Adaptive Expert Streaming deneyinde](scripts/compact/README.md) dahili SSD’deki Qwen4 35B Compact v3 hazırlık kontrolünü 43,21 saniyede geçti. Kodlama isteği sırasında takas baskısı yükseldi. Oturum kaydedildi, yama üretilmedi. Deneysel Metal motorunu ayrı kaynak paketi olarak sunuyoruz. Standart kurulum mevcut motorlara dokunmaz.
 
 ### MODAI 6.16 · Aynı başarısız yamayı yeniden denemeyi önleme
 
