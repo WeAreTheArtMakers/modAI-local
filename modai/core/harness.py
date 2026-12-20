@@ -1067,6 +1067,11 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 _active_schemas = [s for s in _active_schemas if s["function"]["name"] in {"find", "grep"}]
                 if not _active_schemas:
                     return self._result("needs_attention", "No new evidence from repeated reads.", report, turns)
+            self.ssd_insert_plan = None
+            if (turns == 1 and not steering_items and not _repair_mode
+                    and getattr(self, "ssd_focused", False)):
+                from .ssd_edit import insertion, prompt as insertion_prompt
+                self.ssd_insert_plan = insertion(self, _active_schemas)
             skill_tokens = sum(len(m['content']) // 4 for m in self.skill_messages.values())
             from .context import estimated_tokens
             tool_tokens = len(json.dumps(_active_schemas)) // 4
@@ -1083,12 +1088,15 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 self.registry.max_write_chars = min(self.max_write_chars,
                                                     max(4000, int(self.budget["output"] * 2.5) // 500 * 500))
                 self.coding_tools.max_output_chars = self.budget["tool_excerpt"] * 4
-            if self.context.needs_compaction(self._messages, tool_tokens):
+            if self.ssd_insert_plan:
+                tool_tokens = skill_tokens = 0
+            elif self.context.needs_compaction(self._messages, tool_tokens):
                 self.compact(tool_tokens)
             elif self.archive and any(s.get("stage") and s["status"] == "active" and
                                       s["target"] != getattr(self, "_memory_step", None) for s in self.work_plan):
                 self._recall(include_current=True)
-            chat_tokens = estimated_tokens(self._prompt(_active_schemas))
+            chat_tokens = estimated_tokens(insertion_prompt(self.task, self.ssd_insert_plan)
+                                           if self.ssd_insert_plan else self._prompt(_active_schemas))
             if self.budget:
                 available = self.context.max_tokens - chat_tokens - tool_tokens - 192
                 if available < 128:
@@ -1586,6 +1594,19 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                         return self._result(
                             "completed", f"{self.literal_goal[0]} contains the requested text; MODAI checked the "
                             "file and ended the run." + (scope_note(earlier) if scoped else ""), goal_report, turns)
+
+                if getattr(self, "ssd_insert_target", None):
+                    if (not _batch_has_mutation or set(self.coding_tools.mutated_paths) != {self.ssd_insert_target}
+                            or self.session.pending() or self.session.aborted):
+                        return self._result("needs_attention", "Insertion did not complete.", report, turns)
+                    if getattr(self, "release_for_tests", None):
+                        self.release_for_tests()
+                    report = self._verify()
+                    passed = {c.name for c in report.checks if c.verdict == "PASS"}
+                    if (report.verdict == "PASS" and {"pytest", "test_integrity"} <= passed
+                            and not self.session.pending() and not self.session.aborted):
+                        return self._result("completed", "Insertion passed protected tests. Clean replay required.", report, turns)
+                    return self._result("needs_attention", "Insertion needs verification.", report, turns)
 
                 if self.finish_base and _batch_has_mutation:
                     from .completion import check_twice

@@ -111,6 +111,18 @@ def test_protect_loading_before_generation():
     assert guard.paused_reason
 
 
+def test_new_ssd_process_preserves_bounded_history_and_gets_its_own_pause_budget():
+    from modai.orchestration.inference_guard import new_ssd_attempt
+
+    state = {}
+    for i in range(12):
+        state["inference_guard"] = {"peak_swap_pages_s": i, "generation": {"cooldowns": [{}, {}]}}
+        new_ssd_attempt(state)
+        assert state["inference_guard"] == {}
+    assert [r["peak_swap_pages_s"] for r in state["ssd_guard_history"]] == list(range(4, 12))
+    assert len(state["ssd_guard_history"][-1]["generation"]["cooldowns"]) == 2
+
+
 def test_streaming_a_partial_tool_cannot_override_time_limit():
     class Streaming:
         provider = "local"
@@ -129,3 +141,33 @@ def test_streaming_a_partial_tool_cannot_override_time_limit():
     with pytest.raises(InferencePaused, match="time limit"):
         guard.generate([], [], on_text=calls.append)
     assert calls
+
+
+@pytest.mark.parametrize("free,thermal,allowed", [(32, "nominal", True), (10, "nominal", False),
+                                                 (32, "critical", False), (32, "serious", False)])
+def test_ssd_cooldown_is_scoped_to_noncritical_owned_process(monkeypatch, free, thermal, allowed):
+    from modai.models import metal
+    from unittest.mock import Mock
+
+    client = LlamaCppClient("llamacpp:fake", 10, 4096)
+    client._process = Mock()
+    client._process.poll.return_value = None
+    cooldown = Mock(return_value=True)
+    monkeypatch.setattr(metal, "cool_owned_server", cooldown)
+    guard = CallGuard(client, ResourceSnapshot, 10, {})
+    guard.loading = True
+    snap = ResourceSnapshot(free_percent=free, swapout_pages_per_second=9000)
+    assert not guard._cool_ssd(snap, thermal)
+    client.ssd_profile = True
+    assert guard._cool_ssd(snap, thermal) is allowed
+    assert cooldown.call_count == int(allowed)
+    if allowed:
+        assert cooldown.call_args.args[0] is client._process
+        assert cooldown.call_args.kwargs["deadline"] == guard.started + 10
+        first = cooldown.call_args.kwargs["receipt"]
+        assert first is guard.record["loading"]
+        guard.loading = False
+        assert guard._cool_ssd(snap, thermal)
+        assert cooldown.call_args.kwargs["receipt"] is guard.record["generation"]
+        assert cooldown.call_args.kwargs["receipt"] is not first
+    client._process = None

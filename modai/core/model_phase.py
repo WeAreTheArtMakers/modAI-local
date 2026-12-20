@@ -62,6 +62,16 @@ class ModelPhase:
             self._model_calls += 1
             self.events.emit("model_started", turn=turns, attempt=retry + 1 + int(recovery is not None))
             try:
+                if plan := getattr(self, "ssd_insert_plan", None):
+                    from .ssd_edit import propose
+                    self.events.emit("ssd_insertion", path=plan[0], source_bytes=len(plan[1].encode()))
+                    response, valid = propose(self.runtime, self.task, plan, self.budget["output"] if self.budget else 160)
+                    if not valid or self.session.pending() or self.session.aborted:
+                        self._record_usage(response)
+                        return None, report, self._result("needs_attention",
+                            "Incomplete, invalid or interrupted insertion. No edit applied.", report, turns)
+                    self.ssd_insert_target = plan[0]
+                    return response, report, None
                 gen_kw: dict[str, Any] = {
                     "on_text": lambda text: self.events.emit("text_delta", text=text),
                 }

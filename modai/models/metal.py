@@ -8,20 +8,19 @@ import os
 from pathlib import Path
 import platform
 import re
-import shutil
 import signal
 import subprocess
 import threading
 import time
 
-from modai.models.llamacpp import LlamaCppClient, identifier, PREFIX
+from modai.models.llamacpp import LlamaCppClient, identifier, PREFIX, server_binary
 from modai.orchestration.scheduler import InferencePaused, mac_resource_snapshot
 from modai.orchestration.telemetry import host_overload, sample
 from modai.security import secure_atomic_text
 
 
-def fingerprint(model, context, layers):
-    binary = shutil.which(os.environ.get("MODAI_LLAMA_SERVER") or "llama-server")
+def fingerprint(model, context, layers, *, ssd=False):
+    binary = server_binary(ssd=ssd)
     if not binary:
         raise ValueError("Install llama.cpp and put llama-server on PATH")
     stamps = []
@@ -48,49 +47,148 @@ def idle_cpu():
 
 
 def wait_for_room(
-    deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0
+    deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0,
+    continuous=False, wait_until_deadline=False, eco=False,
 ):
     start = clock()
-    end = min(start + 360, deadline)
+    end = deadline if wait_until_deadline else min(start + 360, deadline)
     quiet = 0
     progress = start + 15
     while clock() < end:
+        sampled_at = clock()
         busy = host_overload()
         status = busy or "checking local memory"
-        # Only this two-thread Metal profile can qualify via measured idle
-        # capacity. Require two quiet windows when load averages disagree.
-        if not busy or os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1):
+        # Project Auto Mode checks host_overload again at inference time.
+        # Keep waiting here instead of starting a child it will immediately stop.
+        if not busy or (not continuous and not eco and os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1)):
             snap = probe(sample_swap=True)
             status = f"{snap.free_percent}% free, {snap.swapout_pages_per_second} swap pages/s"
-            minimum = 35 if busy else 25
+            minimum = 35 if busy or eco else 25
             if size and snap.total_bytes:
                 # A rolling percentage is only a preflight signal. Check measured
                 # paging as well and keep observing the process after launch.
                 minimum = max(minimum, 2 + (100 * size + snap.total_bytes - 1) // snap.total_bytes)
                 if minimum > 100:
                     raise InferencePaused("GGUF exceeds physical memory for this Metal profile")
-            available = (
-                (snap.free_percent or 0) >= minimum
-                and snap.swapout_pages_per_second == 0
-                and sample(snap)["thermal"] == "nominal"
-                and (not busy or idle_cpu() >= 40)
-            )
+            available = (snap.free_percent or 0) >= minimum and snap.swapout_pages_per_second == 0
+            status += f", need {minimum}% free and no swap-outs"
+            heat = None
+            if available:
+                heat = sample(snap)["thermal"]
+                status += f", thermal {heat}"
+                available = heat == "nominal"
+            # Leave margin for the first inference even at nominal temperature.
+            if eco and heat in {"nominal", "fair"}:
+                load, ceiling = os.getloadavg()[0], 1.6 * (os.cpu_count() or 1)
+                available = load <= ceiling
+                status += f", load {load:.1f} (max {ceiling:.1f})"
+                if available:
+                    idle = idle_cpu()
+                    status += f", eco idle {idle:.0f}% (need 45%)"
+                    available = idle >= 45
+            elif available and busy:
+                idle = idle_cpu()
+                status += f", CPU idle {idle:.0f}% (need 40%)"
+                available = idle >= 40
             quiet = quiet + 1 if available else 0
-            if quiet >= 2 and clock() < end:
+            if quiet >= (3 if eco else 2) and clock() < end:
                 return round(clock() - start, 3)
         else:
             quiet = 0
         if report and clock() >= progress:
             report(f"Metal · waiting for capacity · {int(clock()-start)}s · {status}")
             progress = clock() + 30
-        sleep(min(1 if quiet else 5, max(0, end - clock())))
+        # vm_stat already samples a full second. When the first reading is
+        # quiet, take the second immediately so a paging burst cannot hide
+        # between them. Keep a one-second minimum sampling interval.
+        delay = max(0, 1 - (clock() - sampled_at)) if quiet or continuous else 5
+        sleep(min(delay, max(0, end - clock())))
     raise InferencePaused("No quiet window for Metal. No new model was started.")
+
+
+def settle_ssd_server(deadline, cancelled):
+    """Do not start prompt evaluation while the loader is still paging."""
+    start = time.monotonic()
+    end = min(deadline or start + 45, start + 45)
+    quiet = 0
+    while time.monotonic() < end:
+        if cancelled():
+            raise InferencePaused("SSD server stopped before generation")
+        snap = mac_resource_snapshot(sample_swap=True)
+        if ((snap.free_percent or 0) < 15 or host_overload()
+                or sample(snap)["thermal"] not in ("nominal", "fair")):
+            raise InferencePaused("SSD capacity unavailable after loading")
+        quiet = quiet + 1 if snap.free_percent >= 22 and snap.swapout_pages_per_second == 0 else 0
+        if quiet >= 3 and time.monotonic() < end and not cancelled():
+            return round(time.monotonic() - start, 3)
+        time.sleep(0.5)
+    raise InferencePaused("memory pressure: no stable window after loading SSD model")
+
+
+def configure_ssd(client, context, cache_mib, key=None):
+    from modai.models.gguf_info import ssd_settings
+
+    if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+        raise ValueError("Metal SSD mode needs native Apple Silicon macOS")
+    if client.gpu_layers != "auto":
+        raise ValueError("Unset MODAI_LLAMA_GPU_LAYERS for the measured SSD profile")
+    if key is None:
+        key = fingerprint(client.model, context, client.gpu_layers, ssd=True)
+    info, key = ssd_settings(client.model.removeprefix(PREFIX), key, context, cache_mib)
+    if client._running() and (
+        not client.ssd_profile or client.expert_cache_mib != info["expert_cache_mib"]
+    ):
+        client.close()
+    client.expert_cache_mib = info["expert_cache_mib"]
+    client.metal_profile = client.ssd_profile = True
+    # The Metal projection includes the expert cache. Reserve headroom for
+    # host buffers and active N-gram pages, then monitor real memory pressure.
+    required = (info["estimate"]["metal_mib"] + 1024) << 20
+    if not client.expert_cache_mib:
+        required = max(required, info["non_ngram_file_bytes"])
+    return info, key, required
+
+
+def cool_owned_server(proc, *, stop, deadline, receipt, stage):
+    """Yield our child during paging. Keep the original request and wall deadline."""
+    pauses = receipt.setdefault("cooldowns", [])
+    if len(pauses) >= 2 or not callable(getattr(proc, "send_signal", None)):
+        return False
+    started = time.monotonic()
+    row = {"stage": stage, "resumed": False}
+    pauses.append(row)
+    proc.send_signal(signal.SIGSTOP)
+    try:
+        while time.monotonic() < min(started + 24, deadline):
+            if stop.wait(1) or proc.poll() is not None:
+                return False
+            snap = mac_resource_snapshot(sample_swap=True)
+            if (
+                (snap.free_percent or 0) < 15
+                or sample(snap)["thermal"] in ("serious", "critical")
+                or os.getloadavg()[0] >= 4 * (os.cpu_count() or 1)
+            ):
+                return False
+            rate = snap.swapout_pages_per_second
+            if (
+                rate is not None
+                and rate < 128
+                and snap.free_percent >= 22
+                and os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1)
+            ):
+                row["resumed"] = True
+                return True
+        return False
+    finally:
+        row["seconds"] = round(time.monotonic() - started, 3)
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGCONT)
 
 
 class ResidentGGUF:
     """Retain only our private socket and one child across calibration, trials and feedback."""
 
-    def __init__(self, path, context, deadline, *, timeout=120):
+    def __init__(self, path, context, deadline, *, timeout=120, ssd=False, cache_mib=None):
         if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
             raise ValueError("Metal needs native Apple Silicon macOS")
         if context not in (1024, 2048, 4096):
@@ -103,8 +201,15 @@ class ResidentGGUF:
             raise ValueError("Metal needs GPU layers. Unset MODAI_LLAMA_GPU_LAYERS=0.")
         self.client.deadline = deadline
         self.client.metal_profile = True
-        self.key = fingerprint(self.model, context, self.client.gpu_layers)
+        self.key = fingerprint(self.model, context, self.client.gpu_layers, ssd=ssd)
+        self.preflight_bytes = Path(self.model.removeprefix(PREFIX)).stat().st_size
+        if ssd:
+            info, self.key, self.preflight_bytes = configure_ssd(
+                self.client, context, cache_mib, self.key
+            )
         self.receipt = dict(key=self.key, context=context, starts=0, calls=[], pressure=[], offline=True)
+        if ssd:
+            self.receipt["ssd"] = info
         self.cache = Path.home() / ".modai" / "metal-v1" / (self.key + ".json")
         self.stop = threading.Event()
         self.reason = None
@@ -112,39 +217,8 @@ class ResidentGGUF:
         self.watcher = None
 
     def _cool(self, proc):
-        """Yield our child during paging. Keep the original request and wall deadline."""
-        pauses = self.receipt.setdefault("cooldowns", [])
-        if len(pauses) >= 2 or not callable(getattr(proc, "send_signal", None)):
-            return False
-        started = time.monotonic()
-        row = {"stage": self.stage, "resumed": False}
-        pauses.append(row)
-        proc.send_signal(signal.SIGSTOP)
-        try:
-            while time.monotonic() < min(started + 24, self.deadline):
-                if self.stop.wait(1) or proc.poll() is not None:
-                    return False
-                snap = mac_resource_snapshot(sample_swap=True)
-                if (
-                    (snap.free_percent or 0) < 15
-                    or sample(snap)["thermal"] in ("serious", "critical")
-                    or os.getloadavg()[0] >= 4 * (os.cpu_count() or 1)
-                ):
-                    return False
-                rate = snap.swapout_pages_per_second
-                if (
-                    rate is not None
-                    and rate < 128
-                    and snap.free_percent >= 22
-                    and os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1)
-                ):
-                    row["resumed"] = True
-                    return True
-            return False
-        finally:
-            row["seconds"] = round(time.monotonic() - started, 3)
-            if proc.poll() is None:
-                proc.send_signal(signal.SIGCONT)
+        return cool_owned_server(proc, stop=self.stop, deadline=self.deadline,
+                                 receipt=self.receipt, stage=self.stage)
 
     def _watch(self):
         hot = 0
@@ -188,7 +262,8 @@ class ResidentGGUF:
             wait_for_room(
                 self.deadline,
                 report=lambda message: print(message, flush=True),
-                size=Path(self.model.removeprefix(PREFIX)).stat().st_size,
+                size=self.preflight_bytes,
+                continuous=self.client.ssd_profile,
             )
         finally:
             self.receipt["wait_s"] = round(time.monotonic() - started, 3)
@@ -248,10 +323,12 @@ class ResidentGGUF:
             reply = self.client.chat(
                 model=self.model,
                 messages=messages,
-                stream=False,
+                stream=self.client.ssd_profile,
                 think=False,
                 options=dict(num_ctx=self.context, temperature=temperature, num_predict=cap),
             )
+            if self.client.ssd_profile:
+                reply = measure_stream(reply, row, started)
         except Exception:
             if self.reason:
                 raise InferencePaused(self.reason) from None
@@ -309,3 +386,20 @@ class ResidentGGUF:
         self.receipt["calibration"] = dict(source="live", **row)
         self.cache.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         secure_atomic_text(self.cache, json.dumps(row))
+
+
+def measure_stream(chunks, row, started):
+    """Keep time to first visible content distinct from total response time."""
+    visible = []
+    last = None
+    for chunk in chunks:
+        text = chunk["message"]["content"]
+        if text:
+            if not visible:
+                row["first_content_s"] = round(time.monotonic() - started, 3)
+            visible.append(text)
+        if chunk.get("done_reason"):
+            last = chunk
+    if last is None:
+        raise InferencePaused("Stream ended without a completion reason")
+    return dict(last, message={"content": "".join(visible)})
