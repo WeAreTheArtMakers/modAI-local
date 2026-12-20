@@ -429,6 +429,7 @@ class Orchestrator:
         set_language(settings.language)
         set_privacy_profile(settings.privacy_profile)
         self.explicit_model = False
+        self.explicit_context = False
         self.explicit_dynamic = False
         self.research = []
         self.ollama_slot = None
@@ -1678,6 +1679,18 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         return self._execute_harness(run_dir, state, resume=False)
 
     def _resume_harness(self, run_dir: Path, state: dict[str, Any], write_allowed: bool | None) -> str:
+        # A saved low-memory ceiling is sticky by default. A user can request a
+        # larger window for the same exhausted GGUF writer. Leave negotiated
+        # profiles and pressure recovery intact. Live limits still apply below.
+        plan = state.get("model_plan") or {}
+        model = state.get("model", "")
+        if (self.explicit_context and state.get("status") == "paused"
+                and str(state.get("final", "")).startswith("Context budget exhausted.")
+                and state.get("low_memory") and state.get("offline") and model.startswith(CPP_PREFIX)
+                and (not self.explicit_model or self.settings.model == model)
+                and not (plan.get("calibration") or plan.get("pressure_switch") or state.get("pressure_recovery")
+                         or state.get("ssd_request") or state.get("planner_request"))):
+            state["context_cap"] = min(self.settings.context_size, 8192)
         if write_allowed is not None:
             state["write_allowed"] = bool(write_allowed)
             state["write_permission_source"] = "explicit"
@@ -2504,7 +2517,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             and state.get("pressure_recovery", {}).get("action") == "same_writer"
             and not state.get("changed_paths") and self.settings.trust_project_commands
             and state.get("isolated") and state.get("write_allowed") and not orchestra)
-        harness.ssd_focused = bool((request or rotation) and ((harness.review_enabled and not resume) or retry_ssd)
+        small_gguf = (isinstance(self.client, LlamaCppClient) and context_size <= 4096
+                      and state.get("low_memory") and state.get("offline") and not state.get("transfer_from"))
+        harness.ssd_focused = bool((request or rotation or small_gguf)
+            and ((harness.review_enabled and not resume) or retry_ssd)
             and state.get("no_project_memory") and not harness.review_case
             and not getattr(self, "forced_skills", None) and not state.get("research") and not state.get("staged"))
         if (harness.review_enabled and state.get("low_memory") and
@@ -5615,6 +5631,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     args = parser.parse_args(argv)
     egress.install(MEMORY / "egress.jsonl")  # /network lists every connection beyond this computer
     explicit_dynamic = args.dynamic_load
+    explicit_context = args.context_size is not None
     try:
         planner_request = None
         if args.planner_seconds is not None and (not args.planner_gguf or not 30 <= args.planner_seconds <= 900):
@@ -6036,6 +6053,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.terminal_read_only = args.read_only
         orchestrator.forced_skills = args.skill[:3]
         orchestrator.explicit_model = bool(args.model)
+        orchestrator.explicit_context = explicit_context
         orchestrator.explicit_dynamic = explicit_dynamic
         orchestrator.research = research
         orchestrator.on_run = on_run

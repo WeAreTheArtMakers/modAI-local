@@ -1612,7 +1612,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                     passed = {c.name for c in report.checks if c.verdict == "PASS"}
                     if (report.verdict == "PASS" and {"pytest", "test_integrity"} <= passed
                             and not self.session.pending() and not self.session.aborted):
-                        return self._result("completed", "Insertion passed protected tests. Clean replay required.", report, turns)
+                        return self._result("completed", "Insertion passed protected tests.", report, turns)
                     return self._result("needs_attention", "Insertion needs verification.", report, turns)
 
                 if self.finish_base and _batch_has_mutation:

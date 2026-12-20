@@ -538,6 +538,20 @@ class CodingTools:
             return {"path": path, "changed": False, "reason": "content is unchanged",
                     "hint": "The edit repeats existing code. Derive a different replacement from the failing "
                             "test or expected behavior before trying again."}
+        if target.suffix == ".py" and re.search(r"(?m)^ *\t", updated):
+            # Do not expand tabs in strings or rewrite indentation on the model's behalf.
+            try:
+                ast.parse(updated)
+            except IndentationError as exc:
+                try:
+                    ast.parse(normalized)
+                except (SyntaxError, ValueError, RecursionError):
+                    pass  # Existing broken files can still be repaired in steps.
+                else:
+                    raise ValueError(f"Invalid Python indentation near line {exc.lineno}. "
+                                     "Match the surrounding indentation. No edits applied.") from exc
+            except (SyntaxError, ValueError, RecursionError):
+                pass  # Other syntax diagnostics belong to the normal verifier.
         serialized = updated.replace("\n", newline).encode("utf-8")
         if bom:
             serialized = b"\xef\xbb\xbf" + serialized

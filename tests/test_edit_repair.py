@@ -105,3 +105,24 @@ def test_an_insertion_already_in_the_file_is_not_added_again(tmp_path):
         tools.edit("index.html", [{"old": "</main>", "new": section + "</main>"}])
     assert (tmp_path / "index.html").read_text().count('id="specials"') == 1
     tools.edit("index.html", [{"old": "</main>", "new": "<p>A different note that is long enough.</p>\n</main>"}])
+
+
+def test_bad_tab_insertion_rejected_before_writing_any_part(tmp_path):
+    src = "def cost(n):\n    if not n:\n        return {}\n    return 10/n\n"
+    tools = _tools(tmp_path, src, "cost.py")
+    with pytest.raises(ValueError, match="indentation"):
+        tools.edit("cost.py", [
+            {"old": "    if not n:", "new": "\tif n < 0:\n\t\treturn {}\n    if not n:"},
+            {"old": "10/n", "new": "20/n"},
+        ])
+    assert not tools.mutated_paths
+    assert (tmp_path / "cost.py").read_text() == src
+    tools.edit("cost.py", [{"old": "    return 10/n", "new": "    if n < 0:\n        return {}\n    return 10/n"}])
+    assert "    if n < 0:" in (tmp_path / "cost.py").read_text()
+
+
+def test_legal_tabs_and_literals_remain_intact(tmp_path):
+    src = 'def f():\n\treturn "ok"\n'
+    tools = _tools(tmp_path, src, "tabs.py")
+    tools.edit("tabs.py", [{"old": '"ok"', "new": '"a\tb"'}])
+    assert (tmp_path / "tabs.py").read_text() == src.replace("ok", "a\tb")
