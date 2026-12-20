@@ -64,8 +64,10 @@ class MemoryGovernor:
         finally:
             self.record["wait_seconds"] = round(self.record["wait_seconds"] + time.monotonic() - started, 3)
 
-    def budget(self, deadline, ceiling):
-        mode = self.settle(deadline)
+    def budget(self, deadline, ceiling, stop=None):
+        mode = self.settle(deadline, stop)
+        if not mode:
+            raise InferencePaused("Compact startup cancelled during admission")
         cap, chunk = (64, 64) if mode == "lean" else (512, 128)
         self.record.update(mode=mode, cache_mib=min(ceiling, cap), prompt_chunk=chunk)
         return self.record["cache_mib"], chunk

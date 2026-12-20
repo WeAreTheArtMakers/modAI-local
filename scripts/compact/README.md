@@ -1,4 +1,4 @@
-# Adaptive Memory Governor · Metal lab for MODAI 6.21
+# SSD checkpoints and Adaptive Memory Governor · MODAI 6.22 Metal lab
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one greedy, text-only slot and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
@@ -42,31 +42,46 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-621-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-622-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 export MODAI_STRATA_PORT=18089
-python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 512
+python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 64
 ```
 
 ## Private Auto Mode with Adaptive Memory Governor
 
-Use a freshly built **6.21** engine for this path. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
+Use a freshly built **6.22** engine for this path. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
 
 Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Do not copy the reference solution into the project.
 
 ```bash
 export MODAI_STRATA_CONTROL="$CORE"
+# Choose a new, private path outside the project. Keep it unchanged on retry.
+CHECKPOINT="$HOME/.modai-quickcount-622"
 modai --workspace "$PWD" --model strata:qwen4-35b-a3b-compact \
   --auto-mode --mode solo --low-memory --no-internet --allow-write \
   --trust-project-commands --no-project-memory --no-visual-review \
-  --cycles 1 --max-hours 0.75 --model-timeout 1200 --num-ctx 2048 \
+  --cycles 1 --max-hours 1 --model-timeout 2400 --num-ctx 2048 \
+  --compact-checkpoint "$CHECKPOINT" --compact-restart-after 1 \
   --strata-lab "$RUN" --compact-create QuickCount.applescript \
   "Create a macOS AppleScript app. Ask for text in a dialog, then show only its word count in a second dialog. Use built-ins. At most four lines."
 ```
 
-MODAI uses the pack's tokenizer and chat template with reasoning disabled. It requires a complete OK response before sending the task. The text-only writer gets one user message and a ceiling of 256 output tokens. It can create a single new top-level `.applescript`, `.swift` or `.py` file. It cannot pick the destination, edit an existing file, run tools from its response or switch writers. MODAI checks the native token count and end token, removes an optional complete code fence and normalizes surrounding whitespace. The normal write, protected test and delivery checks still apply. The original checkout stays clean. Review the resulting patch before applying it. Start a fresh run if a private generation is interrupted. MODAI never restores executable paths from project memory.
+MODAI uses the pack's tokenizer and chat template with reasoning disabled. It requires a complete OK response before sending the task. The text-only writer gets one user message and a ceiling of 256 output tokens. It can create a single new top-level `.applescript`, `.swift` or `.py` file. It cannot pick the destination, edit an existing file, run tools from its response or switch writers. MODAI checks the native token count and end token, removes an optional complete code fence and normalizes surrounding whitespace. The normal write, protected test and delivery checks still apply. The original checkout stays clean. Review the resulting patch before applying it. MODAI never restores executable paths from project memory.
 
 Before startup, two consecutive samples must show at least 22% free memory and fewer than 64 swap-out pages/s with nominal or fair thermal state. A fair thermal state, nonzero swap traffic or less than 30% free selects a 64 MiB ceiling and 64-row prompt setting. Otherwise the ceilings are 512 MiB and 128 rows. A lower user ceiling always wins. The engine can choose smaller working sets. During generation a burst triggers a PAUSE request. The engine acknowledges at an I/O boundary, keeps its current window and waits for RESUME. A hold is bounded by 90 seconds and the call deadline. Missing telemetry, severe thermal pressure, a failed acknowledgement or a timeout stops the attempt. Only the private child is managed. Check `memory_governor`, `inference_readiness` and `inference_guard` in the run state for measurements.
+
+## Recover an interrupted generation
+
+For normal use, omit `--compact-restart-after` and keep `--compact-checkpoint`. MODAI saves the first output token, then a checkpoint every eight more tokens. The optional restart test changes the first boundary to N (1–8), reaps the private Metal child, clears the transfer file and starts a new child. A response ending before that boundary cannot demonstrate a restart. Both options apply only to the offline solo workflow above. Omitting both leaves the usual volatile session.
+
+If the process exits after a save, rerun the **same command from the same clean project** with the same checkpoint directory. The new run repeats the readiness check, verifies the file, imports it, exports the live state again and compares its digest before continuing. The last output token is the next input. The writer skips prefill of the saved prefix. A matching file suppresses the forced restart on retry. Work after the last committed boundary can be lost. Use the run's `memory_governor.checkpoint` to check saves, restores, verified cells and actual restarts. A restored image alone cannot pass delivery.
+
+MODAI rejects simple line-comment placeholders and bare language labels. A suffix of 8–32 tokens repeated three times at a save boundary pauses the attempt. Deliberately repetitive files can trip this check.
+
+Keep the lab, control code, tokenizer, model files, Metal settings, project, task and tests unchanged. MODAI checks large files by local file identity and metadata to avoid reading the full model. Verify the published hashes before use. If a checkpoint is rejected, keep it for diagnosis and start with an empty private directory. A repeated token sequence can pause greedy generation. Review the prompt before starting over. An earlier checkpoint may still be present after success.
+
+Treat this directory like private source code. Use a trusted local POSIX filesystem with space for a transfer file, the previous save, the replacement and OS swap. Each image is capped at 256 MiB. The owner-only snapshot contains generated token IDs and model state in **unencrypted** form. The checksum detects accidental damage. It does not authenticate an untrusted file. Never download, share, commit or sync these files. Remove the dedicated directory after checking your result. These checkpoints are separate from project memory, expert weights and the HTTP server.
 
 ## Optional HTTP service with manual supervision
 

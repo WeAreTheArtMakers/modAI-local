@@ -6,7 +6,15 @@
  // metal/probe/window_probe.cpp - the Metal decode window on its own: Window::init and a few windows of one token, without the engine around it.
  //
  //   window_probe <model-metal.gguf> [tokens N] [--ple <model.gguf>]        (built with the same -DSTRATA_GEOMETRY_FILE as the model)
-@@ -38,6 +40,7 @@
+@@ -27,6 +29,7 @@
+
+ namespace strata::metal_engine {
+ void set_model_shard(const char* shard1);
++bool modai_image(void*, int, bool, int, std::string&);
+ void* window_create();
+ bool window_init(void* w, const strata::core::ModelGeometry& g, strata::core::SessionState& ss, int max_t, int64_t max_cells, int64_t* n_vocab, std::string& err);
+ bool window_run(void* w, int T, const int32_t* tokens, int64_t pos0, bool head, int32_t* out, std::string& err);
+@@ -38,6 +41,7 @@
  }  // namespace strata::metal_engine
 
  int main(int argc, char** argv) {
@@ -14,7 +22,7 @@
      if (argc < 2) { std::fprintf(stderr, "usage: window_probe <model-metal.gguf> [tokens N]\n"); return 2; }
      int n = argc > 2 && argv[2][0] >= '0' && argv[2][0] <= '9' ? std::atoi(argv[2]) : 4;
      setenv("STRATA_METAL_STREAM", "0", 1);
-@@ -73,8 +76,9 @@
+@@ -73,8 +77,9 @@
      int64_t nv = 0;
      void* w = strata::metal_engine::window_create();
      const auto t0 = std::chrono::steady_clock::now();
@@ -27,7 +35,7 @@
      for (int i = 0; i < n; ++i) {
 --- a/engine/metal/src/engine/prompt_chain.inc
 +++ b/engine/metal/src/engine/prompt_chain.inc
-@@ -64,9 +64,13 @@
+@@ -64,10 +64,14 @@
      const double t0 = now_ms();
      if (b.C == 0) {
          using namespace strata_metal;
@@ -42,6 +50,7 @@
 +        check_stream_stop();
          b.k4 = coop_k4();
      }
+     // pc_chunk's GPU submissions complete before it returns. Only scratch buffers are replaced;
 @@ -523,6 +527,10 @@
              // Qwen4 .strata routed experts for the chunk: pair kernels (q4m_moe.metal) on the router's ids / weights, the weighted sum into yr;
              // the shared expert and moe_out below are the GGUF path's
@@ -99,14 +108,24 @@
          std::fprintf(stderr, "strata metal: prompt %lld tokens in %.1f ms (GPU %.1f ms, host rows %.1f ms [+%.1f ms beside the GPU; embeddings %.1f, PLE %.1f], drafter rows %.1f ms) "
 --- a/engine/metal/src/engine/window.cpp
 +++ b/engine/metal/src/engine/window.cpp
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,8 @@
 +#include "metal_pacer.hpp"
++#include <unistd.h>
++#include <cstdio>
 +#include "head_tiles.hpp"
 +#include "expert_cache.hpp"
  // metal/src/engine/window.cpp - the decode window on Metal: Verifier::init/run/commit's Metal side (the one backend
  // hook, src/core/verify.cpp under STRATA_GPU_METAL).  Everything above it - the decode loop, MTP control, the serve
  // protocol, the PLE table reads, the file tier - is the shared host code.
-@@ -525,6 +528,19 @@
+@@ -288,6 +293,7 @@
+     bool streaming() const { return stream_; }
+     // --serve's conversation checkpoints: the window's running state (the GDN recurrences and conv histories, the
+     // PLE history, each QSA layer's indexer tail and tail-block key); the KV and pooled keys are positional
++#include "window_image.hpp"
+     bool checkpoint_save(strata::core::ConversationCheckpoint& c, std::string& err);
+     bool checkpoint_restore(const strata::core::ConversationCheckpoint& c, std::string& err);
+     // Conversation parking reads the K/V from the session's QsaStates.  On Metal the K/V lives only in this window's buffers
+@@ -525,6 +531,19 @@
      int lmm_ = -1;   // q4m_mm.metal (the prompt chunk's .strata expert GEMMs), compiled with sk_codes.metal and q4m_moe.metal
      mtl::Buffer sx4_, sxd_, sxr_, sgu_, sxp_xr_, sxp_gu_, sxp_act_, sxp_ye_, sxp_g_, sxg_;   // sxp_*: the prompt chunk's scratch
      int sxp_rows_ = 0;
@@ -126,7 +145,7 @@
      void* sx_map_ = nullptr;
      size_t sx_len_ = 0;
      bool sx_open(const std::string& path, int layers, mtl::Buffer& b4, mtl::Buffer& bd, void*& map, size_t& len, std::string& err);
-@@ -628,7 +644,7 @@
+@@ -628,7 +647,7 @@
      mtl::Buffer predL_, predL2_;     // 48 x MAXT x 512: layer l + 1's (l + 2's) router logits from layer l's FFN input
      int seg_T_ = 0;
      bool stream_arena(std::string& err);
@@ -135,7 +154,7 @@
      // prompts on the matrix units (prompt_chunk below)
      struct PromptGemm;
      PromptGemm* pg_ = nullptr;
-@@ -825,7 +841,7 @@
+@@ -825,7 +844,7 @@
  // The routed experts of a Qwen4 .strata file: the header's section table (no zstd: the manifest is not needed), the expert directory
  // (Section 3, 32-byte entries, [layer * n_expert + expert]) as the descriptor table of q4m_moe.metal, Section 4 mapped and wrapped.
  bool Window::sx_open(const std::string& path, int layers, mtl::Buffer& b4, mtl::Buffer& bd, void*& map, size_t& len, std::string& err) {
@@ -144,7 +163,7 @@
      std::FILE* fp = std::fopen(path.c_str(), "rb");
      if (!fp) { err = "metal window: cannot open the .strata experts file " + path; return false; }
      uint8_t hdr[4096];
-@@ -865,13 +881,27 @@
+@@ -865,13 +884,27 @@
      ::close(fd);
      if (map == MAP_FAILED) { map = nullptr; err = "metal window: mmap of the experts of " + path + " failed"; return false; }
      len = (size_t) bl[4];
@@ -178,7 +197,7 @@
      bd = cx_->alloc(want * sizeof(SxDescH));
      std::memcpy(bd.ptr, d.data(), want * sizeof(SxDescH));
      std::fprintf(stderr, "strata metal: Qwen4 .strata experts from %s (%.2f GiB, %zu experts)\n", path.c_str(), len / 1073741824.0, want);
-@@ -904,6 +934,33 @@
+@@ -904,6 +937,33 @@
      cx_ = std::make_unique<mtl::Context>();
      if (const auto it = f_.meta_str.find("qwen4exp.strata_experts"); it != f_.meta_str.end()) {
          sx_on_ = true;
@@ -212,7 +231,7 @@
          if (!sx_open(it->second, G_NL, sx4_, sxd_, sx_map_, sx_len_, err)) return false;
          if (const auto dr = f_.meta_str.find("qwen4exp.dense_rot"); dr != f_.meta_str.end() && dr->second == "1") {
              if (loop_adapter_wanted()) { err = "metal window: this GGUF keeps the dense weights in the .strata's rotated domain (qwen4exp.dense_rot); the Loop adapter reads the raw activations: convert with Q4S_ROT=0 for the Loop"; return false; }
-@@ -943,7 +1000,7 @@
+@@ -943,7 +1003,7 @@
              madvise((uint8_t*) f_.map + head, tail - head, MADV_RANDOM);
              W_ = cx_->wrap_ranges(f_.map, ranges);
          } else {
@@ -221,7 +240,7 @@
              // the chunks of a model bigger than one Metal buffer overlap by the largest range bound at one offset: a tensor,
              // or a layer's routed experts (gate, up and down, bound together at the first of them: moe_rebase)
              size_t span = 0;
-@@ -960,7 +1017,32 @@
+@@ -960,7 +1020,32 @@
                  const uint64_t hi = std::max({g->offset + g->bytes, u->offset + u->bytes, d->offset + d->bytes});
                  span = std::max<size_t>(span, hi - lo);
              }
@@ -255,7 +274,7 @@
          }
          if (W_.handle == nullptr) { err = "metal window: cannot wrap " + shard1 + " as a Metal buffer"; return false; }
      }
-@@ -2000,7 +2082,7 @@
+@@ -2000,7 +2085,7 @@
          }
          seg_T_ = Tn;
          const double r0 = now_ms();
@@ -264,7 +283,7 @@
          {
              static const int kt = std::getenv("STRATA_METAL_KPROF") ? std::atoi(std::getenv("STRATA_METAL_KPROF")) : 0;
              static int seen = 0;
-@@ -2102,7 +2184,7 @@
+@@ -2102,7 +2187,7 @@
      cut_l_ = nullptr;
      seg_T_ = Tn;
      const double r0 = now_ms();
@@ -273,7 +292,7 @@
      tp_rg_ = now_ms() - r0;
      last_n_disp_ = (int) ds.size();
      return rows_ ? finish_rows(Tn, tokens, head, out, t0) : finish(Tn, tokens, pos0, head, out, t0);
-@@ -2279,7 +2361,157 @@
+@@ -2279,7 +2364,157 @@
      return true;
  }
 
@@ -432,3 +451,19 @@
      if (!stream_) return cx_->run_graph(c.ds);
      run_cut_l_ = c.cut_l.empty() ? nullptr : &c.cut_l;
      const double r = cx_->run_graph_seg(c.ds, c.cuts, [](void* u, int s) { ((Window*) u)->at_cut(s); }, this);
+@@ -4719,6 +4954,15 @@
+     }
+     return g_the_window;
+ }
++bool modai_image(void* w, int fd, bool load, int cells, std::string& err) {
++    if (!w || w != g_the_window || fd < 3 || (!load && ::ftruncate(fd, 0) != 0)) return false;
++    const int copy = ::dup(fd);
++    if (copy < 0) return false;
++    auto* file = ::fdopen(copy, "r+b");
++    if (!file) { ::close(copy); return false; }
++    const bool ok = std::fseek(file, 0, SEEK_SET) == 0 && g_the_window->modai_image(file, load, cells, err);
++    return std::fclose(file) == 0 && ok;
++}
+ void window_destroy(void* w) {
+     if (w != nullptr && w == g_the_window) {
+         if (g_stream_window == g_the_window) {
