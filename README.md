@@ -32,6 +32,20 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.20 · Reuse dense weights on Apple Silicon
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.20.0) · [Trial and limits](docs/experiments/dense-weights.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.20.0/results.json)
+
+**Adaptive dense weight cache.** The [optional Strata Compact v3 lab](scripts/compact/README.md) can reuse dense weight blocks between passes. It borrows unused Metal staging space first. macOS can reclaim additional pages. The allowance shrinks as paging increases. The standard installer adds a local report command and leaves existing engines alone.
+
+Set `RUN` to the directory you created with the lab's preparation script. Use this after a run to see reads, avoided bytes, discarded blocks and peak slots expressed in bytes.
+
+```bash
+modai --strata-cache-report "$RUN/native.log"
+```
+
+Use `--dense-cache-mib 512` when staging the lab to set the maximum allowance, or `0` for a control. On a 16 GiB M1 Pro a five-pass comparison over a 16 MiB Qwen4 range requested 48 MiB with reuse and 80 MiB without it. All 40 block comparisons matched. These figures describe a controlled slice of the weights. See the report for the separate 35B Auto Mode test.
+
 ## MODAI 6.19 · Choose a local writer from verified project results
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.19.0) · [Experiment and limitations](docs/experiments/adaptive-prefill.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.19.0/results.json)
@@ -1374,6 +1388,20 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.20 · Apple Silicon’da yoğun ağırlıkları yeniden kullanma
+
+[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.20.0) · [Deney ve sınırlar](docs/experiments/dense-weights.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.20.0/results.json)
+
+[Strata Compact v3 deney motoru](scripts/compact/README.md) tekrar kullanılan yoğun ağırlık bloklarını önce Metal tamponunun boş bölümünde tutar. Ek alanı macOS geri alabilir. Takas trafiği arttığında bütçe daralır. Standart kurulum mevcut motoru değiştirmeden yerel raporlama komutunu ekler.
+
+`RUN` değişkenini deney motorunu hazırladığınız klasöre ayarlayın. Okunan ve önbellekle atlanan baytları, düşürülen blokları ve en yüksek önbellek kullanımını görmek için çalıştırın.
+
+```bash
+modai --strata-cache-report "$RUN/native.log"
+```
+
+Deney motorunu hazırlarken `--dense-cache-mib 512` ile üst sınırı, `0` ile kontrol koşulunu seçebilirsiniz. 16 GB M1 Pro’da Qwen4 ağırlıklarının 16 MiB’lık bir bölümünde beş geçişte 80 MiB yerine 48 MiB mantıksal okuma yapıldı. Karşılaştırılan 40 bloğun tümü eşleşti. Bu ölçüm yalnızca seçilen bölümü kapsar. Tek modelli 35B Auto Mode deneyi raporda ayrıca açıklanıyor.
 
 ### MODAI 6.19 · Projede doğrulanmış sonuçlarla yerel model seçimi
 

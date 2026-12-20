@@ -5643,7 +5643,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ssd", action="store_true", help="Opt into Qwen4 lazy mmap and Q8 KV with --metal")
     parser.add_argument("--magnitude-models", action="store_true", help="List local Magnitude model IDs on port 10100")
     parser.add_argument("--readiness", action="store_true", help="Check local Strata generation before a task")
-    parser.add_argument("--strata-models", action="store_true", help="List local Strata model IDs on port 8080")
+    parser.add_argument("--strata-models", action="store_true", help="List local Strata models (MODAI_STRATA_PORT defaults to 8080)")
+    parser.add_argument("--strata-cache-report", metavar="LOG", help="Summarize dense reads in a local Compact Metal lab log")
     parser.add_argument("--cli-contract", metavar="JSON", help="Auto Mode for one offline Python CLI with generated acceptance cases")
     parser.add_argument("--calibration-model", action="append", metavar="ID", help="Local model to compare (repeatable)")
     parser.add_argument("--calibration-contexts", metavar="4096,8192", help="Context sizes to test (default 4096)")
@@ -5751,6 +5752,13 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             raise ValueError("Use --ssd-lookup only with an offline --ssd --auto-mode project task")
         if args.expert_cache_mib is not None and not (args.ssd or args.ssd_plan):
             raise ValueError("Use --expert-cache-mib with --ssd or --ssd-plan")
+        if args.strata_cache_report is not None:
+            from modai.models.dense_report import summarize
+            allowed = {"strata_cache_report", "workspace", "no_internet", "no_color", "language"}
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed):
+                raise ValueError("Run --strata-cache-report LOG on its own")
+            print(json.dumps(summarize(args.strata_cache_report), indent=2))
+            return 0
         if args.readiness:
             from modai.models.readiness import inspect
             allowed = {"readiness", "workspace", "model", "model_timeout_seconds", "no_internet", "no_color", "language"}
