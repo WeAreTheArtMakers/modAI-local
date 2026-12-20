@@ -9,9 +9,9 @@ import shlex
 import time
 
 
-def pytest_seconds(deadline=None):
+def pytest_seconds(deadline=None, *, large=False):
     try:
-        seconds = int(os.getenv("MODAI_PYTEST_TIMEOUT", "600"))
+        seconds = int(os.getenv("MODAI_PYTEST_TIMEOUT", "900" if large else "600"))
     except ValueError:
         seconds = 600
     seconds = min(900, max(1, seconds))

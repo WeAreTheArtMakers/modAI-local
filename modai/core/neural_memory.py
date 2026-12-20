@@ -128,9 +128,8 @@ def promote(source, run_dir, state, profile):
         return False
     archive = LongMemory(source, profile)
     archive.sync(run_dir, verified=True)
-    if state.get("staged"):
-        from .step_memory import remember as remember_steps
-        remember_steps(archive, run_dir, state)
+    from .step_memory import remember as remember_steps
+    remember_steps(archive, run_dir, state)
     if "discovery" in state:
         from .repair_experience import remember
         remember(archive, run_dir, state)

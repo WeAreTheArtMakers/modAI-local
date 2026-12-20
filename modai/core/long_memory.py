@@ -34,6 +34,10 @@ class LongMemory:
                 CREATE TABLE IF NOT EXISTS maintenance(key TEXT PRIMARY KEY, value INTEGER);
                 CREATE TABLE IF NOT EXISTS step_v2(
                     scope BLOB,run TEXT,stamp BLOB,PRIMARY KEY(scope,run));
+                CREATE TABLE IF NOT EXISTS edges_v3(
+                    input BLOB,scope BLOB,run TEXT,PRIMARY KEY(input,scope,run));
+                CREATE TABLE IF NOT EXISTS deliveries_v3(
+                    scope BLOB,run TEXT,stamp BLOB,PRIMARY KEY(scope,run));
                 CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
                     run UNINDEXED, pos UNINDEXED, body, tokenize='unicode61'
                 );
@@ -151,7 +155,7 @@ class LongMemory:
         selected, included, used = [], set(), 0
         def priority(hit):
             match = next((n for n, name in enumerate(names) if name in hit["excerpt"]), len(names))
-            return ({"verified_step": 0, "revision": 1}.get(hit["via"], 2), match, not hit["verified_run"])
+            return ({"verified_step": 0, "verified_dependency": 0, "delivery_history": 1, "revision": 1}.get(hit["via"], 2), match, not hit["verified_run"])
         # Spread the first pass across sessions. Repeated excerpts from a
         # single verbose writer must not displace an independent observation.
         pending = sorted(hits, key=priority)
@@ -166,7 +170,7 @@ class LongMemory:
                 remaining = limit - used - len(prefix.encode()) - int(bool(selected))
                 text = hit["excerpt"]
                 if len(text.encode()) > remaining:
-                    if remaining < 96 or hit["via"] in {"revision", "verified_step"} or VERSIONED.fullmatch(text.strip()):
+                    if remaining < 96 or hit["via"] in {"revision", "verified_step", "verified_dependency", "delivery_history"} or VERSIONED.fullmatch(text.strip()):
                         continue
                     text = text.encode()[:remaining-3].decode(errors="ignore") + "…"
                 selected.append(dict(hit, excerpt=text))
@@ -176,7 +180,7 @@ class LongMemory:
 
     def trace(self, query):
         counts = self.maintain()
-        return dict(engine=engine.ENGINE, version=2, archive=self.stats(), excluded=counts,
+        return dict(engine=engine.ENGINE, version=3, archive=self.stats(), excluded=counts,
                     hits=self.recall(query), window=self.window(query))
 
     def search(self, query: str, current: str = "", *, include_incomplete=False, limit=4):

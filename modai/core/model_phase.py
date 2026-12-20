@@ -65,7 +65,7 @@ class ModelPhase:
                 if plan := getattr(self, "ssd_insert_plan", None):
                     from .ssd_edit import propose
                     self.events.emit("ssd_insertion", path=plan[0], source_bytes=len(plan[1].encode()))
-                    response, valid = propose(self.runtime, self.task, plan, self.budget["output"] if self.budget else 160)
+                    response, valid = propose(self.runtime, getattr(self, "insertion_task", self.task), plan, self.budget["output"] if self.budget else 160)
                     if not valid or self.session.pending() or self.session.aborted:
                         self._record_usage(response)
                         return None, report, self._result("needs_attention",
