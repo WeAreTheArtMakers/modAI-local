@@ -53,18 +53,17 @@ def wait_for_room(
     start = clock()
     end = deadline if wait_until_deadline else min(start + 360, deadline)
     quiet = 0
-    fair_quiet = 0
     progress = start + 15
     while clock() < end:
         sampled_at = clock()
         busy = host_overload()
         status = busy or "checking local memory"
-        # Only this two-thread Metal profile can qualify via measured idle
-        # capacity. Require two quiet windows when load averages disagree.
-        if not busy or os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1):
+        # Project Auto Mode checks host_overload again at inference time.
+        # Keep waiting here instead of starting a child it will immediately stop.
+        if not busy or (not continuous and not eco and os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1)):
             snap = probe(sample_swap=True)
             status = f"{snap.free_percent}% free, {snap.swapout_pages_per_second} swap pages/s"
-            minimum = 35 if busy else 25
+            minimum = 35 if busy or eco else 25
             if size and snap.total_bytes:
                 # A rolling percentage is only a preflight signal. Check measured
                 # paging as well and keep observing the process after launch.
@@ -78,26 +77,24 @@ def wait_for_room(
                 heat = sample(snap)["thermal"]
                 status += f", thermal {heat}"
                 available = heat == "nominal"
-            # A lightly elevated Mac can use the single-thread profile only after
-            # three independent idle CPU, zero-paging and memory observations.
-            if (eco and heat == "fair" and not busy and snap.free_percent >= 30
-                    and os.getloadavg()[0] <= 1.6 * (os.cpu_count() or 1)):
-                idle = idle_cpu()
-                fair_quiet = fair_quiet + 1 if idle >= 45 else 0
-                status += f", eco idle {idle:.0f}% (need 45%), samples {fair_quiet}/3"
-                if fair_quiet >= 3 and clock() < end:
-                    return round(clock() - start, 3)
-            else:
-                fair_quiet = 0
-            if available and busy:
+            # Leave margin for the first inference even at nominal temperature.
+            if eco and heat in {"nominal", "fair"}:
+                load, ceiling = os.getloadavg()[0], 1.6 * (os.cpu_count() or 1)
+                available = load <= ceiling
+                status += f", load {load:.1f} (max {ceiling:.1f})"
+                if available:
+                    idle = idle_cpu()
+                    status += f", eco idle {idle:.0f}% (need 45%)"
+                    available = idle >= 45
+            elif available and busy:
                 idle = idle_cpu()
                 status += f", CPU idle {idle:.0f}% (need 40%)"
                 available = idle >= 40
             quiet = quiet + 1 if available else 0
-            if quiet >= 2 and clock() < end:
+            if quiet >= (3 if eco else 2) and clock() < end:
                 return round(clock() - start, 3)
         else:
-            quiet = fair_quiet = 0
+            quiet = 0
         if report and clock() >= progress:
             report(f"Metal · waiting for capacity · {int(clock()-start)}s · {status}")
             progress = clock() + 30

@@ -370,8 +370,22 @@ def test_ssd_waiting_uses_original_deadline_only_when_requested(monkeypatch):
     assert now[0] == 7
 
 
+def test_project_wait_does_not_override_runtime_load_guard(monkeypatch):
+    from modai.models import metal
+
+    now = [0]
+    monkeypatch.setattr(metal, "host_overload", lambda: "system pressure")
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (22.5, 28.9, 20))
+    monkeypatch.setattr(metal.os, "cpu_count", lambda: 10)
+    with pytest.raises(metal.InferencePaused, match="quiet window"):
+        metal.wait_for_room(5, continuous=True, clock=lambda: now[0],
+                            sleep=lambda delay: now.__setitem__(0, now[0] + delay),
+                            probe=lambda **kw: pytest.fail("host is already overloaded"))
+
+
 @pytest.mark.parametrize("heat,free,rate,idle,accepted", [
-    ("fair", 30, 0, 45, True), ("fair", 29, 0, 70, False), ("fair", 50, 2, 80, False),
+    ("nominal", 34, 0, 80, False), ("nominal", 50, 0, 45, True),
+    ("fair", 35, 0, 45, True), ("fair", 34, 0, 70, False), ("fair", 50, 2, 80, False),
     ("fair", 41, 0, 44, False), ("serious", 42, 0, 90, False), ("critical", 42, 0, 90, False),
 ])
 def test_eco_profile_needs_three_idle_and_quiet_readings(monkeypatch, heat, free, rate, idle, accepted):
@@ -379,6 +393,7 @@ def test_eco_profile_needs_three_idle_and_quiet_readings(monkeypatch, heat, free
 
     now = [0]
     monkeypatch.setattr(metal, "host_overload", lambda: None)
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (1, 1, 1))
     monkeypatch.setattr(metal, "sample", lambda _: {"thermal": heat})
     monkeypatch.setattr(metal, "idle_cpu", lambda: idle)
 
