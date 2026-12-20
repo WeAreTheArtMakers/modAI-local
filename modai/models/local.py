@@ -4,7 +4,7 @@ from __future__ import annotations
 from config import Settings
 from .llamacpp import LlamaCppClient, PREFIX as CPP_PREFIX
 from .lmstudio import LMStudioClient, PREFIX
-from .magnitude import MagnitudeClient, PREFIX as MAG_PREFIX
+from .magnitude import LoopbackClient, MagnitudeClient, StrataClient, PREFIX as MAG_PREFIX
 
 
 def ollama_client(settings: Settings, timeout: float):
@@ -23,6 +23,8 @@ def local_client(settings: Settings, model: str, *, timeout: float | None = None
         return LlamaCppClient(model, timeout, settings.context_size)
     if model.startswith(MAG_PREFIX):
         return MagnitudeClient(model, timeout)
+    if model.startswith(StrataClient.prefix):
+        return StrataClient(model, timeout)
     if model.startswith(PREFIX):
         if not model[len(PREFIX):].strip():
             raise ValueError("lmstudio: önekinden sonra model kimliği gerekli.")
@@ -33,4 +35,4 @@ def local_client(settings: Settings, model: str, *, timeout: float | None = None
 def local_http(client):
     if isinstance(client, LlamaCppClient):
         return client
-    return client.http if isinstance(client, (LMStudioClient, MagnitudeClient)) else client._client
+    return client.http if isinstance(client, (LMStudioClient, LoopbackClient)) else client._client

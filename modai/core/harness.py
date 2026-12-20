@@ -619,11 +619,12 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             self._memory_step = step.get("target")
             targets = [self._memory_step, *step.get("depends_on", []), *step.get("together", [])]
             window = self.archive.window(query, self.run_dir.name if include_current else "",
-                                         targets=targets, tokens=self.budget.get("history", 400))
+                                         targets=targets, tokens=self.budget.get("history", 400), root=self.workspace)
             hits = window["hits"]
             self._memory_hits = hits
             self.recalled = "\n".join(f"{h['run']}@{h['offset']} {h['excerpt']}" for h in hits)
             self.events.emit("memory_recall", hits=len(hits),
+                             verified_steps=sum(h["via"] == "verified_step" for h in hits),
                              window_bytes=window["bytes"], candidates=window["candidates"],
                              revisions=sum(h["via"] == "revision" for h in hits), **self.archive.stats())
         except (OSError, sqlite3.Error) as exc:

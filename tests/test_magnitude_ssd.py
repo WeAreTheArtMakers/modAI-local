@@ -307,8 +307,9 @@ def test_plan_cli_does_not_start_models_even_if_binary_is_broken(shards, monkeyp
     assert orchestrator.main(flags + ["--calibrate"]) == 1
 
 
+@pytest.mark.parametrize("lookup", [False, True])
 @pytest.mark.parametrize("eco", [False, True])
-def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch, eco):
+def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch, eco, lookup):
     from unittest.mock import Mock
     import os
     import subprocess
@@ -327,6 +328,7 @@ def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch, eco
     client = llamacpp.LlamaCppClient(llamacpp.identifier(str(shards[0])), 10, 2048)
     client.metal_profile = client.ssd_profile = True
     client.ssd_eco = eco
+    client.ssd_lookup = lookup
     client.expert_cache_mib = 512
     try:
         client.start(2048)
@@ -336,6 +338,10 @@ def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch, eco
         assert command[command.index("--threads")+1] == ("1" if eco else "2")
         assert command[command.index("--ubatch-size")+1] == ("1" if eco else "128")
         assert ("--poll" in command) == eco
+        assert ("--spec-type" in command) == lookup
+        if lookup:
+            assert command[command.index("--spec-type")+1] == "ngram-simple"
+            assert command[command.index("--spec-ngram-simple-size-m")+1] == "2"
         if eco:
             assert command[command.index("--poll")+1] == "0"
         assert "per_layer_token_embd=CPU" in command and "--offline" in command
@@ -344,6 +350,31 @@ def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch, eco
         assert not client.stats["direct_io_confirmed"]
     finally:
         client.close()
+
+
+def test_auto_cache_probe_and_runtime_support(shards, monkeypatch):
+    import subprocess
+    import orchestrator
+    from modai.orchestration import scheduler
+    from modai.models import expert_cache
+
+    monkeypatch.setattr(llamacpp, "server_binary", lambda **kw: "/engine")
+    flags = ("--load-mode --lazy-mode --override-tensor --moe-cache-mib --spec-type ngram-simple "
+             "--spec-draft-n-max --spec-ngram-simple-size-m")
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: flags)
+    monkeypatch.setattr(scheduler, "mac_resource_snapshot", lambda **kw:
+                        scheduler.ResourceSnapshot(32 << 30, 60, swapout_pages_per_second=0))
+    captured = []
+    monkeypatch.setattr(gguf_info, "fit_estimate", lambda *a: captured.append(a[-1]) or {"metal_mib": 2048})
+    monkeypatch.setattr(expert_cache, "probe_spans", lambda spans: {"p95_ms": .5, "spans": len(spans)})
+    info, key = gguf_info.ssd_settings(shards[0], "base", 2048, "auto")
+    assert info["adaptive_cache"]["probe"]["spans"] == 1 and info["lookup_supported"]
+    assert key != gguf_info.ssd_settings(shards[0], "base", 2048, "auto", cache_cap=256)[1]
+    monkeypatch.setattr(expert_cache, "probe_spans", lambda spans: pytest.fail("fixed cache performed I/O"))
+    assert gguf_info.ssd_settings(shards[0], "base", 2048, 128)[0]["expert_cache_mib"] == 128
+    assert captured == [512, 256, 128]
+    assert orchestrator.main(["--ssd-lookup", "task"]) == 1
+    assert orchestrator.main(["--strata-models", "--magnitude-models"]) == 1
 
 
 def test_ssd_waiting_uses_original_deadline_only_when_requested(monkeypatch):

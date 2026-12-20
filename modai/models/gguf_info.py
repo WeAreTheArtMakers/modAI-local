@@ -5,7 +5,7 @@ import re
 import struct
 
 
-def index(path, full_size=None):
+def index(path, full_size=None, *, expert_spans=None):
     stat = path.stat()
     size = full_size or stat.st_size
     with path.open("rb") as f:
@@ -102,6 +102,8 @@ def index(path, full_size=None):
             group = "ngram"
         elif "_exps." in name and experts and shape[-1] == experts:
             group = "experts"
+            if expert_spans is not None:
+                expert_spans.append((path, start + offset, start + end))
             exp_tensors += 1
             if layer := re.match(r"blk\.(\d+)\.", name):
                 key = int(layer[1])
@@ -135,7 +137,7 @@ def index(path, full_size=None):
     )
 
 
-def inspect_model(first):
+def inspect_model(first, *, expert_spans=None):
     """Resolve a split GGUF from its first shard. The directory is never searched."""
     first = Path(first).expanduser()
     match = re.fullmatch(r"(.+)-(\d{5})-of-(\d{5})\.gguf", first.name, re.I)
@@ -151,7 +153,7 @@ def inspect_model(first):
     )
     if not all(p.is_file() for p in paths):
         raise ValueError("Incomplete GGUF shard set")
-    rows = [index(p) for p in paths]
+    rows = [index(p, expert_spans=expert_spans) for p in paths]
     if not rows[0]["arch"]:
         raise ValueError("No GGUF architecture. Select base weights, not a patch.")
     n_tensors = sum(row["tensors"] for row in rows)
@@ -179,14 +181,15 @@ def inspect_model(first):
     ), paths
 
 
-def plan(path, context=2048, cache_mib=None, *, _model=None):
+def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_cap=None):
     import shutil
     import subprocess
     from modai.models.llamacpp import server_binary
 
     if not 1024 <= context <= 131072:
         raise ValueError("Use 1024 to 131072 tokens for a memory estimate")
-    info, paths = _model or inspect_model(path)
+    spans = _spans if _spans is not None else ([] if cache_mib == "auto" else None)
+    info, paths = _model or inspect_model(path, expert_spans=spans)
     binary = server_binary(ssd=True)
     help_text = ""
     if binary:
@@ -198,13 +201,24 @@ def plan(path, context=2048, cache_mib=None, *, _model=None):
             info["runtime_error"] = "Could not read llama-server --help"
     flags = ["--load-mode", "--lazy-mode", "--override-tensor", "--moe-cache-mib"]
     info["runtime_flags"] = {f: f in help_text for f in flags}
+    info["lookup_supported"] = all(s in help_text for s in
+        ("--spec-type", "ngram-simple", "--spec-draft-n-max", "--spec-ngram-simple-size-m"))
     info["volume_free_bytes"] = shutil.disk_usage(paths[0].parent).free
     info["non_ngram_file_bytes"] = info["model_bytes"] - info["tensor_bytes"]["ngram"]
     available = info["supports_ssd"] and all(info["runtime_flags"][k] for k in flags[:3])
     if cache_mib is None:
         cache_mib = 1024 if info["runtime_flags"]["--moe-cache-mib"] and available else 0
-    if cache_mib not in (0, 512, 1024, 2048, 3072, 4096, 5120, 6144):
-        raise ValueError("Choose 0, 512, 1024, 2048, 3072, 4096, 5120 or 6144 MiB for the expert cache")
+    if cache_mib == "auto":
+        from .expert_cache import choose, probe_spans
+        from modai.orchestration.scheduler import mac_resource_snapshot
+        if available and info["runtime_flags"]["--moe-cache-mib"]:
+            probe = probe_spans(spans)
+            info["adaptive_cache"] = choose(mac_resource_snapshot(sample_swap=True), probe, cache_cap)
+            cache_mib = info["adaptive_cache"]["selected_mib"]
+        else:
+            cache_mib = 128  # return the same explicit runtime diagnostic below
+    if cache_mib not in (0, 128, 256, 512, 1024, 2048, 3072, 4096, 5120, 6144):
+        raise ValueError("Choose auto, 0, 128, 256, 512, 1024, 2048, 3072, 4096, 5120 or 6144 MiB for the expert cache")
     info["expert_cache_mib"] = cache_mib
     error = None
     if not available:
@@ -222,6 +236,8 @@ def plan(path, context=2048, cache_mib=None, *, _model=None):
         info["unavailable_reason"] = error
     info["ssd_profile_available"] = not error
     info["measurement"] = "GGUF byte spans and runtime estimates. No generation or measured RAM usage."
+    if "adaptive_cache" in info:
+        info["measurement"] += " Read latency is a short file sample, not decoding throughput."
     return info
 
 
@@ -309,12 +325,13 @@ def fit_estimate(server, first, context, cache_mib):
     return dict(context=context, devices=rows, metal_mib=sum(sum(v.values()) for v in metal))
 
 
-def ssd_settings(path, base_key, context=2048, cache_mib=None):
+def ssd_settings(path, base_key, context=2048, cache_mib=None, *, cache_cap=None):
     import hashlib
     import json
 
-    model = inspect_model(path)
-    info = plan(path, context, cache_mib, _model=model)
+    spans = [] if cache_mib == "auto" else None
+    model = inspect_model(path, expert_spans=spans)
+    info = plan(path, context, cache_mib, _model=model, _spans=spans, cache_cap=cache_cap)
     if not info["ssd_profile_available"]:
         raise ValueError(info["unavailable_reason"])
     _, paths = model

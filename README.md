@@ -32,6 +32,50 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.14.0 · Adaptive Expert Cache and Neural Memory Engine v2
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.14.0) · [Design, evidence and limits](docs/experiments/adaptive-ssd.md)
+
+### Run a local model from an external SSD
+
+Install the [matching llama.cpp tools](docs/experiments/ssd-magnitude.md#reproduce-locally). Register your model directory once using `modai storage add "/Volumes/My Drive/Models"`. Use the first GGUF shard. In a trusted Git project, inspect the plan first.
+
+```bash
+MODEL="$(modai storage path IQ2_XXS)" &&
+modai --ssd-plan "$MODEL" --num-ctx 2048 --expert-cache-mib auto
+```
+
+Check `ssd_profile_available`, `adaptive_cache` and `lookup_supported`. A plan reads GGUF indexes, samples up to 64 KiB of expert data and runs a fit estimate. It never generates code. The example below authorizes local test commands and edits in an isolated checkout.
+
+```bash
+modai --gguf "$MODEL" --metal --ssd --expert-cache-mib auto --num-ctx 2048 \
+  --auto-mode --mode solo --resume-automatically --max-hours 1 \
+  --no-internet --allow-write --trust-project-commands \
+  "Reproduce the failing Python test and make the smallest fix"
+```
+
+The adaptive setting chooses a cache before launch and can reduce it on a pressure retry. Numeric values remain fixed. If supported, add `--ssd-lookup` for an experiment with two-token n-gram drafts. This uses llama.cpp's built-in matching, without a separate draft model. Speed depends on repeated text and hardware. Large models can still pause on a busy 16 GB Mac.
+
+### Use a running Strata server
+
+Start your own Strata server on `127.0.0.1:8080` and load a text model first. Use the exact ID returned by the first command. This adapter supports the unauthenticated loopback API. MODAI does not install Strata, convert weights or start a download.
+
+```bash
+modai --strata-models
+modai --model "strata:MODEL_ID" --no-internet "Explain this project"
+```
+
+### Continue verified work
+
+With `--long-memory`, a delivered local staged repair can supply a compact reminder of the function and its passing test. The model sees the reminder only while the code, dependencies, test inputs and supporting evidence still match. `--memory-trace "src/cart.py"` exposes the references. Recall grants no write authority and never skips verification.
+
+```bash
+modai --memory-trace "src/cart.py"
+modai --auto-model --explain-model --no-internet "Fix a failing test in src/cart.py"
+```
+
+For small jobs, `--auto-model` can select a smaller calibrated local writer among equally capable candidates. Multi-file work retains the quality ranking. Explicit models stay pinned. Neither SSD mode nor the local router enables cloud access.
+
 ## MODAI 6.13.0 · Keep GGUF models on external drives
 
 [macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.13.0) · [SSD experiment and limits](docs/experiments/ssd-magnitude.md)
@@ -1222,6 +1266,40 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.14.0 · Uyarlanabilir uzman önbelleği ve Neural Memory Engine v2
+
+[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.14.0) · [Mimari ve deney sonuçları](docs/experiments/adaptive-ssd.md)
+
+Önce [uyumlu llama.cpp araçlarını](docs/experiments/ssd-magnitude.md#reproduce-locally) kurun. Harici model klasörünü bir kez kaydedin. Planlama komutu en fazla 64 KiB örnek uzman verisi okur ve bellek tahminini gösterir.
+
+```bash
+modai storage add "/Volumes/Diskim/Modeller"
+MODEL="$(modai storage path IQ2_XXS)" &&
+modai --ssd-plan "$MODEL" --num-ctx 2048 --expert-cache-mib auto
+```
+
+`ssd_profile_available` değerini kontrol edin. Aşağıdaki komut izole bir kopyada değişiklik yapabilir ve proje testlerini çalıştırabilir. Yalnızca güvendiğiniz Git depolarında kullanın.
+
+```bash
+modai --gguf "$MODEL" --metal --ssd --expert-cache-mib auto --num-ctx 2048 \
+  --auto-mode --mode solo --resume-automatically --max-hours 1 \
+  --no-internet --allow-write --trust-project-commands \
+  "Başarısız Python testini yeniden üret ve en küçük düzeltmeyi uygula"
+```
+
+`auto` önbelleği başlangıçta seçer ve bellek baskısından sonra yeni denemede küçültebilir. Sayısal boyutlar sabit kalır. `lookup_supported` açıksa tekrar eden kodlarda iki token taslak denemesi için `--ssd-lookup` ekleyebilirsiniz. Bu seçenek deneysel. 16 GB bir Mac’te model yüklenebilse bile üretim sırasında görev duraklayabilir.
+
+Strata kullanıyorsanız önce kendi sunucunuzda bir metin modeli yükleyin. MODAI, `127.0.0.1:8080` adresindeki anahtarsız yerel API'ye bağlanır. İlk komutun döndürdüğü tam kimliği kullanın.
+
+```bash
+modai --strata-models
+modai --model "strata:MODEL_ID" --no-internet "Projeyi açıkla"
+modai --memory-trace "src/cart.py"
+modai --auto-model --explain-model --no-internet "src/cart.py içindeki hatayı düzelt"
+```
+
+`--long-memory` ile doğrulanmış aşamalı onarımlardan ilgili işlev ve test bilgisi geri çağrılır. Kod, bağımlılıklar veya test kanıtı değişirse eski adım kullanılmaz. `--auto-model` küçük görevlerde benzer başarıdaki kalibre edilmiş modellerden daha az bellek isteyen modeli seçebilir. Çok dosyalı görevlerde başarı sıralaması korunur. Elle seçtiğiniz model değiştirilmez.
 
 ### MODAI 6.13.0 · Harici HDD ve SSD’den GGUF kullanımı
 
