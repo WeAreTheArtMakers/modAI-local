@@ -133,3 +133,22 @@ def test_compact_resume_never_discards_intervening_work(tmp_path, kind):
     for event in ("ssd_insertion", "model_failed", kind):
         session.append({"type": "event", "kind": event})
     assert not interrupted_insertion(session)
+
+
+def test_readiness_accepts_workspace_supplied_by_macos_launcher(tmp_path, monkeypatch, capsys):
+    import orchestrator
+    from modai.models import readiness
+
+    calls = []
+
+    def inspect_model(model, timeout):
+        calls.append((model, timeout))
+        return {"status": "ready"}
+
+    monkeypatch.setattr(readiness, "inspect", inspect_model)
+    args = ["--workspace", str(tmp_path), "--readiness", "--model", "strata:unit"]
+    assert orchestrator.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "ready"
+    assert orchestrator.main(args + ["--allow-write", "edit my project"]) == 1
+    assert calls == [("strata:unit", 120)]
+    assert not list(tmp_path.iterdir())

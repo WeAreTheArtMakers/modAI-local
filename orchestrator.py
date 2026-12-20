@@ -5694,7 +5694,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             raise ValueError("Use --expert-cache-mib with --ssd or --ssd-plan")
         if args.readiness:
             from modai.models.readiness import inspect
-            allowed = {"readiness", "model", "model_timeout_seconds", "no_internet", "no_color", "language"}
+            allowed = {"readiness", "workspace", "model", "model_timeout_seconds", "no_internet", "no_color", "language"}
             if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed):
                 raise ValueError("Run --readiness alone with --model strata:ID")
             result = inspect(args.model, args.model_timeout_seconds if args.model_timeout_seconds is not None else 120)
