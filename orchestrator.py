@@ -2347,10 +2347,18 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 engine.persist(self.compact_checkpoint, state, self.compact_restart_after, self.event)
             engine.quality = getattr(self, "compact_quality", None)
             engine.language = Path(self.compact_create).suffix
+            engine.adaptive_ssd = bool(getattr(self, "compact_ssd", False))
+            if getattr(self, "compact_grammar", False):
+                from modai.models.grammar import Guide
+                engine.guide = Guide(engine.pack, engine.language)
+                engine.scope["grammar"] = engine.guide.version
+            state["compact_options"] = {"grammar": bool(getattr(self, "compact_grammar", False)),
+                                        "adaptive_ssd": engine.adaptive_ssd}
             if getattr(self, "compact_candidates", None):
                 from modai.core.compact_search import CandidateSearch
                 engine.search = CandidateSearch(engine, state, run_dir, self.compact_candidates,
                                                 self.compact_learn, lambda: self._save_state(run_dir, state))
+                engine.search.handoff = getattr(self, "compact_handoff", None)
             self._save_state(run_dir, state)
             self.event("score", "Compact · checking memory before Metal startup")
             engine.start(min(self.deadline, time.monotonic() + self.settings.model_timeout_seconds))
@@ -5709,6 +5717,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--strata-models", action="store_true", help="List local Strata models (MODAI_STRATA_PORT defaults to 8080)")
     parser.add_argument("--strata-cache-report", metavar="LOG", help="Summarize dense reads in a local Compact Metal lab log")
     parser.add_argument("--strata-lab", metavar="RUN", help="Use an explicitly trusted private Compact Metal build")
+    parser.add_argument("--compact-integrity", action="store_true", help="Audit pinned Compact conversion, routers and tokenizer")
+    parser.add_argument("--compact-rebuilt-gguf", metavar="FILE", help="Also compare an independent local GGUF rebuild")
+    parser.add_argument("--compact-handoff", metavar="GGUF", help="Allow one calibrated local GGUF draft after rejected candidates")
+    parser.add_argument("--compact-grammar", action="store_true", help="Constrain ranked Metal tokens to source-language prefixes")
+    parser.add_argument("--compact-ssd", action="store_true", help="Learn dense read priorities and issue bounded next-layer hints")
     parser.add_argument("--compact-parity", metavar="PROBE", help="Compare three full logit rows against a separate trusted reference probe")
     parser.add_argument("--compact-replay", action="store_true", help="Compare continuous and cold-restarted Metal tokens")
     parser.add_argument("--compact-quality", choices=("strict", "report"), help="Check a small coding task before private generation")
@@ -5802,18 +5815,26 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     explicit_context = args.context_size is not None
     try:
+        if args.compact_integrity or args.compact_rebuilt_gguf is not None:
+            from modai.models.fidelity import conversion_report
+            allowed = {"strata_lab", "compact_integrity", "compact_rebuilt_gguf", "no_color", "no_internet", "workspace"}
+            if (not args.compact_integrity or not args.strata_lab
+                    or any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed)):
+                raise ValueError("Use --strata-lab RUN --compact-integrity [--compact-rebuilt-gguf FILE] alone")
+            print(json.dumps(conversion_report(args.strata_lab, args.compact_rebuilt_gguf), indent=2))
+            return 0
         if args.compact_parity is not None or args.compact_replay:
             from modai.models.fidelity import run_diagnostic
-            allowed = {"strata_lab", "compact_parity", "compact_replay", "no_color", "no_internet", "workspace"}
+            allowed = {"strata_lab", "compact_parity", "compact_replay", "compact_ssd", "no_color", "no_internet", "workspace"}
             if (not args.strata_lab or (args.compact_parity is not None and args.compact_replay)
                     or any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed)):
                 raise ValueError("Use --strata-lab RUN with either --compact-parity PROBE or --compact-replay alone")
-            result = run_diagnostic(args.strata_lab, args.compact_parity)
+            result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
-        if args.compact_learn or any(x is not None for x in (
+        if args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
-                args.compact_quality, args.compact_candidates)):
+                args.compact_quality, args.compact_candidates, args.compact_handoff)):
             from modai.core.compact_create import validate
             validate(args)
         planner_request = None
@@ -6290,6 +6311,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.compact_quality = args.compact_quality
         orchestrator.compact_candidates = args.compact_candidates
         orchestrator.compact_learn = args.compact_learn
+        orchestrator.compact_grammar = args.compact_grammar
+        orchestrator.compact_ssd = args.compact_ssd
+        orchestrator.compact_handoff = args.compact_handoff
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
         orchestrator.counterexamples = args.counterexamples
         orchestrator.independent = args.independent_review

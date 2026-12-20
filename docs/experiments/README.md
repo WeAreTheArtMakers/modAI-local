@@ -1,5 +1,7 @@
 # MODAI Local · 12–20 Aralık 2026 deney raporu
 
+[6.24.0 · Qwen4 model dönüşümü, SSD okumaları ve QuickCount kabul sonuçları](conversion-integrity.md)
+
 [6.23.0 · Qwen4 sayısal eşleşme, yeniden başlatma ve QuickCount adayları](compact-fidelity.md)
 
 [6.22.0 · Qwen4 35B, SSD kaydı ve QuickCount yeniden başlatma deneyi](compact-checkpoint.md)

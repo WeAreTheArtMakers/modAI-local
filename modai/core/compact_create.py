@@ -9,6 +9,14 @@ from modai.quality.project import project_instructions
 
 
 def validate(args):
+    if args.compact_handoff is not None:
+        from modai.models.llamacpp import identifier
+        path = Path(args.compact_handoff)
+        if not args.compact_candidates or not path.is_absolute() or path.is_symlink():
+            raise ValueError("Use --compact-handoff /absolute/model.gguf with --compact-candidates")
+        args.compact_handoff = identifier(args.compact_handoff)
+    if args.compact_grammar and not args.compact_candidates:
+        raise ValueError("Use --compact-grammar with --compact-candidates and --compact-checkpoint")
     if args.compact_candidates is not None and (
             not 1 <= args.compact_candidates <= 3 or not args.compact_checkpoint):
         raise ValueError("Use --compact-candidates 1..3 with --compact-checkpoint DIR")

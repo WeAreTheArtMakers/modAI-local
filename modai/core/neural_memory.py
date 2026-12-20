@@ -141,7 +141,7 @@ def promote(source, run_dir, state, profile):
 
 
 # No failure, even a perfect match, can waive a test or grant write permission.
-COMPACT_FAILURES = frozenset({"syntax", "tests", "format", "repetition", "duplicate", "limit"})
+COMPACT_FAILURES = frozenset({"syntax", "tests", "format", "repetition", "duplicate", "limit", "grammar"})
 
 
 def compact_scope(state, engine_key):
@@ -175,7 +175,7 @@ def compact_history(runs, current, scope, declined=None):
                     failures[strategy] += 1
                     # A greedy writer will repeat identical bad prompts. Rephrasing
                     # or changing the output budget must allow a new attempt.
-                    if declined is not None and verdict in {"format", "repetition", "limit"}:
+                    if declined is not None and verdict in {"format", "repetition", "limit", "grammar"}:
                         key = row.get("prompt_sha256")
                         if isinstance(key, str) and re.fullmatch("[a-f0-9]{64}", key):
                             declined.setdefault(key, verdict)

@@ -5,6 +5,7 @@ import ast
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -54,10 +55,18 @@ def evaluate(harness, source):
                 ast.parse(source)
             except SyntaxError:
                 return "syntax", []
-        elif path.suffix == ".applescript":
-            compiled = subprocess.run(["/usr/bin/osacompile", "-o", directory / "check.scpt", path],
-                                      cwd=root, timeout=15, stdin=subprocess.DEVNULL,
+        elif path.suffix in {".applescript", ".swift"}:
+            if path.suffix == ".swift":
+                swift = shutil.which("swiftc")
+                if not swift:
+                    raise InferencePaused("Swift candidate checks require swiftc")
+                command = [swift, "-frontend", "-parse", path]
+            else:
+                command = ["/usr/bin/osacompile", "-o", directory / "check.scpt", path]
+            compiled = subprocess.run(command, cwd=root, timeout=15, stdin=subprocess.DEVNULL,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if compiled.returncode < 0:
+                raise InferencePaused("Candidate compiler was interrupted")
             if compiled.returncode:
                 return "syntax", []
         check_deadline(harness)
@@ -81,7 +90,9 @@ def evaluate(harness, source):
 class CandidateSearch:
     def __init__(self, engine, state, run_dir, count, learn, persist):
         self.engine, self.persist = engine, persist
-        scope = compact_scope(state, identity(engine, {"search": 1}, [], 256))
+        self.state, self.handoff = state, None
+        plan = {"search": 2, "grammar": getattr(getattr(engine, "guide", None), "version", None)}
+        scope = compact_scope(state, identity(engine, plan, [], 256))
         self.history = state["compact_experience"] = dict(scope=scope, learn=learn, trials=[])
         strategies = ["direct", "concise", "feedback"]
         self.rejected, self.declined = set(), {}
@@ -154,4 +165,7 @@ class CandidateSearch:
             if trial["result"] == "passed":
                 return response
             harness._record_usage(response)
+        if self.handoff:
+            from .compact_handoff import run
+            return run(self, harness, original, limit)
         return None

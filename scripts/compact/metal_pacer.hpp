@@ -28,6 +28,10 @@ class MetalPacer {
     bool sampled = false;
     const mach_port_t host = mach_host_self();
 public:
+    bool allow_hint() const {
+        return sampled && policy.rate >= 256 && policy.read_speed >= 1.4 * policy.rate
+            && dense_budget() >= 16 * modai_dense::MiB && policy.stable > 0;
+    }
     size_t dense_budget() const {
         if (!sampled || Clock::now() - last > std::chrono::seconds(10)) return 0;
         return dense.bytes;
