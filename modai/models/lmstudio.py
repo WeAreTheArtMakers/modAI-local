@@ -126,6 +126,18 @@ class ChatCompletions:
     service = "LM Studio"
     model_prefix = PREFIX
 
+    def _record_timings(self, timings):
+        """Keep server-reported prefill and decode separate. Never infer speed from a pause."""
+        if not isinstance(timings, dict) or not getattr(self, "ssd_profile", False):
+            return
+        import math
+        keys = ("prompt_n", "prompt_ms", "prompt_per_second", "predicted_n", "predicted_ms",
+                "predicted_per_second", "cache_n", "draft_n", "draft_n_accepted")
+        values = {k: v for k in keys if type(v := timings.get(k)) in (int, float)
+                  and 0 <= v <= 1e12 and math.isfinite(v)}
+        if values.get("predicted_n", 0) > 0:
+            self.stats["last_completed_timings"] = values
+
     def chat(self, *, model, messages, options, tools=None, stream=False, format=None, **kwargs):
         payload = {"model": (self.instance or model).removeprefix(self.model_prefix), "messages": _messages(messages),
                    "max_tokens": options.get("num_predict", 2048), "stream": stream}
@@ -145,6 +157,7 @@ class ChatCompletions:
         raw = response.json()
         choice = raw["choices"][0]
         reason = self._completion_reason(choice.get("finish_reason"))
+        self._record_timings(raw.get("timings"))
         return self._chunk(choice["message"], reason, raw.get("usage"))
 
     def _completion_reason(self, reason) -> str:
@@ -167,6 +180,7 @@ class ChatCompletions:
                 "eval_count": usage.get("completion_tokens", 0)}
 
     def _stream(self, payload) -> Iterator[dict]:
+        timings = None
         calls: dict[int, dict] = {}
         reason = None
         usage = None
@@ -199,6 +213,7 @@ class ChatCompletions:
                                             f"{self.service} stopped the answer with an error")
                                         + (f": {reason}" if reason else "."))
                 usage = raw.get("usage") or usage
+                timings = raw.get("timings") or timings
                 for choice in raw.get("choices", []):
                     delta = choice.get("delta") or {}
                     reason = choice.get("finish_reason") or reason
@@ -214,6 +229,7 @@ class ChatCompletions:
                     if visible or thinking:
                         yield self._chunk({"content": visible, "reasoning_content": thinking})
         reason = self._completion_reason(reason)
+        self._record_timings(timings)
         yield self._chunk({"tool_calls": [calls[i] for i in sorted(calls)]}, reason, usage)
 
 

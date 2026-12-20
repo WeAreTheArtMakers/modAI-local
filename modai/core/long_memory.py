@@ -14,9 +14,12 @@ from modai.security import PRIVACY_PROFILES, redact
 
 
 class LongMemory:
-    def __init__(self, workspace: Path, profile: str):
+    def __init__(self, workspace: Path, profile: str, *, runs=None):
         if profile not in PRIVACY_PROFILES:
             raise ValueError("Unknown privacy profile")
+        self.workspace = workspace.resolve()
+        self.profile = profile
+        self.runs = Path(runs).resolve() if runs else None
         self.path = _notes_path(workspace).with_suffix(f".{profile}.sqlite3")
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.path.is_symlink():
@@ -29,6 +32,8 @@ class LongMemory:
                 );
                 CREATE TABLE IF NOT EXISTS hidden(id INTEGER PRIMARY KEY,reason TEXT);
                 CREATE TABLE IF NOT EXISTS maintenance(key TEXT PRIMARY KEY, value INTEGER);
+                CREATE TABLE IF NOT EXISTS step_v2(
+                    scope BLOB,run TEXT,stamp BLOB,PRIMARY KEY(scope,run));
                 CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
                     run UNINDEXED, pos UNINDEXED, body, tokenize='unicode61'
                 );
@@ -121,7 +126,7 @@ class LongMemory:
                     seen.add(key)
         return reconcile(hits)[:limit]
 
-    def window(self, query, current="", *, targets=(), tokens=400):
+    def window(self, query, current="", *, targets=(), tokens=400, root=None):
         """Build a bounded excerpt per active step. Never splice partial decisions."""
         from .conflicts import VERSIONED
         names = list(dict.fromkeys(Path(s).stem for s in targets if s))[:5]
@@ -138,10 +143,15 @@ class LongMemory:
             hits += [h for h in extra if (h["run"], h["offset"]) not in seen]
         else:
             hits = self.recall(" ".join([*names, query]), current, limit=16)
+        from .step_memory import lookup
+        from .work_plan import FILE
+        if limit and self.runs:
+            targets = [*targets, *FILE.findall(query[:2048])][:12]
+            hits = lookup(self, targets, root=root, current=current) + hits
         selected, included, used = [], set(), 0
         def priority(hit):
             match = next((n for n, name in enumerate(names) if name in hit["excerpt"]), len(names))
-            return (hit["via"] != "revision", match, not hit["verified_run"])
+            return ({"verified_step": 0, "revision": 1}.get(hit["via"], 2), match, not hit["verified_run"])
         # Spread the first pass across sessions. Repeated excerpts from a
         # single verbose writer must not displace an independent observation.
         pending = sorted(hits, key=priority)
@@ -156,7 +166,7 @@ class LongMemory:
                 remaining = limit - used - len(prefix.encode()) - int(bool(selected))
                 text = hit["excerpt"]
                 if len(text.encode()) > remaining:
-                    if remaining < 96 or hit["via"] == "revision" or VERSIONED.fullmatch(text.strip()):
+                    if remaining < 96 or hit["via"] in {"revision", "verified_step"} or VERSIONED.fullmatch(text.strip()):
                         continue
                     text = text.encode()[:remaining-3].decode(errors="ignore") + "…"
                 selected.append(dict(hit, excerpt=text))
@@ -166,7 +176,7 @@ class LongMemory:
 
     def trace(self, query):
         counts = self.maintain()
-        return dict(engine=engine.ENGINE, archive=self.stats(), excluded=counts,
+        return dict(engine=engine.ENGINE, version=2, archive=self.stats(), excluded=counts,
                     hits=self.recall(query), window=self.window(query))
 
     def search(self, query: str, current: str = "", *, include_incomplete=False, limit=4):

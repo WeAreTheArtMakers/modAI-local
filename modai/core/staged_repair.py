@@ -466,7 +466,10 @@ def _propose(h, target, excerpt, old, node, feedback, *, state, discovered=False
         messages.insert(1, {"role": "user", "content": "Project notes to recheck:\n" + prior[:500]})
     if h.archive:
         try:
-            window = h.archive.window(request, targets=[target.split(":")[0]], tokens=160)
+            path = target.split(":")[0]
+            step = next((s for s in h.work_plan if s.get("target") == path), {})
+            window = h.archive.window(request, targets=[path, *step.get("depends_on", ()),
+                                                       *step.get("together", ())], tokens=160, root=h.workspace)
         except (sqlite3.Error, OSError, ValueError):
             window = {"hits": []}
         if window["hits"]:

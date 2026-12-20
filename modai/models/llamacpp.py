@@ -110,6 +110,7 @@ class LlamaCppClient(ChatCompletions):
         self.metal_profile = False
         self.ssd_profile = False
         self.ssd_eco = False
+        self.ssd_lookup = False
         self.expert_cache_mib = 0
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
@@ -204,6 +205,9 @@ class LlamaCppClient(ChatCompletions):
                 if self.ssd_profile:
                     from modai.models.gguf_info import ssd_flags
                     cmd.extend(ssd_flags(self.expert_cache_mib))
+                    if self.ssd_lookup:
+                        cmd.extend(["--spec-type", "ngram-simple", "--spec-draft-n-max", "2",
+                                    "--spec-ngram-simple-size-m", "2"])
             elif self.low_memory:
                 cmd.extend(["--batch-size", "256", "--ubatch-size", "128"])
                 if not self.warm_before_inference:
@@ -282,6 +286,7 @@ class LlamaCppClient(ChatCompletions):
                                     if self.ssd_profile:
                                         self.stats["direct_io_confirmed"] = "reading the uploaded experts with direct I/O" in startup
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib
+                                        self.stats["lookup_requested"] = self.ssd_lookup
                                 # Keep server output off the terminal and remove it after startup.
                                 (directory / "startup.log").unlink()
                                 return

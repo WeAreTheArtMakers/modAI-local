@@ -125,7 +125,7 @@ def settle_ssd_server(deadline, cancelled):
     raise InferencePaused("memory pressure: no stable window after loading SSD model")
 
 
-def configure_ssd(client, context, cache_mib, key=None):
+def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     from modai.models.gguf_info import ssd_settings
 
     if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
@@ -134,7 +134,8 @@ def configure_ssd(client, context, cache_mib, key=None):
         raise ValueError("Unset MODAI_LLAMA_GPU_LAYERS for the measured SSD profile")
     if key is None:
         key = fingerprint(client.model, context, client.gpu_layers, ssd=True)
-    info, key = ssd_settings(client.model.removeprefix(PREFIX), key, context, cache_mib)
+    options = {"cache_cap": cache_cap} if cache_cap is not None else {}
+    info, key = ssd_settings(client.model.removeprefix(PREFIX), key, context, cache_mib, **options)
     if client._running() and (
         not client.ssd_profile or client.expert_cache_mib != info["expert_cache_mib"]
     ):

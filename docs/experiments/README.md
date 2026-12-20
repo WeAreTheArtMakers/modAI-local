@@ -1,5 +1,7 @@
 # MODAI Local · 12–20 Aralık 2026 deney raporu
 
+[6.14.0 · Adaptive Expert Cache, Strata ve Neural Memory Engine v2](adaptive-ssd.md)
+
 [6.13.0 · Qwen4, harici diskler, SSD uzman önbelleği, Apple Metal ve yerel Magnitude](ssd-magnitude.md)
 
 [MODAI 6.12.0 · Apple Metal kalibrasyonu, Llama 3 8B ile dosya bütünlüğü deneyi ve başarısız denemelerden öğrenme](metal-auto.md)

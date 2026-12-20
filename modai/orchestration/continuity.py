@@ -6,6 +6,20 @@ import math
 import time
 
 
+def wait_for_host(reason, deadline, probe, report, *, clock=time.monotonic, sleep=time.sleep):
+    """Before creating a checkout, keep the same host gate and the original deadline."""
+    start = notify = clock()
+    while reason and clock() < deadline:
+        now = clock()
+        if now >= notify:
+            report(round(now - start, 2), reason)
+            notify = now + 30
+        sleep(max(0, min(5, deadline - clock())))
+        if clock() < deadline:
+            reason = probe()
+    return reason
+
+
 def remaining(state, hours, *, wall=time.time):
     now = wall()
     allowed = hours * 3600

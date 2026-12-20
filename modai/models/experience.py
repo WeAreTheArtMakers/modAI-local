@@ -46,8 +46,10 @@ def delivery_cost(state):
 
 
 def per_delivery(costs, wins):
+    if not costs or not wins:
+        return {}
     return {k: round(sum(row[k] for row in costs) / wins, 6)
-            for k in costs[0] if wins and all(row[k] is not None for row in costs)}
+            for k in costs[0] if all(row.get(k) is not None for row in costs)}
 
 
 class ProjectExperience:

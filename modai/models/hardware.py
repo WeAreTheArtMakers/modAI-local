@@ -26,7 +26,7 @@ def recent_pressure(workspace, runs, profiles, low_memory):
     return result
 
 
-def order(profiles, ranked, snapshot, pressure):
+def order(profiles, ranked, snapshot, pressure, *, category=None, evidence=None, proven=None):
     """Quality order within a risk tier. Allocated swap alone is not evidence of contention."""
     names = [p["model"] for p in profiles]
     preferred = next((name for name in ranked if name in names), names[0])
@@ -49,7 +49,28 @@ def order(profiles, ranked, snapshot, pressure):
             reasons.append("calibration_swap")
         rows.append(dict(model=name, size_percent=round(fraction, 2), recent_pressure=recent,
                          reasons=reasons, role=p.get("role", "writer")))
-    rows.sort(key=lambda row: (row["role"] != "writer", len(row["reasons"]),
-                               ranked.index(row["model"]) if row["model"] in ranked else len(ranked)))
+    # An equal-risk, qualified writer can earn small jobs with fewer bytes.
+    # Do not override a measured winner or use size as a quality score.
+    single = category in {"repair", "tests", "other"}
+    scores = {r["model"]: r for r in evidence or ()}
+    def priority(row):
+        name = row["model"]
+        score = scores.get(name, {})
+        measured = score.get("weight", 0) > 0
+        profile = next(p for p in profiles if p["model"] == name)
+        preserve = not single or proven is not None
+        return (row["role"] != "writer", len(row["reasons"]),
+                0 if preserve else -score.get("score", .5),
+                0 if preserve else -int(measured),
+                0 if preserve else (profile.get("retries") or 0),
+                0 if preserve else profile["bytes"],
+                ranked.index(name) if name in ranked else len(ranked))
+    rows.sort(key=priority)
+    changed = preferred != rows[0]["model"]
+    prior = next(r for r in rows if r["model"] == preferred)
+    policy = ("small_writer" if changed and single and proven is None
+              and len(prior["reasons"]) == len(rows[0]["reasons"])
+              and prior["role"] == rows[0]["role"] else
+              "resource_margin" if changed else "quality_order")
     return rows[0]["model"], dict(free_percent=free, preferred=preferred, candidates=rows,
-                                   changed=preferred != rows[0]["model"])
+                                   category=category, policy=policy, changed=changed)
