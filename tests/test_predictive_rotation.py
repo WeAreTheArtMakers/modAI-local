@@ -137,3 +137,24 @@ def test_same_host_resource_costs_break_verified_ties_only(match, expected):
                                  hardware=hardware if match or name=="z" else None,
                                  inference_guard={"child_read_bytes": reads}), ["orders.py"])
     assert scoring.decision()["selected"] == expected
+
+
+def test_large_pre_delivery_budget_keeps_explicit_timeout_and_deadline(monkeypatch, tmp_path):
+    from modai.quality import project, pytest_policy
+    monkeypatch.delenv("MODAI_PYTEST_TIMEOUT", raising=False)
+    monkeypatch.setattr(project, "discover_commands", lambda root: [("pytest", ["pytest", "-q"])])
+    timeouts = []
+    def capture(argv, limit):
+        timeouts.append(limit)
+        return {"exit_code": 0}
+    verifier = project.ProjectVerifier(tmp_path, "fix", capture)
+    verifier._command_checks()
+    verifier.large_auto_suite = True
+    verifier._command_checks(priority=["tests/test_unit.py::test_first"])
+    verifier._command_checks(pytest_node="tests/test_unit.py::test_first")
+    monkeypatch.setattr(pytest_policy.time, "monotonic", lambda: 100)
+    verifier.pytest_deadline = 820
+    verifier._command_checks()
+    monkeypatch.setenv("MODAI_PYTEST_TIMEOUT", "60")
+    verifier._command_checks()
+    assert timeouts == [600, 600, 900, 600, 720, 60]

@@ -35,6 +35,10 @@ modai --auto-mode --mode solo --metal --ssd --no-internet --allow-write \
 
 Use full GGUF paths if the model directory is not registered. The first model gets a single bounded read-only strategy question without tools. The writer receives only a fixed hint mapped from a valid complete choice. An interruption, tool call or invalid answer supplies no hint. The planner process closes before the writer can load. An interrupted planner triggers another capacity check. The model defaults to a 180 second planning slice, adjustable between 30 and 900 seconds within the task deadline. The planner uses 2,048 context tokens. The writer uses the selected context. Existing heat and paging stops remain in effect. There is no cloud fallback. A paired session cannot earn a solo capability score.
 
+### Time budgets
+
+In the first run, the initial whole-repository pytest check reached 77% before timing out after 600 seconds. That run rolled back. In Auto Mode, the first full pytest verification for a protected suite with at least 40 Python files now gets up to 900 seconds. A targeted test or impact preflight keeps the existing budget. The task deadline and an explicit `MODAI_PYTEST_TIMEOUT` take priority. A longer allowance guarantees no particular completion time. Clean delivery still uses its separate history-based budget.
+
 ### Interpreting evidence
 
 A model edit, a passing targeted test and an independently verified delivery are different milestones. Include a missing counter in the regression. An unconditional comparison of None against zero is a TypeError. The release uses a validated integer count. See the [release measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.15.0) for actual run scope and limitations.

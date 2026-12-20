@@ -2482,6 +2482,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         harness.parent_contracts = state.get("parent_contracts", [])
         harness.independent = bool(state.get("independent") and state.get("write_allowed"))
         harness.coding_tools.protected = state.get("test_baseline")
+        if self.auto_mode:
+            harness.verifier.pytest_deadline = self.deadline
+            harness.verifier.large_auto_suite = sum(
+                p.endswith(".py") for p in (harness.coding_tools.protected or {})
+            ) >= 40
         transferred = state.get("phase") == "adaptive_handoff"
         harness.resume_scan = bool(resume and not state.get("changed_paths") and (
             transferred or ((state.get("review_progress") or {}).get("partial") and not state.get("review_case"))))

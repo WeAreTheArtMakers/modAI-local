@@ -478,6 +478,8 @@ class ProjectVerifier:
         self.privacy_profile = privacy_profile
         self.sequence = 0
         self.full_suite = full_suite
+        self.pytest_deadline = None
+        self.large_auto_suite = False
         self.originals: dict | None = None  # set by the harness: the files as they were before this run
 
     def _command_checks(self, *, pytest_node=None, priority=()) -> list[CheckResult]:
@@ -493,7 +495,7 @@ class ProjectVerifier:
                 # These nodes can reject a candidate early, never certify delivery.
                 args = [*command, "-x", *priority]
                 try:
-                    preflight = self.command_runner(args, pytest_seconds())
+                    preflight = self.command_runner(args, pytest_seconds(self.pytest_deadline))
                 except Exception as exc:
                     preflight = {"exit_code": None, "output": str(exc)}
                 code = preflight.get("exit_code")
@@ -511,7 +513,11 @@ class ProjectVerifier:
             if name == "pytest" and pytest_node and not self.full_suite:
                 command = [*command, pytest_node]
             try:
-                result = self.command_runner(command, pytest_seconds() if name == "pytest" else 300)
+                timeout = 300
+                if name == "pytest":
+                    timeout = pytest_seconds(self.pytest_deadline,
+                                             large=self.large_auto_suite and not pytest_node)
+                result = self.command_runner(command, timeout)
                 verdict = "PASS" if result.get("exit_code") == 0 else "FAIL"
                 details = {"argv": command, "exit_code": result.get("exit_code"),
                            "output": result.get("output", "")[-4000:]}
