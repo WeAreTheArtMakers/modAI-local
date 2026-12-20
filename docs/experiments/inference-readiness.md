@@ -48,6 +48,12 @@ A failed prototype added a longer hint. The small writer repeated its incorrect 
 
 This saved one model call on the repeated task. The timing difference is a single observation. The two successful patches share SHA-256 `3c3b8d31f8740d834184c695291be96f01cc6e21d07cf71a7759cfe9fe570519`.
 
+## Installed-package check
+
+A separate macOS installation exposed sampling variability at temperature 0.25. With the earlier retry prompt, five runs produced no delivered patch. One failed an assertion, three ended in repeated proposals and one produced an incomplete or invalid edit. We changed the hint to separate the other predicates from the requested type check and omit the rejected condition. Two extra tests cover preservation of conjunctions and disjunctions.
+
+We installed the revised package over that disposable installation and retained its project history. The first new run produced a different incorrect guard and rolled back in 6.019 s. The next delivered the patch in 9.581 s with two calls and 320 tokens. A repeat reconstructed the same digest with one call and 167 tokens in 8.984 s. Both clean copies passed 14/14. These were sequential trials with changing memory and model samples. They do not establish a success probability or guarantee that the second attempt will work.
+
 ## Resume a paused run
 
 With an explicitly selected smaller GGUF we also tested the paused Strata project. The first attempt exhausted the context with earlier session messages. The fix reuses a short insertion prompt only after an unanswered first attempt, with no earlier tools, assistant answer, steering or edits. Existing project instructions and policy checks still apply. Use this in a trusted project after stopping the large test server.

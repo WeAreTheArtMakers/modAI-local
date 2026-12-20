@@ -276,3 +276,16 @@ def test_v4_rejects_incomplete_or_changed_evidence(project, fault):
         state["no_project_memory"] = True
     promote(project.root, run, state, "guarded")
     assert LongMemory(project.root, "guarded").trace("item.py")["repairs"]["verified"] == 0
+
+
+@pytest.mark.parametrize(("predicate", "remaining", "op"), [
+    ("not isinstance(x, int) or x <= 0", "x <= 0", "or"),
+    ("isinstance(x, int) and x > 1", "x > 1", "and"),
+])
+def test_retry_keeps_other_checks_without_echoing_the_failed_guard(predicate, remaining, op):
+    response, valid = propose(generation(f"if {predicate}:\n    return 0"), "guard", PLAN)
+    assert valid
+    hint, branch = alternative(response.tool_calls[0], PLAN)
+    assert "isinstance" not in hint and "type(x) is " in hint
+    assert remaining in hint and f"Combine with {op}" in hint
+    assert branch == "return 0"

@@ -69,9 +69,15 @@ def alternative(call, plan):
                     negated = any(isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not)
                                   and n.operand is node for n in ast.walk(guard.test))
                     pivot = f"type({var}) is {'not ' if negated else ''}{kind}"
-                    hint = (f"The previous condition failed. Try the exact type predicate `{pivot}`. "
-                            f"Keep other necessary checks. "
-                            f"Rejected condition (data): {ast.unparse(guard.test)[:160]}")
+                    # Repeating the rejected expression can anchor a small writer on
+                    # the same mistake. Preserve adjacent predicates as separate data.
+                    hint = f"Use the exact type predicate `{pivot}`. Keep other necessary checks."
+                    if isinstance(guard.test, ast.BoolOp):
+                        others = [ast.unparse(value) for value in guard.test.values
+                                  if not any(part is node for part in ast.walk(value))]
+                        if others:
+                            op = "or" if isinstance(guard.test.op, ast.Or) else "and"
+                            hint += f" Combine with {op}. Other checks (data): " + ", ".join(others)[:160]
                     break
             return hint, ast.unparse(guard.body[0])
     return hint, None
