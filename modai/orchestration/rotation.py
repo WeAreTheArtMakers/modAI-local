@@ -53,7 +53,8 @@ def run_planner(request, task, row, deadline, notify, probe=mac_resource_snapsho
         client.ssd_eco = True
         row["cache_mib"] = info["expert_cache_mib"]
         notify("planner · checking capacity")
-        row["wait_s"] = wait_for_room(end, report=notify, size=required, continuous=True, eco=True)
+        row["wait_s"] = wait_for_room(end, report=notify, size=required, continuous=True,
+                                        wait_until_deadline=True, eco=True)
         runtime = OllamaRuntime(client, client.model, options=dict(num_ctx=2048, temperature=0,
                                  num_predict=8, think=False), stream=False)
         def prepare():
@@ -104,11 +105,13 @@ def handoff(state, harness, client, deadline, notify):
         reply = run_planner(request, state["task"], row, deadline, notify)
         if reply is not None:
             harness._record_usage(reply, "local")
-        if row.get("status") == "paused":
-            # An interrupted plan is optional. Writer admission remains mandatory.
-            wait_for_room(min(deadline, time.monotonic() + 60), continuous=True, report=notify,
-                          size=Path(client.model.removeprefix(PREFIX)).stat().st_size)
     row = state["rotation"]
+    if row.get("status") == "paused" and "writer_wait_s" not in row:
+        # Use the same three-sample eco gate as the planner. Repeat it on resume
+        # if a previous capacity wait ended before the writer could start.
+        row["writer_wait_s"] = wait_for_room(
+            min(deadline, time.monotonic() + 90), continuous=True, eco=True, report=notify,
+            size=Path(client.model.removeprefix(PREFIX)).stat().st_size)
     if row.get("status") == "selected" and row.get("choice") in STRATEGIES:
         harness.rotation_hint = STRATEGIES[row["choice"]]
     notify("writer · " + Path(client.model).name)

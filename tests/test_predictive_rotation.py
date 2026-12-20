@@ -45,7 +45,11 @@ def test_planner_closed_before_handoff(tmp_path, pause, monkeypatch):
     writer = LlamaCppClient("llamacpp:" + str(model), 60, 2048)
     request = dict(model="llamacpp:planner", writer=writer.model, seconds=120, cache_mib="auto", predictive=True)
     monkeypatch.setattr(rotation, "configure_ssd", lambda *a: (dict(expert_cache_mib=128), "", 42))
-    monkeypatch.setattr(rotation, "wait_for_room", lambda *a, **kw: calls.append("admit") or 1)
+    def admission(*args, **options):
+        assert options["eco"] and options["continuous"]
+        calls.append("admit")
+        return 1
+    monkeypatch.setattr(rotation, "wait_for_room", admission)
     monkeypatch.setattr(LlamaCppClient, "close", lambda self: calls.append("close " + self.model))
     def generate(self, messages, tools, **kw):
         assert not tools
@@ -158,3 +162,25 @@ def test_large_pre_delivery_budget_keeps_explicit_timeout_and_deadline(monkeypat
     monkeypatch.setenv("MODAI_PYTEST_TIMEOUT", "60")
     verifier._command_checks()
     assert timeouts == [600, 600, 900, 600, 720, 60]
+
+
+def test_interrupted_post_plan_wait_is_rechecked_without_replanning(tmp_path, monkeypatch):
+    path = tmp_path / "writer.gguf"
+    path.write_bytes(b"GGUF")
+    client = LlamaCppClient("llamacpp:" + str(path), 60, 2048)
+    state = dict(offline=True, isolated=True, mode="solo", auto_mode=True,
+                 model=client.model, planner_request={"writer": client.model},
+                 rotation={"status":"paused", "released":True})
+    samples = []
+    def capacity(deadline, **options):
+        assert options["eco"] and options["continuous"]
+        samples.append(options["size"])
+        if len(samples) == 1:
+            raise InferencePaused("busy")
+        return 3
+    monkeypatch.setattr(rotation, "wait_for_room", capacity)
+    with pytest.raises(InferencePaused):
+        rotation.handoff(state, object(), client, time.monotonic()+200, lambda s: None)
+    assert "writer_wait_s" not in state["rotation"]
+    rotation.handoff(state, object(), client, time.monotonic()+200, lambda s: None)
+    assert samples == [4,4] and state["rotation"]["writer_wait_s"] == 3
