@@ -88,6 +88,12 @@ class ModelPhase:
                             continue
                         self.events.emit("verified_reconstruction", path=plan[0])
                         response.tool_calls = [recovered]
+                    elif (memory and not redirect and (self.deadline is None or time.monotonic() < self.deadline)
+                          and memory.analogous(response.tool_calls[0])):
+                        self._record_usage(response)
+                        self.events.emit("analogous_guard", path=plan[0])
+                        redirect = alternative(response.tool_calls[0], plan)
+                        continue
                     self.ssd_insert_target = plan[0]
                     return response, report, None
                 gen_kw: dict[str, Any] = {

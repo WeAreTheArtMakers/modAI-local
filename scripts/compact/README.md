@@ -1,4 +1,4 @@
-# Adaptive Expert Streaming · Metal lab for MODAI 6.17
+# Persistent Expert Cache · Metal lab for MODAI 6.18
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one greedy, text-only slot and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
@@ -42,7 +42,7 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-617-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-618-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES"
 ```
@@ -63,6 +63,10 @@ Once loading and paging have settled, use `modai --readiness --model strata:qwen
 
 ## What changes
 
-The router runs before reading each layer. Each unique selected expert is read once per layer per chunk via uncached positional reads. A layer reuses the previous layer's staging area only after synchronous dispatch. Selected expert rows occupy a contiguous prefix. The reserved buffer for these files was 457,179,136 bytes. Other memory includes dense weights, model state, Metal resources and the OS.
+The router runs before each layer. A single Metal window keeps immutable expert rows between tokens and requests for the same model. Two slots per layer are reserved in the tail of the existing 256-row staging buffer. Each route halves that layer’s past scores and adds weight for current selections. A hot miss can displace a colder row that the current route does not need. Every unretained miss uses a temporary slot. A wide route can reclaim the tail. The code invalidates a slot before overwriting it, commits a cache entry only after a complete positional read and waits for synchronous dispatch before reusing buffers.
+
+The tested model uses a 457,179,136-byte staging allocation plus small CPU bookkeeping tables. Dense weights, Metal resources and OS memory are separate. The cache ends when the engine unloads the window. It never saves weights or prompts to MODAI project memory.
+
+To change the per-layer limit, set `MODAI_COMPACT_WAYS` as a string inside the staged `compact.json` object's `env` before starting the server. Use `"0"` for a read-through control, `"2"` for the tested setting or another integer up to six. The native log gives `reads`, `bytes`, `hits` and `saved` for each completed chunk. Compare `saved / (bytes + saved)` on identical routes. This counts avoided expert read calls at the application layer. It cannot establish physical SSD traffic, swap writes or end-to-end speedup.
 
 The reader starts with a 192 MiB/s ceiling. It observes read throughput, a Mach reclaimable-page estimate and active swap at layer boundaries. It lowers the ceiling as low as 96 MiB/s under pressure and increases it by 32 MiB/s after three healthy intervals up to 768 MiB/s. A paging burst also triggers a brief wait. No experts are pruned. These numbers describe software pacing, not measured disk speed or token throughput. Client cancellation can interrupt at read boundaries. See STRATA-LICENSE for upstream attribution.
