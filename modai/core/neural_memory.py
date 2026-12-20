@@ -138,3 +138,52 @@ def promote(source, run_dir, state, profile):
         from .repair_experience import remember
         remember(archive, run_dir, state)
     return True
+
+
+# No failure, even a perfect match, can waive a test or grant write permission.
+COMPACT_FAILURES = frozenset({"syntax", "tests", "format", "repetition", "duplicate", "limit"})
+
+
+def compact_scope(state, engine_key):
+    """Match the exact writer, checkout, protected tests, task and target."""
+    import json
+    scope = [state[k] for k in ("workspace", "base_commit", "test_baseline", "task", "compact_create")]
+    return hashlib.sha256(json.dumps([engine_key, scope], sort_keys=True).encode()).hexdigest()
+
+
+def compact_history(runs, current, scope, declined=None):
+    """Return only bounded structured feedback, never advice or code from another run."""
+    import json
+    from collections import Counter
+    failures, verified, rejected = Counter(), Counter(), set()
+    paths = sorted((p for p in runs.glob("*/state.json") if p.parent != current), reverse=True)
+    for path in paths[:64]:
+        try:
+            if path.is_symlink() or path.parent.is_symlink() or path.stat().st_size > 2 << 20:
+                continue
+            state = json.loads(path.read_bytes())
+            evidence = state.get("compact_experience")
+            if not evidence or evidence["scope"] != scope or evidence["learn"] is not True:
+                continue
+            for row in evidence["trials"][:3]:
+                strategy, verdict = row["strategy"], row["result"]
+                if strategy not in ("direct", "concise", "feedback"):
+                    continue
+                if verdict in COMPACT_FAILURES:
+                    if verdict == "duplicate":
+                        continue
+                    failures[strategy] += 1
+                    # A greedy writer will repeat identical bad prompts. Rephrasing
+                    # or changing the output budget must allow a new attempt.
+                    if declined is not None and verdict in {"format", "repetition", "limit"}:
+                        key = row.get("prompt_sha256")
+                        if isinstance(key, str) and re.fullmatch("[a-f0-9]{64}", key):
+                            declined.setdefault(key, verdict)
+                    if verdict in {"syntax", "tests"} and re.fullmatch("[a-f0-9]{64}", row.get("digest", "")):
+                        rejected.add(row["digest"])
+                elif (verdict == "passed" and state.get("status") == "completed" and state.get("patch")
+                      and state.get("delivery", {}).get("verdict") == "PASS"):
+                    verified[strategy] += 1
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return failures, verified, rejected

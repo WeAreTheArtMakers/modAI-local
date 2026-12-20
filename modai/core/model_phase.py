@@ -66,13 +66,22 @@ class ModelPhase:
                 if prompt := getattr(self, "compact_prompt", None):
                     from .compact_create import project
                     limit = min(256, self.budget["output"]) if self.budget else 256
-                    response = self.runtime.generate(prompt, [], max_output_tokens=limit,
-                                                     stream_override=False, think_override=False)
-                    if (self.session.pending() or self.session.aborted
-                            or not project(response, self.workspace, self.compact_create)):
-                        self._record_usage(response)
-                        return None, report, self._result("needs_attention",
-                            "Incomplete or blocked file creation. No write applied.", report, turns)
+                    if search := getattr(self, "compact_search", None):
+                        response = search.choose(self, prompt, limit)
+                        valid = response is not None
+                    else:
+                        response = self.runtime.generate(prompt, [], max_output_tokens=limit,
+                                                         stream_override=False, think_override=False)
+                        valid = project(response, self.workspace, self.compact_create)
+                    if self.session.pending() or self.session.aborted or not valid:
+                        if response is not None:
+                            self._record_usage(response)
+                        note = "Incomplete or blocked file creation. No write applied."
+                        if search:
+                            rejected = ", ".join(t["strategy"] + " (" + t["result"] + ")"
+                                                 for t in search.history["trials"])
+                            note += f" Candidate outcomes were {rejected}. Try a different prompt or writer."
+                        return None, report, self._result("needs_attention", note, report, turns)
                     self.ssd_insert_target = self.compact_create
                     return response, report, None
                 if plan := getattr(self, "ssd_insert_plan", None):

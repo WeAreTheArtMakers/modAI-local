@@ -9,6 +9,14 @@ from modai.quality.project import project_instructions
 
 
 def validate(args):
+    if args.compact_candidates is not None and (
+            not 1 <= args.compact_candidates <= 3 or not args.compact_checkpoint):
+        raise ValueError("Use --compact-candidates 1..3 with --compact-checkpoint DIR")
+    if args.compact_learn:
+        if args.no_project_memory or not args.compact_candidates:
+            raise ValueError("Use --compact-learn with --compact-candidates instead of --no-project-memory")
+        # Only typed trial outcomes are shared. No general project memory is loaded.
+        args.no_project_memory = True
     if args.compact_checkpoint is not None and not Path(args.compact_checkpoint).is_absolute():
         raise ValueError("Use --compact-checkpoint with an absolute private directory")
     if args.compact_restart_after is not None and (not args.compact_checkpoint or not 1 <= args.compact_restart_after <= 8):

@@ -1,0 +1,110 @@
+--- a/engine/metal/src/engine/window.cpp
++++ b/engine/metal/src/engine/window.cpp
+@@ -628,7 +628,10 @@
+     mtl::Buffer predL_, predL2_;     // 48 x MAXT x 512: layer l + 1's (l + 2's) router logits from layer l's FFN input
+     int seg_T_ = 0;
+     bool stream_arena(std::string& err);
+-    double run_ds(Cached& c);
++    double run_ds(Cached& c, int Tn);
++    std::vector<std::pair<size_t, size_t>> ref_extents_;
++    size_t ref_stride_ = 0;
++    double reference(const std::vector<mtl::Dispatch>& ds, const int* route, int rows, bool prefill);
+     // prompts on the matrix units (prompt_chunk below)
+     struct PromptGemm;
+     PromptGemm* pg_ = nullptr;
+@@ -865,13 +868,16 @@
+     ::close(fd);
+     if (map == MAP_FAILED) { map = nullptr; err = "metal window: mmap of the experts of " + path + " failed"; return false; }
+     len = (size_t) bl[4];
+-    {   // read every page once so that no first token waits for the disk
+-        volatile uint8_t sink = 0;
+-        for (size_t o = 0; o < len; o += 16384) sink = sink + ((const uint8_t*) map)[o];
+-        (void) sink;
++    // Reference adapter for the pinned 40-layer trunk. Immutable slot per expert ID.
++    if (layers != 40 || want != 10240) return false;
++    for (auto& e : d) {
++        if (e.body <= 0 || e.body > 4194304 || e.off > len || size_t(e.body) > len-e.off) return false;
++        ref_extents_.emplace_back(e.off, e.body);
++        ref_stride_ = std::max(ref_stride_, (size_t(e.body)+255) & ~size_t(255));
+     }
+-    b4 = cx_->wrap(map, len, (size_t) 8 << 20);
+-    if (b4.handle == nullptr) { err = "metal window: cannot wrap the experts of " + path + " as a Metal buffer"; return false; }
++    for (size_t i=0; i<want; ++i) d[i].off = (i % 256) * ref_stride_;
++    b4 = cx_->alloc(256 * ref_stride_);
++    if (!b4.ptr) return false;
+     bd = cx_->alloc(want * sizeof(SxDescH));
+     std::memcpy(bd.ptr, d.data(), want * sizeof(SxDescH));
+     std::fprintf(stderr, "strata metal: Qwen4 .strata experts from %s (%.2f GiB, %zu experts)\n", path.c_str(), len / 1073741824.0, want);
+@@ -2000,7 +2006,7 @@
+         }
+         seg_T_ = Tn;
+         const double r0 = now_ms();
+-        last_gpu_ms_ = 1000.0 * run_ds(c);
++        last_gpu_ms_ = 1000.0 * run_ds(c, Tn);
+         {
+             static const int kt = std::getenv("STRATA_METAL_KPROF") ? std::atoi(std::getenv("STRATA_METAL_KPROF")) : 0;
+             static int seen = 0;
+@@ -2102,7 +2108,7 @@
+     cut_l_ = nullptr;
+     seg_T_ = Tn;
+     const double r0 = now_ms();
+-    last_gpu_ms_ = 1000.0 * run_ds(cw);
++    last_gpu_ms_ = 1000.0 * run_ds(cw, Tn);
+     tp_rg_ = now_ms() - r0;
+     last_n_disp_ = (int) ds.size();
+     return rows_ ? finish_rows(Tn, tokens, head, out, t0) : finish(Tn, tokens, pos0, head, out, t0);
+@@ -2279,7 +2285,42 @@
+     return true;
+ }
+
+-double Window::run_ds(Cached& c) {
++double Window::reference(const std::vector<mtl::Dispatch>& ds, const int* route, int rows, bool prefill) {
++    size_t begin=0;
++    double gpu=0;
++    auto submit = [&](size_t end) {
++        const std::vector<mtl::Dispatch> group(ds.begin()+begin, ds.begin()+end);
++        gpu += prefill ? cx_->run(group) : cx_->run_graph(group);
++        begin=end;
++    };
++    int prev=-256;
++    for (size_t i=0; i<ds.size(); ++i) {
++        const auto& args=ds[i].args;
++        if (args.empty() || args[0].buf != &sx4_) continue;
++        int layer;
++        if (args.back().bytes.size() < sizeof(layer)) throw std::runtime_error("missing layer");
++        std::memcpy(&layer,args.back().bytes.data(),sizeof(layer));
++        if (prev==layer) continue;
++        if (layer != prev+256 || layer>39*256) throw std::runtime_error("unexpected layer");
++        submit(i);
++        bool wanted[256]={};
++        for (int k=0;k<rows*TOPK;++k) {
++            if (route[k]<0 || route[k]>=256) throw std::runtime_error("bad expert");
++            wanted[route[k]]=true;
++        }
++        for (int id=0;id<256;++id) if (wanted[id]) {
++            auto extent=ref_extents_.at(layer+id);
++            std::memcpy((char*)sx4_.ptr + ref_stride_*id, (const char*)sx_map_ + extent.first, extent.second);
++        }
++        prev=layer;
++    }
++    if (prev!=39*256) throw std::runtime_error("incomplete route");
++    submit(ds.size());
++    return gpu;
++}
++
++double Window::run_ds(Cached& c, int Tn) {
++    if (sx_on_) return reference(c.ds, ids_.as<int>(), Tn, false);
+     if (!stream_) return cx_->run_graph(c.ds);
+     run_cut_l_ = c.cut_l.empty() ? nullptr : &c.cut_l;
+     const double r = cx_->run_graph_seg(c.ds, c.cuts, [](void* u, int s) { ((Window*) u)->at_cut(s); }, this);
+--- a/engine/metal/src/engine/prompt_chain.inc
++++ b/engine/metal/src/engine/prompt_chain.inc
+@@ -765,7 +765,7 @@
+             return h;
+         });
+     }
+-    const double g = cx_->run(ds);
++    const double g = sx_on_ ? reference(ds, b.ids.as<int>(), nT, true) : cx_->run(ds);
+     b.gpu_ms += 1000.0 * g;
+     hp_ = 1 - hp_;
+     // the host side of the commit: the PLE history (the last 9 normalized rows) and the n-gram context
