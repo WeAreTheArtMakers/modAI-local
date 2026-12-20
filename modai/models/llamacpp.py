@@ -111,6 +111,8 @@ class LlamaCppClient(ChatCompletions):
         self.ssd_profile = False
         self.ssd_eco = False
         self.ssd_lookup = False
+        self.predictive = False
+        self.prediction = {}
         self.expert_cache_mib = 0
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
@@ -130,6 +132,22 @@ class LlamaCppClient(ChatCompletions):
     def _running(self):
         return self._process is not None and self._process.poll() is None
 
+    def read_prediction(self):
+        directory = self._directory
+        if not self.predictive or not directory:
+            return
+        self.prediction.setdefault("active", False)
+        try:
+            with (Path(directory.name) / "modai-routes").open("rb") as stream:
+                signature, *fields = stream.read(160).split()
+            calls, routes, hits, guesses, matches, hints = map(int, fields)
+            if (signature == b"MPC1" and 0 <= calls <= routes and 0 <= hits <= routes
+                    and 0 <= matches <= min(routes, guesses) and guesses <= 4*calls and 0 <= hints <= calls):
+                self.prediction.update(active=True, lookups=calls, routes=routes, cache_hits=hits,
+                                       predictions=guesses, matches=matches, advisory_reads=hints)
+        except (OSError, ValueError):
+            pass
+
     def close(self):
         with self._lock:
             atexit.unregister(self.close)
@@ -148,6 +166,7 @@ class LlamaCppClient(ChatCompletions):
                     self._process.wait()
             self._process = self._active = None
             if self._directory:
+                self.read_prediction()
                 self._directory.cleanup()
                 self._directory = None
 
@@ -230,6 +249,9 @@ class LlamaCppClient(ChatCompletions):
             }
             if self.ssd_profile and self.expert_cache_mib:
                 env["LLAMA_MOE_CACHE_DIRECT_IO"] = "1"
+                if self.predictive:
+                    self.prediction.clear()
+                    env["MODAI_MOE_PREDICT"] = "1"
             if self.cpu_only and sys.platform == "darwin":
                 # --gpu-layers 0 still initializes the Metal library on recent
                 # Homebrew builds. Limit this setting to our CPU-only child.
@@ -287,6 +309,9 @@ class LlamaCppClient(ChatCompletions):
                                         self.stats["direct_io_confirmed"] = "reading the uploaded experts with direct I/O" in startup
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib
                                         self.stats["lookup_requested"] = self.ssd_lookup
+                                        if self.predictive:
+                                            self.read_prediction()
+                                            self.stats["predictive_active"] = self.prediction.get("active", False)
                                 # Keep server output off the terminal and remove it after startup.
                                 (directory / "startup.log").unlink()
                                 return

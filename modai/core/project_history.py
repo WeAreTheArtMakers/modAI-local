@@ -298,6 +298,7 @@ def tested_runs(workspace: Path, runs: Path, *, cloud=False, include_transfer=Fa
                 or bool(state.get("cloud_allowed")) != cloud or bool(state.get("cloud_coder")) != cloud
                 or (cloud and state.get("auto_mode") and state.get("cloud_model_confirmed") is not True)
                 or plan.get("review") or plan.get("switched") or plan.get("pressure_switch")
+                or state.get("planner_request")  # A two-model result cannot be credited to a solo writer.
                 or state.get("advisors") or state.get("opinions") or state.get("inherited_paths")
                 or state.get("mode") == "orchestra" or not isinstance(state.get("model"), str)
                 or plan.get("primary", state["model"]) != state["model"]):

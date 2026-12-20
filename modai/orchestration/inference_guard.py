@@ -8,7 +8,7 @@ import time
 import httpx
 
 from .scheduler import InferencePaused, mac_resource_snapshot, memory_pressure
-from .telemetry import host_overload, sample
+from .telemetry import host_overload, sample, observe_child
 
 
 def new_ssd_attempt(state):
@@ -115,6 +115,9 @@ class CallGuard:
                 if self.done.is_set():
                     return
                 rate = snap.swapout_pages_per_second or 0
+                observe_child(self.client, self.record)
+                if snap.swapout_pages_per_second is not None:
+                    self.record["sampled_peak_swap_pages_s"] = max(self.record.get("sampled_peak_swap_pages_s", 0), rate)
                 self.samples += 1
                 self.peak = max(self.peak, rate)
                 hot = hot + 1 if rate >= 512 else 0
@@ -171,6 +174,7 @@ class CallGuard:
             timer.cancel()
             if self.http is not None:
                 self.http.event_hooks["request"].remove(self._request)
+            observe_child(self.client, self.record)
             self.record.update(seconds=round(elapsed, 3), samples=self.samples,
                                peak_swap_pages_s=self.peak, reason=self.reason)
         if self.reason:

@@ -443,7 +443,8 @@ class Orchestrator:
         self.no_project_memory = False
         self.ssd = False
         self.expert_cache_mib = None
-        self.ssd_lookup = False
+        self.ssd_lookup = self.predictive_cache = False
+        self.planner_request = None
         self.share_decision = None
         self.transfer_from = None
         self.staged = False
@@ -1335,6 +1336,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         data = event.data
         material_change = False
         activity = state.setdefault("activity", {})
+        if event.kind == "steering_count":
+            state["interventions"] = state.get("interventions", 0) + int(data["count"])
         if event.kind == "model_started" and "discovery" in state and data.get("prompt_estimate"):
             state["discovery"]["prompt_estimate"] = data["prompt_estimate"]
         if event.kind in {"model_started", "tool_started", "verification_finished", "context_usage",
@@ -1643,9 +1646,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["strategy"] = self.candidate
             self.candidate_folder = run_dir
         state["model"] = plan["primary"]
-        if self.ssd:
+        if self.planner_request:
+            state["planner_request"] = dict(self.planner_request)
+            state["context_cap"] = self.settings.context_size
+        elif self.ssd:
             state["ssd_request"] = {"model": state["model"], "cache_mib": self.expert_cache_mib,
                                     "context": self.settings.context_size}
+            if self.predictive_cache:
+                state["ssd_request"]["predictive"] = True
             if self.ssd_lookup:
                 state["ssd_request"]["lookup"] = True
             state["context_cap"] = self.settings.context_size
@@ -1737,8 +1745,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 if profiles:
                     candidates = [m for m in candidates if any(m == p["model"] for p in profiles)]
                 contexts = {p["model"]: p["context"] for p in profiles}
+                from modai.models.calibration import hardware
                 experience = ProjectExperience(
                     task, candidates, low_memory=self.low_memory, oracle=self.oracle,
+                    hardware=hardware(samples[-1]) if samples else None,
                     contexts=contexts or {m: self.settings.context_size for m in candidates})
                 evidence, model_scope, durations = observations(
                     get_workspace(), RUNS, category, language, FILE.findall(task), self.oracle,
@@ -1880,7 +1890,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if state.get("auto_mode"):
                 from modai.orchestration.telemetry import host_overload
                 reason = host_overload()
-                if reason and self.resume_automatically and state.get("ssd_request"):
+                if reason and self.resume_automatically and (state.get("ssd_request") or state.get("planner_request")):
                     from modai.orchestration.continuity import wait_for_host
                     def report_wait(seconds, why):
                         state["host_wait"] = dict(seconds=seconds, reason=why)
@@ -1977,7 +1987,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 try:
                     answer = self._execute_attempt(run_dir, state, resume, slot)
                 except InferencePaused as exc:
-                    if not state.get("ssd_request"):
+                    if not (state.get("ssd_request") or state.get("planner_request")):
                         raise
                     self._last_harness_status = "paused"
                     answer = f"PAUSED · {exc}\nSession saved. --resume {run_dir.name}"
@@ -2223,6 +2233,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
 
     def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool, slot: ModelSlot | None = None) -> str:
         request = state.get("ssd_request")
+        rotation = state.get("planner_request")
         if request and (not state.get("offline") or state.get("cloud_allowed") or self.cloud_coder
                         or not isinstance(self.client, LlamaCppClient) or request["model"] != self.client.model):
             raise ValueError("An SSD task needs its original offline GGUF")
@@ -2275,6 +2286,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             from providers import CLOUD_CONTEXT
             context_size = CLOUD_CONTEXT.get(self.settings.cloud_provider, self.settings.context_size)
         state["effective_context"] = context_size
+        if snapshot and not self.cloud_coder:
+            from modai.models.calibration import hardware
+            state.setdefault("hardware", hardware(snapshot))
+            state.setdefault("interventions", 0)
         profile = state.get("model_plan", {}).get("calibration")
         if self.cloud_coder:
             if not network_enabled or not state.get("cloud_allowed"):
@@ -2283,6 +2298,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         else:
             if isinstance(self.client, LlamaCppClient):
                 self.client.low_memory = bool(state.get("low_memory") or profile)
+                self.client.predictive = bool(request and request.get("predictive"))
+                if self.client.predictive:
+                    state["prediction"] = self.client.prediction
                 if request:
                     from modai.models.metal import configure_ssd, wait_for_room
                     from modai.models.expert_cache import retry_cap
@@ -2365,6 +2383,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     active_gguf.start(context_size, bool(model_runtime.options.get("think")))
                     if active_gguf.ssd_profile:
                         state["ssd"]["server"] = dict(active_gguf.stats)
+                        if active_gguf.predictive and not active_gguf.prediction.get("active"):
+                            self.event("warn", "Native predictor unavailable. Using the standard cache.")
                         if not (active_gguf.stats.get("metal_detected") and active_gguf.stats.get("layers_offloaded")):
                             raise InferencePaused("The SSD server did not confirm Metal GPU offload")
                         if active_gguf._process is not cold:
@@ -2479,7 +2499,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             and state.get("pressure_recovery", {}).get("action") == "same_writer"
             and not state.get("changed_paths") and self.settings.trust_project_commands
             and state.get("isolated") and state.get("write_allowed") and not orchestra)
-        harness.ssd_focused = bool(request and ((harness.review_enabled and not resume) or retry_ssd)
+        harness.ssd_focused = bool((request or rotation) and ((harness.review_enabled and not resume) or retry_ssd)
             and state.get("no_project_memory") and not harness.review_case
             and not getattr(self, "forced_skills", None) and not state.get("research") and not state.get("staged"))
         if (harness.review_enabled and state.get("low_memory") and
@@ -2632,6 +2652,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if resume:
             harness.usage.update({k: int(state.get('usage', {}).get(k, 0)) for k in harness.usage})
             harness.verifier.sequence = int(state.get('verification', {}).get('sequence', 0))
+        if rotation:
+            from modai.orchestration.rotation import handoff
+            def notify_rotation(label):
+                self.event("score", "ROTATE · " + label)
+                self._save_state(run_dir, state)
+            handoff(state, harness, self.client, self.deadline, notify_rotation)
         self._active_harness = harness
         review_client = None
         review_runtime = None
@@ -5490,6 +5516,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--research-topics", action="store_true", help="List supported primary sources without a network request")
     parser.add_argument("--calibrate", action="store_true", help="Measure reads, edits, checks and recovery in a disposable project")
     parser.add_argument("--metal", action="store_true", help="Use Apple Silicon GGUF with --calibrate, --cli-contract or --ssd --auto-mode")
+    parser.add_argument("--planner-gguf", metavar="FILE", help="One offline SSD planner, then release it before the --gguf writer")
+    parser.add_argument("--planner-seconds", type=int, help="Planner budget including wait and load (30–900 seconds, default 180)")
+    parser.add_argument("--predictive-cache", action="store_true", help="Request the optional b13513 expert retention extension for SSD mode")
     parser.add_argument("--ssd-lookup", action="store_true",
                         help="Experimental two-token n-gram drafts for offline SSD project tasks")
     parser.add_argument("--expert-cache-mib", type=lambda s: "auto" if s == "auto" else int(s),
@@ -5582,6 +5611,24 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     egress.install(MEMORY / "egress.jsonl")  # /network lists every connection beyond this computer
     explicit_dynamic = args.dynamic_load
     try:
+        planner_request = None
+        if args.planner_seconds is not None and (not args.planner_gguf or not 30 <= args.planner_seconds <= 900):
+            raise ValueError("Use --planner-seconds 30–900 with --planner-gguf")
+        if args.predictive_cache and not (args.ssd and args.auto_mode and args.task and not args.cli_contract
+                                         and args.expert_cache_mib != 0):
+            raise ValueError("Use --predictive-cache with --ssd --auto-mode and a nonzero expert cache")
+        if args.planner_gguf is not None:
+            if (not args.ssd or not args.metal or not args.gguf or not args.task or not args.auto_mode
+                    or not args.no_internet or args.allow_cloud or args.cloud_coder or args.ssd_lookup
+                    or args.cli_contract or args.calibrate or args.staged or args.discover or args.transfer_from
+                    or args.mode not in (None, "auto", "solo") or args.resume is not None):
+                raise ValueError("Use --planner-gguf FILE with a fresh solo --metal --ssd --auto-mode --gguf WRITER --no-internet task")
+            from modai.orchestration.rotation import request_for
+            args.mode = "solo"
+            if args.expert_cache_mib is None:
+                args.expert_cache_mib = "auto"
+            planner_request = request_for(args.planner_gguf, args.gguf, args.planner_seconds or 180,
+                                          args.predictive_cache, args.expert_cache_mib)
         if args.ssd_lookup and not (args.ssd and args.auto_mode and args.task and not args.cli_contract):
             raise ValueError("Use --ssd-lookup only with an offline --ssd --auto-mode project task")
         if args.expert_cache_mib is not None and not (args.ssd or args.ssd_plan):
@@ -5993,6 +6040,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.ssd = args.ssd
         orchestrator.expert_cache_mib = args.expert_cache_mib
         orchestrator.ssd_lookup = args.ssd_lookup
+        orchestrator.planner_request = planner_request
+        orchestrator.predictive_cache = args.predictive_cache
         orchestrator.resume_automatically = args.resume_automatically
         orchestrator.local_first, orchestrator.cloud_review = args.local_first, args.cloud_review
         orchestrator.hybrid_auto = args.auto_mode and args.allow_cloud

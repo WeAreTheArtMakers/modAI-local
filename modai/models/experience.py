@@ -30,7 +30,7 @@ def _seconds(value):
     )
 
 
-def delivery_cost(state):
+def delivery_cost(state, hardware=None):
     """Count observed failures too. Missing billing data must never look free."""
     usage = state.get("usage")
     usage = usage if isinstance(usage, dict) else {}
@@ -38,15 +38,22 @@ def delivery_cost(state):
         if type(value) in (int, float) and 0 <= value <= 1e12 and math.isfinite(value):
             return value
     elapsed = state.get("elapsed_seconds")
-    return dict(seconds=elapsed if _seconds(elapsed) else None,
+    costs = dict(seconds=elapsed if _seconds(elapsed) else None,
                 local_tokens=measured(usage.get("local_tokens")),
                 cloud_tokens=measured(usage.get("cloud_tokens")),
                 usd=measured(state.get("cloud_cost_usd_estimate")),
                 retries=measured(state.get("cycles_used", 0)))
+    if hardware and state.get("hardware") == hardware and not state.get("rotation"):
+        guard = state.get("inference_guard")
+        if isinstance(guard, dict):
+            for key in ("sampled_peak_rss", "child_read_bytes", "sampled_peak_swap_pages_s"):
+                costs[key] = measured(guard.get(key))
+        costs["interventions"] = measured(state.get("interventions"))
+    return costs
 
 
 def per_delivery(costs, wins):
-    if not costs or not wins:
+    if not costs or type(wins) is not int or wins <= 0:
         return {}
     return {k: round(sum(row[k] for row in costs) / wins, 6)
             for k in costs[0] if all(row.get(k) is not None for row in costs)}
@@ -64,6 +71,7 @@ class ProjectExperience:
         contexts=None,
         cloud=False,
         oracle=None,
+        hardware=None,
     ):
         self.candidates = set(candidates)
         self.language = task_language(task)
@@ -74,6 +82,7 @@ class ProjectExperience:
         self.contexts = contexts or {}
         self.cloud = cloud
         self.oracle = oracle
+        self.hardware = hardware
         self.buckets = defaultdict(lambda: defaultdict(list))
         self.failures = set()
 
@@ -159,7 +168,7 @@ class ProjectExperience:
         for scope in scopes:
             rows = self.buckets[scope][model]
             if len(rows) < 12:
-                rows.append((passed, active, delivery_cost(state)))
+                rows.append((passed, active, delivery_cost(state, self.hardware)))
 
     def decision(self):
         """Two observations before promotion. Prefer quality, then support, then latency."""
@@ -191,7 +200,9 @@ class ProjectExperience:
                 )
             # Use an axis only if every competing writer with equal support
             # has complete observations. A missing price is not a bargain.
-            axes = ("usd", "retries", "seconds") if self.cloud else ("retries", "seconds", "local_tokens")
+            axes = ("usd", "retries", "seconds") if self.cloud else (
+                "interventions", "retries", "sampled_peak_swap_pages_s", "sampled_peak_rss",
+                "child_read_bytes", "seconds", "local_tokens")
             def comparable(row):
                 if row["passed"] < 2:
                     return ()

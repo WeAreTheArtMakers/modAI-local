@@ -96,3 +96,44 @@ def monitor(probe, state):
         return snapshot
 
     return measured
+
+
+def owned_usage(process):
+    """Approximate resident high water and cumulative physical reads for our child only."""
+    if process is None or not isinstance(process, subprocess.Popen) or process.poll() is not None:
+        return None
+    try:
+        if sys.platform == "darwin":
+            import ctypes
+            # <sys/resource.h> rusage_info_v2: uuid followed by 18 uint64_t values.
+            class Usage(ctypes.Structure):
+                _fields_ = [("uuid", ctypes.c_uint8 * 16), ("counters", ctypes.c_uint64 * 18)]
+            usage = Usage()
+            read = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pid_rusage
+            read.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_void_p)
+            read.restype = ctypes.c_int
+            if read(process.pid, 2, ctypes.byref(usage)) == 0:
+                return usage.counters[6], usage.counters[16]
+        elif sys.platform == "linux":
+            from pathlib import Path
+            root = Path("/proc") / str(process.pid)
+            rss = next(int(s.split()[1]) for s in (root/"status").read_text().splitlines()
+                       if s.startswith("VmRSS:"))
+            reads = next(int(s.split()[1]) for s in (root/"io").read_text().splitlines()
+                         if s.startswith("read_bytes:"))
+            return rss * 1024, reads
+    except (OSError, ValueError, AttributeError, StopIteration, IndexError):
+        pass
+    return None
+
+
+def observe_child(client, record):
+    from modai.models.llamacpp import LlamaCppClient
+    if isinstance(client, LlamaCppClient):
+        usage = owned_usage(client._process)
+        if usage:
+            rss, reads = usage
+            record["sampled_peak_rss"] = max(record.get("sampled_peak_rss", 0), rss)
+            record["child_read_bytes"] = max(record.get("child_read_bytes", 0), reads)
+        if client.predictive:
+            client.read_prediction()

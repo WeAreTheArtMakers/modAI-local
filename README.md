@@ -32,6 +32,25 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.15.0 · A large planner and a small local writer
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.15.0) · [Native build, measurements and limitations](docs/experiments/predictive-rotation.md)
+
+On an Apple Silicon Mac, register a folder with `modai storage add "/Volumes/Drive/Models"` or provide full paths. Use a trusted Git project. The following command lets MODAI run project tests and write to an isolated copy. It needs a compatible SSD-capable llama.cpp server and matching fit tool.
+
+```bash
+modai --auto-mode --mode solo --allow-write --trust-project-commands --no-internet \
+  --metal --ssd --num-ctx 2048 --expert-cache-mib auto \
+  --planner-gguf "$PLANNER" --planner-seconds 180 --gguf "$WRITER" \
+  "Reproduce the failing Python test and make the smallest correct fix."
+```
+
+Set `PLANNER` to the first shard of a supported Qwen4 SSD model and `WRITER` to a distinct small language GGUF. The planner chooses one of four repair strategies without tools. It exits before the writer loads. A missing answer can still lead to a writer-only attempt after the resource check. On our 16 GiB M1 Pro the first 35B attempt hit swap pressure. Qwen2.5 Coder 1.5B took over and produced a targeted edit. A missing-value check exposed an additional edge case. The published fix covers both. Inspect the release evidence before scheduling unattended work.
+
+- **Predictive Expert Cache** is opt-in with `--predictive-cache` and the [separate native build](docs/experiments/predictive-rotation.md). It learns frequent expert transitions, adjusts eviction priority and bounds SSD read-ahead. Check the native activation receipt. Stock llama.cpp continues with its ordinary cache.
+- **Neural Memory Engine v3** links verified repairs to their imports and tests. Use `modai --memory-trace "src/cart.py"` to inspect relevant evidence. Leave project memory enabled to learn across runs.
+- **Measured routing** compares successful deliveries and resource observations for comparable local writers. Use `modai --auto-model --explain-model --no-internet "Fix src/cart.py"`. Explicit models remain pinned.
+
 ## MODAI 6.14.0 · Adaptive Expert Cache and Neural Memory Engine v2
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.14.0) · [Design, evidence and limits](docs/experiments/adaptive-ssd.md)
@@ -1266,6 +1285,27 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.15.0 · Büyük model planlar, küçük model kodu yazar
+
+[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.15.0) · [Deney, kurulum ve sınırlamalar](docs/experiments/predictive-rotation.md)
+
+Apple Silicon Mac'te uyumlu llama.cpp sunucusu ile eşleşen fit aracını kullanın. Model klasörlerini kaydedin. Aşağıdaki örnekte `PLANNER` büyük modelin ilk GGUF dosyası, `WRITER` farklı bir küçük modeldir. Komut izole bir kopyada kodu değiştirebilir ve testleri çalıştırabilir. Yalnızca güvendiğiniz depolarda kullanın.
+
+```bash
+PLANNER="$(modai storage path IQ2_XXS)"
+WRITER="$(modai storage path qwen2.5-coder-1.5b)"
+modai --auto-mode --mode solo --allow-write --trust-project-commands --no-internet \
+  --metal --ssd --num-ctx 2048 --expert-cache-mib auto \
+  --planner-gguf "$PLANNER" --planner-seconds 180 --gguf "$WRITER" \
+  "Başarısız Python testini yeniden üret ve en küçük doğru düzeltmeyi yap."
+```
+
+Planlayıcı araç kullanmadan dört onarım yaklaşımından birini seçer. Süreci kapandıktan sonra küçük model yüklenir. Geçerli yanıt gelmezse kaynak kontrolünün ardından küçük model tek başına deneyebilir. 16 GB M1 Pro'da ilk 35B denemesi takas baskısıyla durdu. 1.5B modelin ürettiği yama negatif teslim sayısını düzeltti. Ek sınamada eksik sayıyla hata verdi. Yayımlanan düzeltme iki durumu da kapsıyor.
+
+- **Predictive Expert Cache** için [ayrı yerel derlemeyi](docs/experiments/predictive-rotation.md) hazırlayıp `--predictive-cache` ekleyin. Motor tekrar eden uzman seçimlerini öğrenir, önbellekten çıkarma sırasını ayarlar ve sınırlı önden okuma ister. Etkinleştiğini oturum kaydından doğrulayın.
+- **Neural Memory Engine v3** doğrulanmış onarımı bağımlılıktan veya testten bulabilir. `modai --memory-trace "src/cart.py"` ile geçmiş kanıtları inceleyin.
+- **Donanıma göre seçim** benzer başarıdaki yerel modellerin müdahale, bellek, disk ve süre ölçümlerini karşılaştırır. `modai --auto-model --explain-model --no-internet "src/cart.py hatasını düzelt"` ile sıralamayı inceleyin.
 
 ### MODAI 6.14.0 · Uyarlanabilir uzman önbelleği ve Neural Memory Engine v2
 

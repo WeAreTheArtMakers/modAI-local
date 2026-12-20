@@ -76,3 +76,32 @@ def test_untrusted_receipt_cannot_qualify(replay, kind):
             state["verification"]["checks"].pop()
         path.write_text(json.dumps(state))
     assert not memory.window("unit.py")["hits"]
+
+
+@pytest.mark.parametrize("target", ["dep.py", "test_unit.py"])
+def test_reverse_links_recheck_the_entire_approved_step(replay, target):
+    root, run, memory = replay
+    lookup = memory.trace(target)
+    assert lookup["version"] == 3
+    hit, = lookup["window"]["hits"]
+    assert hit["via"] == "verified_dependency" and hit["target"] == "unit.py:twice"
+    assert len(memory.window("unit.py dep.py")["hits"]) == 1
+    (root / "unit.py").write_text("def twice(n): return 4*n")
+    assert not memory.window(target)["hits"]
+
+
+def test_delivery_history_rechecks_code_and_only_includes_known_reasons(replay):
+    root, run, memory = replay
+    receipt = run / "state.json"
+    state = json.loads(receipt.read_text())
+    state.pop("staged")
+    state.update(changed_paths=["unit.py", "dep.py"], attempt_failures=[
+        {"reason": "timeout"}, {"reason": "print('not trusted')"}])
+    receipt.write_text(json.dumps(state))
+    assert promote(root, run, state, "guarded")
+    hit, = memory.window("unit.py")["hits"]
+    assert hit["via"] == "delivery_history"
+    assert "timeout" in hit["excerpt"] and "trusted" not in hit["excerpt"]
+    assert not memory.window("unit.py", tokens=2)["hits"]
+    (root / "dep.py").write_text("# drift")
+    assert not memory.window("unit.py")["hits"]
