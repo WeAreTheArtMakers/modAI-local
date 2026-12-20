@@ -27,7 +27,22 @@
      for (int i = 0; i < n; ++i) {
 --- a/engine/metal/src/engine/prompt_chain.inc
 +++ b/engine/metal/src/engine/prompt_chain.inc
-@@ -523,6 +523,10 @@
+@@ -64,9 +64,13 @@
+     const double t0 = now_ms();
+     if (b.C == 0) {
+         using namespace strata_metal;
+-        auto cc = [&](const MslLib& L) { return cx_->compile(L.files, L.prelude); };
++        auto cc = [&](const MslLib& L) {
++            check_stream_stop();
++            return cx_->compile(L.files, L.prelude);
++        };
+         b.lib = cc(lib_prompt(kq_down_prelude(f_)));
+         b.lgdn = cc(lib_prompt_gdn());
+         b.lqsa = cc(lib_prompt_qsa());
++        check_stream_stop();
+         b.k4 = coop_k4();
+     }
+@@ -523,6 +527,10 @@
              // Qwen4 .strata routed experts for the chunk: pair kernels (q4m_moe.metal) on the router's ids / weights, the weighted sum into yr;
              // the shared expert and moe_out below are the GGUF path's
              if (sxp_rows_ < b.C) {
@@ -38,7 +53,7 @@
                  sxp_rows_ = b.C;
                  sxp_xr_ = cx_->alloc(4 * (size_t) b.C * N);
                  sxp_gu_ = cx_->alloc(4 * (size_t) b.C * TOPK * 2 * NFF);
-@@ -765,7 +769,7 @@
+@@ -765,7 +773,7 @@
              return h;
          });
      }
@@ -47,7 +62,7 @@
      b.gpu_ms += 1000.0 * g;
      hp_ = 1 - hp_;
      // the host side of the commit: the PLE history (the last 9 normalized rows) and the n-gram context
-@@ -798,14 +802,22 @@
+@@ -798,14 +806,22 @@
          const char* e = std::getenv("STRATA_METAL_PROMPT_CHUNK");
          return std::max(64, std::min(8192, e ? std::atoi(e) : 2048));
      }();
@@ -74,7 +89,7 @@
          if (!pc_chunk(tokens + c, nT, pos0 + c, err, next_nT > 0 ? tokens + c + nT : nullptr, next_nT)) return false;
          if (on_chunk) {
              const double tm0 = now_ms();
-@@ -816,6 +828,7 @@
+@@ -816,6 +832,7 @@
              pb_.mtp_ms += now_ms() - tm0;
              if (!ok) return false;
          }

@@ -9,7 +9,8 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
     std::string command;
     while (std::getline(std::cin, command)) {
         if (command == "QUIT") break;
-        if (command == "STOP") continue;
+        // A pressure sample can race the final token.
+        if (command == "STOP" || command == "PAUSE" || command == "RESUME") continue;
         std::istringstream fields(command);
         std::string verb, field;
         int limit;

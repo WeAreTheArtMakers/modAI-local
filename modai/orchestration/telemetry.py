@@ -129,11 +129,17 @@ def owned_usage(process):
 
 def observe_child(client, record):
     from modai.models.llamacpp import LlamaCppClient
+    from modai.models.magnitude import StrataClient
     if isinstance(client, LlamaCppClient):
-        usage = owned_usage(client._process)
-        if usage:
-            rss, reads = usage
-            record["sampled_peak_rss"] = max(record.get("sampled_peak_rss", 0), rss)
-            record["child_read_bytes"] = max(record.get("child_read_bytes", 0), reads)
+        process = client._process
         if client.predictive:
             client.read_prediction()
+    elif isinstance(client, StrataClient) and client.compact is not None:
+        process = client.compact.process
+    else:
+        return
+    usage = owned_usage(process)
+    if usage:
+        rss, reads = usage
+        record["sampled_peak_rss"] = max(record.get("sampled_peak_rss", 0), rss)
+        record["child_read_bytes"] = max(record.get("child_read_bytes", 0), reads)

@@ -14,6 +14,13 @@ inline void check_stream_stop() {
     if (::poll(&control, 1, 0) > 0 || std::cin.rdbuf()->in_avail() > 0) {
         std::string line;
         if (!std::getline(std::cin, line) || line == "STOP") throw StreamStopped{};
+        // The private pipe can pause between reads without losing the KV window.
+        // EOF also releases a paused child if its owner exits.
+        if (line == "PAUSE") {
+            std::cout << "PAUSED" << std::endl;
+            if (!std::getline(std::cin, line) || line != "RESUME") throw StreamStopped{};
+            return;
+        }
         throw std::runtime_error("unsupported command during generation");
     }
 }

@@ -52,12 +52,22 @@ def check(client, model, record, timeout, *, deadline=None, probe=mac_resource_s
         end = min(end, deadline)
     record.clear()
     record.update(status="paused", phase="catalog", model=model, samples=0)
+
+    def settle():
+        if client.compact is None:
+            return _settle(probe, end, record)
+        governor = client.compact.governor
+        before = governor.record["samples"]
+        try:
+            governor.settle(end)
+        finally:
+            record["samples"] += governor.record["samples"] - before
     try:
         if start >= end:
             raise InferencePaused("readiness deadline")
         limits = client.show(model)
         record["phase"] = "before"
-        _settle(probe, end, record)
+        settle()
         record["phase"] = "generate"
         runtime = OllamaRuntime(client, model, options={"temperature": 0, "think": False}, stream=False)
         scheduler = LocalInferenceScheduler(runtime, wait_timeout=timeout, probe=probe)
@@ -71,7 +81,7 @@ def check(client, model, record, timeout, *, deadline=None, probe=mac_resource_s
                 or response.content.strip().upper() not in {"OK", "OK."}):
             raise InferencePaused("no complete OK reply")
         record["phase"] = "after"
-        _settle(probe, end, record)
+        settle()
         record.update(status="ready", phase="complete")
         return limits
     except InferencePaused as exc:
@@ -84,8 +94,10 @@ def check(client, model, record, timeout, *, deadline=None, probe=mac_resource_s
         record["reason"] = type(exc).__name__
     finally:
         record["seconds"] = round(time.monotonic() - start, 3)
-    raise InferencePaused(f"Strata readiness ({record['phase']}): {record['reason']}. "
-                          "Check --strata-models and retry --readiness when the host is idle.")
+    hint = ("Check the private Metal log and retry the original command when the host is idle."
+            if client.compact is not None else
+            "Check --strata-models and retry --readiness when the host is idle.")
+    raise InferencePaused(f"Strata readiness ({record['phase']}): {record['reason']}. {hint}")
 
 
 def inspect(model, timeout):

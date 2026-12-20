@@ -2029,14 +2029,21 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         and not state.get("opinion_grant") and not state.get("research")
                     ))
                 try:
-                    answer = self._execute_attempt(run_dir, state, resume, slot)
+                    if getattr(self, "strata_lab", None):
+                        answer = self._compact_attempt(run_dir, state, resume)
+                    elif state.get("compact_create"):
+                        raise ValueError("Start a fresh --strata-lab task. Private engine paths are never replayed.")
+                    else:
+                        answer = self._execute_attempt(run_dir, state, resume, slot)
                 except InferencePaused as exc:
                     if not (state.get("ssd_request") or state.get("planner_request")
                             or (isinstance(self.client, StrataClient)
                                 and state.get("inference_readiness", {}).get("status") == "paused")):
                         raise
                     self._last_harness_status = "paused"
-                    answer = f"PAUSED · {exc}\nSession saved. --resume {run_dir.name}"
+                    answer = f"PAUSED · {exc}"
+                    if not state.get("compact_create"):
+                        answer += f"\nSession saved. --resume {run_dir.name}"
                     state.update(status="paused", phase="paused", final=answer)
                     if not isinstance(self.client, StrataClient):
                         return answer
@@ -2053,6 +2060,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         note_failure(state, "interrupted attempt", answer)
                     state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
                 if state.get("status") == "paused" and isinstance(self.client, StrataClient):
+                    if state.get("compact_create"):
+                        answer += f"\nSession saved ({run_dir.name}). Retry with the original --strata-lab command."
+                        state["final"] = answer
+                        return answer
                     if (self.auto_mode and self._owns_client and not self.cloud_coder and not self.hybrid_auto
                             and self.settings.fallback_model.strip().startswith(CPP_PREFIX)):
                         from modai.orchestration.local_handoff import switch
@@ -2070,7 +2081,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         return answer
                     if state.get("inference_readiness", {}).get("status") == "paused":
                         return answer
-                retry = continuation(state, get_workspace(), self.deadline)
+                retry = None if state.get("compact_create") else continuation(state, get_workspace(), self.deadline)
                 if not retry and consult.needs_help(state):
                     advice = consult.ask(get_workspace(), state, self.settings, "advice",
                                          lambda: self._save_state(run_dir, state), self.deadline)
@@ -2135,7 +2146,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 reason = state.get("metrics", {}).get("handoff_reason")
                 checks = state.get("verification", {}).get("checks", [])
                 from modai.orchestration.recovery import eligible, search_stage
-                if self.auto_mode and "staged" not in state and eligible(state, self.deadline):
+                if (self.auto_mode and "staged" not in state and not state.get("compact_create")
+                        and eligible(state, self.deadline)):
                     # Reassess at a safe attempt boundary. Never promote a
                     # partially edited checkout or bypass a failed gate.
                     from modai.orchestration.adaptive import handoff_candidate, transfer
@@ -2305,6 +2317,33 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             except Exception:
                 self.event("warn", "Ollama unload failed. Check ollama ps.")
             self.ollama_slot = None
+
+    def _compact_attempt(self, run_dir, state, resume):
+        from modai.core.compact_create import fresh
+        from modai.models.compact import CompactEngine, MODEL
+        if (resume or not isinstance(self.client, StrataClient) or self.settings.model != MODEL
+                or not all(state.get(k) for k in ("isolated", "write_allowed", "auto_mode", "offline",
+                                                  "low_memory", "no_project_memory", "protect_tests"))
+                or state.get("mode") != "solo" or state.get("cloud_allowed")
+                or not self.settings.trust_project_commands or not state.get("test_baseline")
+                or not fresh(get_workspace(), self.compact_create)):
+            raise ValueError("Compact creation needs a fresh protected solo project with tests and no target file")
+        engine = CompactEngine(self.strata_lab, state.setdefault("memory_governor", {}))
+        engine.governor.progress = lambda count: self.event(
+            "score", f"Compact · memory hold {count} · waiting for two quiet samples")
+        state["compact_create"] = self.compact_create
+        state["inference_readiness"] = {"status": "paused", "phase": "admission"}
+        self.client.compact = engine
+        try:
+            self._save_state(run_dir, state)
+            self.event("score", "Compact · checking memory before Metal startup")
+            engine.start(min(self.deadline, time.monotonic() + self.settings.model_timeout_seconds))
+            self._save_state(run_dir, state)
+            return self._execute_attempt(run_dir, state, False)
+        finally:
+            self.client.compact = None
+            engine.close()
+            self._save_state(run_dir, state)
 
     def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool, slot: ModelSlot | None = None) -> str:
         request = state.get("ssd_request")
@@ -2619,6 +2658,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     # failures must never cancel or replace protected checks.
                     self.event("warn", "Model release unavailable. Continuing with all verification gates.")
             harness.release_for_tests = release_for_tests
+        if state.get("compact_create") and getattr(self.client, "compact", None) is not None:
+            harness.compact_create = state["compact_create"]
+            harness.coding_tools.only_paths = {harness.compact_create}
+            harness.release_for_tests = self.client.compact.close
         if adaptive:
             harness.adaptive_probe = self.resource_probe
             harness.resource_policy = state["resource_policy"]
@@ -5645,6 +5688,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--readiness", action="store_true", help="Check local Strata generation before a task")
     parser.add_argument("--strata-models", action="store_true", help="List local Strata models (MODAI_STRATA_PORT defaults to 8080)")
     parser.add_argument("--strata-cache-report", metavar="LOG", help="Summarize dense reads in a local Compact Metal lab log")
+    parser.add_argument("--strata-lab", metavar="RUN", help="Use an explicitly trusted private Compact Metal build")
+    parser.add_argument("--compact-create", metavar="FILE", help="Generate one new source file under protected tests")
     parser.add_argument("--cli-contract", metavar="JSON", help="Auto Mode for one offline Python CLI with generated acceptance cases")
     parser.add_argument("--calibration-model", action="append", metavar="ID", help="Local model to compare (repeatable)")
     parser.add_argument("--calibration-contexts", metavar="4096,8192", help="Context sizes to test (default 4096)")
@@ -5730,6 +5775,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     explicit_context = args.context_size is not None
     try:
+        if args.strata_lab is not None or args.compact_create is not None:
+            from modai.core.compact_create import validate
+            validate(args)
         planner_request = None
         if args.planner_seconds is not None and (not args.planner_gguf or not 30 <= args.planner_seconds <= 900):
             raise ValueError("Use --planner-seconds 30–900 with --planner-gguf")
@@ -6197,6 +6245,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         # turns it into a real call. On everywhere, not only in the interactive terminal.
         orchestrator.recover_tools = not args.no_recover_tools
         orchestrator.low_memory = args.low_memory
+        orchestrator.strata_lab = args.strata_lab
+        orchestrator.compact_create = args.compact_create
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
         orchestrator.counterexamples = args.counterexamples
         orchestrator.independent = args.independent_review

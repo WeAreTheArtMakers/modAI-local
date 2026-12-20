@@ -65,7 +65,9 @@ class CallGuard:
                 return
             self.reason = reason
             self.done.set()
-            # Only the managed llama.cpp adapter owns a child. Never signal Ollama or LM Studio.
+            from modai.models.magnitude import StrataClient
+            if isinstance(self.client, StrataClient) and self.client.compact is not None:
+                self.client.compact.abort()
             from modai.models.llamacpp import LlamaCppClient
             if isinstance(self.client, LlamaCppClient):
                 proc = self.client._process
@@ -100,6 +102,10 @@ class CallGuard:
             return False
 
     def _watch(self):
+        from modai.models.magnitude import StrataClient
+        if isinstance(self.client, StrataClient) and self.client.compact is not None:
+            self._watch_compact(self.client.compact)
+            return
         hot = 0
         next_heat = self.started
         while not self.done.wait(self.interval):
@@ -146,6 +152,25 @@ class CallGuard:
             except (OSError, ValueError, TimeoutError):
                 # Missing telemetry must never disarm the separate wall clock.
                 continue
+
+    def _watch_compact(self, engine):
+        while not self.done.wait(0.25):
+            try:
+                if not engine.active.is_set():
+                    continue
+                snap = engine.governor.probe()
+                if self.done.is_set():
+                    return
+                observe_child(self.client, self.record)
+                self.samples += 1
+                self.peak = max(self.peak, snap.swapout_pages_per_second or 0)
+                if engine.governor.observe(snap) == "wait" and not engine.governor.cool(
+                        engine, self.done, self.started + self.limit):
+                    self.interrupt("Compact pressure pause was not acknowledged")
+                    return
+            except Exception as exc:
+                self.interrupt(str(exc) if isinstance(exc, InferencePaused) else "Compact monitor unavailable")
+                return
 
     def run(self, call):
         if self.limit <= 0:
