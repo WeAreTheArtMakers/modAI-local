@@ -91,7 +91,7 @@ from modai.models.ollama import OllamaRuntime
 from modai.security import redact, secure_atomic_text
 from modai.orchestration.router import TaskRouter
 from modai.orchestration.coordinator import AdaptiveOrchestra
-from modai.orchestration.scheduler import (LocalInferenceScheduler, ResourceSnapshot,
+from modai.orchestration.scheduler import (InferencePaused, LocalInferenceScheduler, ResourceSnapshot,
                                            effective_context, mac_resource_snapshot)
 
 
@@ -1958,6 +1958,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     ))
                 try:
                     answer = self._execute_attempt(run_dir, state, resume, slot)
+                except InferencePaused as exc:
+                    if not state.get("ssd_request"):
+                        raise
+                    self._last_harness_status = "paused"
+                    answer = f"PAUSED · {exc}\nSession saved. --resume {run_dir.name}"
+                    state.update(status="paused", phase="paused", final=answer)
+                    return answer
                 finally:
                     self._close_ollama_slot()
                     if self.turn_control:
@@ -2000,10 +2007,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     if (self.cloud_coder or state.get("final", "").startswith("thermal pressure:") or
                             not recover_pressure(state, self.settings, pinned, self.deadline, self.resource_probe)):
                         retry = None
-                        answer += "\n" + self.t(
+                        hint = self.t(
                             "Oturum kaydedildi. Belleği boşaltıp veya daha küçük bir yerel model seçip devam et.",
                             "Session saved. Resume with a smaller local model or after freeing memory.",
-                        ) + f"  --resume {run_dir.name}"
+                        )
+                        if state.get("ssd_request"):
+                            hint = self.t("Oturum kaydedildi. Yük düşünce aynı GGUF ile devam et.",
+                                          "Session saved. Resume with the same GGUF once load falls.")
+                        answer += f"\n{hint}  --resume {run_dir.name}"
                         state["final"] = answer
                     else:
                         self.event("score", f"MEMORY · {state['model']} · CTX {state['context_cap']}")
@@ -2255,8 +2266,20 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     info, _, required = configure_ssd(self.client, context_size, request["cache_mib"])
                     state["ssd"] = info
                     if not self.client._running():
-                        info["wait_s"] = wait_for_room(self.deadline or time.monotonic() + 360,
-                            report=lambda line: self.event("detail", line), size=required, continuous=True)
+                        started_wait = time.monotonic()
+                        def progress(line):
+                            info["capacity"] = line
+                            info["wait_s"] = round(time.monotonic() - started_wait, 3)
+                            self.event("score", line)
+                            self._save_state(run_dir, state)
+                        try:
+                            info["wait_s"] = wait_for_room(self.deadline or started_wait + 360,
+                                report=progress, size=required, continuous=True,
+                                wait_until_deadline=self.resume_automatically)
+                        except InferencePaused:
+                            info["wait_s"] = round(time.monotonic() - started_wait, 3)
+                            raise
+                        info.pop("capacity", None)
                     self.event("score", f"SSD · {self.client.expert_cache_mib} MiB · ctx {context_size}")
                     self._save_state(run_dir, state)
                 elif self.client.ssd_profile:
@@ -2298,6 +2321,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         and self.resource_probe is mac_resource_snapshot
                         and Path(active_gguf.model.removeprefix("llamacpp:")).stat().st_size >= 2 * 1024**3)
                     active_gguf.start(context_size, bool(model_runtime.options.get("think")))
+                    if active_gguf.ssd_profile:
+                        state["ssd"]["server"] = dict(active_gguf.stats)
+                        if not (active_gguf.stats.get("metal_detected") and active_gguf.stats.get("layers_offloaded")):
+                            raise InferencePaused("The SSD server did not confirm Metal GPU offload")
                     if active_gguf.warm_before_inference and active_gguf._process is not cold:
                         # Sampling during settling has its own pressure and deadline checks.
                         # Do not run two competing vm_stat probes over the same interval.
@@ -4028,6 +4055,7 @@ HELP_TR = """Komutlar:
   /settings                Düzenlenebilir sistem durumu ve ayarlar
   /connect                 LM Studio bağlantısını kontrol et veya başlat
   /models                  Kurulu modeller
+  /storage                 Harici diskler, boş alan ve GGUF klasörleri
   /performance             Projenin başarı, süre ve token özeti
   /remember KARAR          Yerel proje kararı ekle
   /memory                  Proje belleğini göster
@@ -4086,6 +4114,7 @@ HELP_EN = """Commands:
   /settings                Interactive status and settings
   /connect                 Check or start the local LM Studio server
   /models                  Installed local models
+  /storage                 External drives, free space and GGUF folders
   /performance             Project outcomes, timings and tokens
   /remember DECISION       Save a local project decision
   /memory                  Show project memory
@@ -4832,6 +4861,9 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 print(decisions(get_workspace(), value)[-1])
             except (ValueError, OSError) as exc:
                 ui.event("error", str(exc))
+        elif command == "/storage":
+            from modai.models.storage import main as storage
+            storage([])
         elif command == "/models":
             try:
                 _print_models(orchestrator)
@@ -5277,7 +5309,8 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="MODAI persistent local coding and agent harness",
-                                     epilog="Run modai lab --help for independent historical repair trials.")
+                                     epilog="Run modai storage --help for GGUF libraries and external disks. "
+                                            "Run modai lab --help for independent historical repair trials.")
     parser.add_argument("task", nargs="*", help="Görev; verilmezse ok tuşlu ana sayfa açılır")
     parser.add_argument("--shell", action="store_true", help="Open the line-based command prompt when no task is given")
     queue = parser.add_mutually_exclusive_group()
@@ -5471,6 +5504,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, *, on_run=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     command = argv[2:] if argv[:1] == ["--workspace"] else argv
+    if command[:1] == ["storage"]:
+        from modai.models.storage import main as storage
+        return storage(command[1:])
     if command[:1] == ["lab"]:
         from modai.project_lab import main as project_lab
         return project_lab(command[1:])

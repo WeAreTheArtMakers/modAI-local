@@ -48,10 +48,10 @@ def idle_cpu():
 
 def wait_for_room(
     deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0,
-    continuous=False,
+    continuous=False, wait_until_deadline=False,
 ):
     start = clock()
-    end = min(start + 360, deadline)
+    end = deadline if wait_until_deadline else min(start + 360, deadline)
     quiet = 0
     progress = start + 15
     while clock() < end:
@@ -70,12 +70,16 @@ def wait_for_room(
                 minimum = max(minimum, 2 + (100 * size + snap.total_bytes - 1) // snap.total_bytes)
                 if minimum > 100:
                     raise InferencePaused("GGUF exceeds physical memory for this Metal profile")
-            available = (
-                (snap.free_percent or 0) >= minimum
-                and snap.swapout_pages_per_second == 0
-                and sample(snap)["thermal"] == "nominal"
-                and (not busy or idle_cpu() >= 40)
-            )
+            available = (snap.free_percent or 0) >= minimum and snap.swapout_pages_per_second == 0
+            status += f", need {minimum}% free and no swap-outs"
+            if available:
+                heat = sample(snap)["thermal"]
+                status += f", thermal {heat}"
+                available = heat == "nominal"
+            if available and busy:
+                idle = idle_cpu()
+                status += f", CPU idle {idle:.0f}% (need 40%)"
+                available = idle >= 40
             quiet = quiet + 1 if available else 0
             if quiet >= 2 and clock() < end:
                 return round(clock() - start, 3)
@@ -116,6 +120,42 @@ def configure_ssd(client, context, cache_mib, key=None):
     return info, key, required
 
 
+def cool_owned_server(proc, *, stop, deadline, receipt, stage):
+    """Yield our child during paging. Keep the original request and wall deadline."""
+    pauses = receipt.setdefault("cooldowns", [])
+    if len(pauses) >= 2 or not callable(getattr(proc, "send_signal", None)):
+        return False
+    started = time.monotonic()
+    row = {"stage": stage, "resumed": False}
+    pauses.append(row)
+    proc.send_signal(signal.SIGSTOP)
+    try:
+        while time.monotonic() < min(started + 24, deadline):
+            if stop.wait(1) or proc.poll() is not None:
+                return False
+            snap = mac_resource_snapshot(sample_swap=True)
+            if (
+                (snap.free_percent or 0) < 15
+                or sample(snap)["thermal"] in ("serious", "critical")
+                or os.getloadavg()[0] >= 4 * (os.cpu_count() or 1)
+            ):
+                return False
+            rate = snap.swapout_pages_per_second
+            if (
+                rate is not None
+                and rate < 128
+                and snap.free_percent >= 22
+                and os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1)
+            ):
+                row["resumed"] = True
+                return True
+        return False
+    finally:
+        row["seconds"] = round(time.monotonic() - started, 3)
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGCONT)
+
+
 class ResidentGGUF:
     """Retain only our private socket and one child across calibration, trials and feedback."""
 
@@ -148,39 +188,8 @@ class ResidentGGUF:
         self.watcher = None
 
     def _cool(self, proc):
-        """Yield our child during paging. Keep the original request and wall deadline."""
-        pauses = self.receipt.setdefault("cooldowns", [])
-        if len(pauses) >= 2 or not callable(getattr(proc, "send_signal", None)):
-            return False
-        started = time.monotonic()
-        row = {"stage": self.stage, "resumed": False}
-        pauses.append(row)
-        proc.send_signal(signal.SIGSTOP)
-        try:
-            while time.monotonic() < min(started + 24, self.deadline):
-                if self.stop.wait(1) or proc.poll() is not None:
-                    return False
-                snap = mac_resource_snapshot(sample_swap=True)
-                if (
-                    (snap.free_percent or 0) < 15
-                    or sample(snap)["thermal"] in ("serious", "critical")
-                    or os.getloadavg()[0] >= 4 * (os.cpu_count() or 1)
-                ):
-                    return False
-                rate = snap.swapout_pages_per_second
-                if (
-                    rate is not None
-                    and rate < 128
-                    and snap.free_percent >= 22
-                    and os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1)
-                ):
-                    row["resumed"] = True
-                    return True
-            return False
-        finally:
-            row["seconds"] = round(time.monotonic() - started, 3)
-            if proc.poll() is None:
-                proc.send_signal(signal.SIGCONT)
+        return cool_owned_server(proc, stop=self.stop, deadline=self.deadline,
+                                 receipt=self.receipt, stage=self.stage)
 
     def _watch(self):
         hot = 0

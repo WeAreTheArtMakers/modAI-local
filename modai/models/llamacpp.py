@@ -42,6 +42,9 @@ def identifier(value: str) -> str:
     path = Path(value.removeprefix(PREFIX)).expanduser().resolve()
     if path.suffix.lower() != ".gguf" or not path.is_file():
         raise ValueError(f"Expected a local .gguf file: {path}")
+    part = re.search(r"-(\d+)-of-(\d+)\.gguf$", path.name, re.I)
+    if part and (int(part[1]) != 1 or int(part[2]) < 1):
+        raise ValueError("Select the first GGUF shard (00001-of-...)")
     if re.search(r"(?:^|[-_.])(mmproj|mtp|projector|patch|engram)(?:[-_.]|$)", path.name, re.I):
         raise ValueError(
             "Select the main language model, not a projector, patch, engram or draft GGUF"
@@ -53,30 +56,37 @@ def identifier(value: str) -> str:
 
 
 def catalog(selected: str = ""):
+    from modai.models.storage import registered_roots
+
     roots = [Path.home() / ".lmstudio/models", Path.home() / "Models"]
+    roots.extend(registered_roots())
     roots += [
         Path(p).expanduser()
         for p in os.getenv("MODAI_GGUF_DIR", "").split(os.pathsep)
         if p
     ]
-    found = set()
+    found = set(scan_folders(roots))
     if selected.startswith(PREFIX):
         try:
             found.add(identifier(selected))
         except (ValueError, OSError):
             pass
+    return [(name, "llama.cpp · GGUF") for name in sorted(found)]
+
+
+def scan_folders(roots):
     for root in roots:
         if not root.is_dir():
             continue
-        for path in root.rglob("*.gguf"):
-            part = re.search(r"-(\d+)-of-\d+\.gguf$", path.name)
-            if part and int(part[1]) != 1:
-                continue
-            try:
-                found.add(identifier(str(path)))
-            except (OSError, ValueError, RuntimeError):
-                continue
-    return [(name, "llama.cpp · GGUF") for name in sorted(found)]
+        for folder, directories, files in os.walk(root):
+            directories[:] = [d for d in directories if not d.startswith(".modai-copy-")]
+            for filename in files:
+                if not filename.lower().endswith(".gguf") or filename.startswith("._"):
+                    continue
+                try:
+                    yield identifier(str(Path(folder) / filename))
+                except (OSError, ValueError, RuntimeError):
+                    continue
 
 
 class LlamaCppClient(ChatCompletions):

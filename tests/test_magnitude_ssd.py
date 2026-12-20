@@ -337,3 +337,27 @@ def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch):
         assert not client.stats["direct_io_confirmed"]
     finally:
         client.close()
+
+
+def test_ssd_waiting_uses_original_deadline_only_when_requested(monkeypatch):
+    from modai.models import metal
+
+    now = [0]
+    messages = []
+    monkeypatch.setattr(metal, "host_overload", lambda: None)
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": "fair" if now[0] <= 364 else "nominal"})
+    def probe(**kwargs):
+        return SimpleNamespace(free_percent=44, swapout_pages_per_second=0)
+    def sleep(delay):
+        now[0] += delay
+
+    opts = dict(probe=probe, clock=lambda: now[0], sleep=sleep, continuous=True, report=messages.append)
+    with pytest.raises(metal.InferencePaused, match="quiet window"):
+        metal.wait_for_room(400, **opts)
+    assert now[0] == 360 and "thermal fair" in messages[-1]
+    now[0] = 0
+    assert metal.wait_for_room(400, **opts, wait_until_deadline=True) == 366
+    now[0] = 0
+    with pytest.raises(metal.InferencePaused):
+        metal.wait_for_room(7, **opts, wait_until_deadline=True)
+    assert now[0] == 7

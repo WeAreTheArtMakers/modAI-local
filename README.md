@@ -32,16 +32,41 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
-## Source preview · Plan SSD use before loading a large GGUF
+## MODAI 6.13.0 · Keep GGUF models on external drives
 
-This experiment is available from the [SSD preview branch](https://github.com/WeAreTheArtMakers/modAI-local/tree/codex/ssd-magnitude). The 6.12.0 release archive predates it.
+[macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.13.0) · [SSD experiment and limits](docs/experiments/ssd-magnitude.md)
+
+Run `modai storage` or type `/storage` in the shell to see attached macOS volumes and your model folders. An HDD works for storage. Random expert reads benefit from a fast SSD. Projects, settings and local memory stay in their existing locations.
+
+**Already have models on a drive?** Register the folder once. The model picker and `modai --list-models` will include its GGUF files when the drive is connected.
 
 ```bash
-MODEL="$HOME/Downloads/Qwen4-35B-A3B-UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
-modai --ssd-plan "$MODEL" --num-ctx 2048 --expert-cache-mib 512
+modai storage
+modai storage add "/Volumes/My Drive/Models"
+modai storage path Qwen4
 ```
 
-The planner reads GGUF indexes, checks the split files, and separates shared weights, routed experts and N-gram tables. A compatible llama.cpp build adds an estimate. On Apple Silicon, opt into offline Auto Mode with `--metal --ssd`. A separate `--magnitude-models` command lists the models exposed by an existing local Magnitude server. [Setup, examples and measured limits on a 16 GiB Mac](docs/experiments/ssd-magnitude.md).
+**Want to copy a model?** Point to the first shard and an existing destination. MODAI checks space, copies the complete set under `MODAI/Models`, reads it back, compares SHA-256 digests and registers the new folder. It keeps the originals and refuses to overwrite a target. Keep the disk connected until the operation or inference ends.
+
+```bash
+SOURCE="$HOME/Downloads/Qwen4-35B-A3B-UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+modai storage copy "$SOURCE" "/Volumes/My Drive"
+# Use a longer unique filename if several models match
+MODEL="$(modai storage path IQ2_XXS)" && modai --ssd-plan "$MODEL" --num-ctx 4096 --expert-cache-mib 512
+```
+
+Use `modai storage remove "/Volumes/My Drive/Models"` to forget a registered path. No files are deleted. A disconnected or mismatched volume is excluded from the registered catalog.
+
+**Experimental Qwen4 Auto Mode on Apple Silicon.** Install the matching [llama.cpp binaries](docs/experiments/ssd-magnitude.md#reproduce-locally) and check `ssd_profile_available` first. Only authorize commands in a project you trust. The Metal estimate excludes other active RAM. The optional automatic resume flag keeps waiting for a quiet admission window within the task deadline.
+
+```bash
+# From the trusted Git project, with MODEL set above
+modai --metal --ssd --gguf "$MODEL" --num-ctx 4096 --expert-cache-mib 512 \
+  --auto-mode --resume-automatically --max-hours 1 --allow-write \
+  --trust-project-commands --no-internet "Reproduce the failing test and fix the bug"
+```
+
+For a separately running Magnitude service, `modai --magnitude-models` lists its local IDs. [Transport details and measured results](docs/experiments/ssd-magnitude.md#optional-magnitude-transport).
 
 ## MODAI 6.12.0 · Build a local Python CLI on Apple Silicon
 
@@ -889,7 +914,7 @@ modai --gguf "$MODEL" --num-ctx 4096 --mode solo --isolate --protect-tests \
   "Reproduce the failing test, fix the smallest cause and preserve the tests."
 ```
 
-- `modai --list-models` and the model menu include GGUF files from `~/Models`, `~/.lmstudio/models` and directories in `MODAI_GGUF_DIR` (colon-separated). You can also use `--model "llamacpp:$MODEL"`. Select the main GGUF or its first shard. MLX weights still require a compatible backend such as LM Studio.
+- `modai --list-models` and the model menu include GGUF files from `~/Models`, `~/.lmstudio/models` registered storage folders and directories in `MODAI_GGUF_DIR` (colon-separated). You can also use `--model "llamacpp:$MODEL"`. Select the main GGUF or its first shard. MLX weights still require a compatible backend such as LM Studio.
 - The server loads on demand with one inference slot. `--low-memory` limits the context to at most 8,192 tokens and uses smaller processing batches. Start at 4,096. MODAI releases its server on task exit and pressure cooldown. A persistent memory warning is a reason to use a smaller quantization or model. Use `MODAI_LLAMA_GPU_LAYERS` to limit the number of layers on the GPU. The default is `auto`. A value of `0` runs on four CPU threads and may be much slower.
 - Performance depends on quantization, available memory, prompt length and hardware. Compare the same task and model before changing defaults. A long project can span many small model calls.
 
@@ -1196,16 +1221,39 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### Kaynak kod önizlemesi · Büyük bir GGUF yüklemeden önce SSD kullanımını planlayın
+### MODAI 6.13.0 · Harici HDD ve SSD’den GGUF kullanımı
 
-Bu özellik [SSD deneme dalında](https://github.com/WeAreTheArtMakers/modAI-local/tree/codex/ssd-magnitude) bulunuyor. 6.12.0 kurulum paketi daha önce yayımlandı.
+[macOS sürümünü indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.13.0) · [Deney ve ölçümler](docs/experiments/ssd-magnitude.md)
+
+Terminalde `modai storage`, MODAI içinde `/storage` yazın. Bağlı diskleri, boş alanı ve kayıtlı model klasörlerini görebilirsiniz. HDD üzerinde model saklayabilirsiniz. Uzman ağırlıklarını sık sık okuyan büyük modeller için hızlı bir SSD önerilir. Proje belleğiniz, ayarlarınız ve kaynak kodunuz yerinde kalır.
+
+**Model diskteyse** klasörünü bir kez ekleyin. Model, disk bağlıyken seçim menüsünde ve `modai --list-models` çıktısında görünür.
 
 ```bash
-MODEL="$HOME/Downloads/Qwen4-35B-A3B-UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
-modai --ssd-plan "$MODEL" --num-ctx 2048 --expert-cache-mib 512
+modai storage
+modai storage add "/Volumes/Diskim/Modeller"
+modai storage path Qwen4
 ```
 
-MODAI dosya parçalarını denetler ve ortak ağırlıkları, uzmanları ve N-gram tablosunu ayrı gösterir. Uyumlu bir llama.cpp sürümüyle Metal bellek tahmini de alabilirsiniz. Çevrimdışı Auto Mode için `--metal --ssd` kullanın. Ayrı bir yerel Magnitude sunucunuz varsa model kimliklerini `--magnitude-models` ile görebilirsiniz. [Kurulum, deneme komutları ve 16 GiB Mac’teki sınırlar](docs/experiments/ssd-magnitude.md).
+**Modeli kopyalamak için** ilk parçayı ve bağlı diski gösterin. Tüm parçalar `MODAI/Models` altına kopyalanır. MODAI dosyaları yeniden okuyup SHA-256 özetlerini karşılaştırır ve klasörü kaydeder. Kaynak dosyalar korunur. Mevcut hedefin üzerine yazılmaz. Kopyalama veya üretim bitene kadar diski bağlı tutun.
+
+```bash
+SOURCE="$HOME/Downloads/Qwen4-35B-A3B-UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+modai storage copy "$SOURCE" "/Volumes/Diskim"
+MODEL="$(modai storage path IQ2_XXS)" && modai --ssd-plan "$MODEL" --num-ctx 4096 --expert-cache-mib 512
+```
+
+Birden fazla sonuç varsa daha uzun bir dosya adı kullanın. `modai storage remove "/Volumes/Diskim/Modeller"` yalnızca kayıtlı klasörü listeden çıkarır. Dosyalar silinmez. Disk çıkarılır veya yerine aynı isimli farklı bir disk takılırsa kayıtlı klasör atlanır.
+
+**Apple Silicon’da deneysel Qwen4 Auto Mode.** Önce [uyumlu llama.cpp sürümünü](docs/experiments/ssd-magnitude.md#reproduce-locally) kurun ve `ssd_profile_available` alanını kontrol edin. Metal tahmini tüm sistemin RAM kullanımını kapsamaz. Güvendiğiniz Git projesinin klasöründe çalıştırın. `--resume-automatically` etkinse kaynakların uygun hale gelmesi için görev süresi boyunca bekleyebilir.
+
+```bash
+modai --metal --ssd --gguf "$MODEL" --num-ctx 4096 --expert-cache-mib 512 \
+  --auto-mode --resume-automatically --max-hours 1 --allow-write \
+  --trust-project-commands --no-internet "Başarısız testi tekrar çalıştır ve hatayı düzelt"
+```
+
+Ayrıca çalışan yerel Magnitude sunucusundaki modelleri `modai --magnitude-models` ile görebilirsiniz.
 
 ### MODAI 6.12.0 · Apple Silicon’da tek bir GGUF ile komut satırı uygulaması üretin
 

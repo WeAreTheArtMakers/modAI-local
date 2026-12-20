@@ -71,6 +71,24 @@ class CallGuard:
                 except (AttributeError, OSError):
                     pass
 
+    def _cool_ssd(self, snap, heat):
+        """Suspend only our SSD child, never a shared server or the wall timer."""
+        from modai.models.llamacpp import LlamaCppClient
+        if not (isinstance(self.client, LlamaCppClient) and self.client.ssd_profile
+                and (snap.free_percent or 0) >= 15 and heat not in ("critical", "serious")):
+            return False
+        proc = self.client._process
+        if proc is None or proc.poll() is not None or self.done.is_set():
+            return False
+        from modai.models.metal import cool_owned_server
+        try:
+            return cool_owned_server(
+                proc, stop=self.done, deadline=self.started + self.limit,
+                receipt=self.record, stage="loading" if self.loading else "generation",
+            )
+        except (OSError, ValueError, TimeoutError):
+            return False
+
     def _watch(self):
         hot = 0
         next_heat = self.started
@@ -98,6 +116,9 @@ class CallGuard:
                 if heat == "critical":
                     reason = "thermal pressure: critical"
                 elif hot >= 2 or rate >= 4096:
+                    if self._cool_ssd(snap, heat):
+                        hot = 0
+                        continue
                     stage = "loading" if self.loading else "generation"
                     reason = f"active swap pressure: {rate} pages/s during {stage}"
                 if reason:

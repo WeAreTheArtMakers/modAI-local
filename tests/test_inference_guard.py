@@ -129,3 +129,27 @@ def test_streaming_a_partial_tool_cannot_override_time_limit():
     with pytest.raises(InferencePaused, match="time limit"):
         guard.generate([], [], on_text=calls.append)
     assert calls
+
+
+@pytest.mark.parametrize("free,thermal,allowed", [(32, "nominal", True), (10, "nominal", False),
+                                                 (32, "critical", False), (32, "serious", False)])
+def test_ssd_cooldown_is_scoped_to_noncritical_owned_process(monkeypatch, free, thermal, allowed):
+    from modai.models import metal
+    from unittest.mock import Mock
+
+    client = LlamaCppClient("llamacpp:fake", 10, 4096)
+    client._process = Mock()
+    client._process.poll.return_value = None
+    cooldown = Mock(return_value=True)
+    monkeypatch.setattr(metal, "cool_owned_server", cooldown)
+    guard = CallGuard(client, ResourceSnapshot, 10, {})
+    guard.loading = True
+    snap = ResourceSnapshot(free_percent=free, swapout_pages_per_second=9000)
+    assert not guard._cool_ssd(snap, thermal)
+    client.ssd_profile = True
+    assert guard._cool_ssd(snap, thermal) is allowed
+    assert cooldown.call_count == int(allowed)
+    if allowed:
+        assert cooldown.call_args.args[0] is client._process
+        assert cooldown.call_args.kwargs["deadline"] == guard.started + 10
+    client._process = None
