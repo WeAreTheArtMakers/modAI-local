@@ -2264,8 +2264,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 if request:
                     from modai.models.metal import configure_ssd, wait_for_room
                     info, _, required = configure_ssd(self.client, context_size, request["cache_mib"])
+                    eco = self.resume_automatically and info.get("expert_cache_mib") == 512
+                    if self.client._running() and self.client.ssd_eco != eco:
+                        self.client.close()
+                    info["eco"] = self.client.ssd_eco = eco
                     state["ssd"] = info
                     if not self.client._running():
+                        from modai.orchestration.inference_guard import new_ssd_attempt
+                        new_ssd_attempt(state)
                         started_wait = time.monotonic()
                         def progress(line):
                             info["capacity"] = line
@@ -2275,12 +2281,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         try:
                             info["wait_s"] = wait_for_room(self.deadline or started_wait + 360,
                                 report=progress, size=required, continuous=True,
-                                wait_until_deadline=self.resume_automatically)
+                                wait_until_deadline=self.resume_automatically, eco=eco)
                         except InferencePaused:
                             info["wait_s"] = round(time.monotonic() - started_wait, 3)
                             raise
                         info.pop("capacity", None)
-                    self.event("score", f"SSD · {self.client.expert_cache_mib} MiB · ctx {context_size}")
+                    self.event("score", f"SSD · {self.client.expert_cache_mib} MiB · ctx {context_size}"
+                               + (" · eco" if eco else ""))
                     self._save_state(run_dir, state)
                 elif self.client.ssd_profile:
                     self.client.close()
@@ -2325,6 +2332,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         state["ssd"]["server"] = dict(active_gguf.stats)
                         if not (active_gguf.stats.get("metal_detected") and active_gguf.stats.get("layers_offloaded")):
                             raise InferencePaused("The SSD server did not confirm Metal GPU offload")
+                        if active_gguf._process is not cold:
+                            def settle_ssd():
+                                from modai.models.metal import settle_ssd_server
+                                self.event("score", "SSD · waiting for post-load paging to settle")
+                                state["ssd"]["settle_s"] = settle_ssd_server(
+                                    self.deadline, lambda: schedule._cancelled or not active_gguf._running())
+                                self._save_state(run_dir, state)
+                            schedule.after_load = settle_ssd
                     if active_gguf.warm_before_inference and active_gguf._process is not cold:
                         # Sampling during settling has its own pressure and deadline checks.
                         # Do not run two competing vm_stat probes over the same interval.
@@ -2425,6 +2440,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             previous_case = state.pop("review_case", None)
             harness.recheck_lookup = bool(previous_case and previous_case.get("scoped_lookup"))
         harness.review_case = state.get("review_case")
+        retry_ssd = bool(request and resume and state.get("phase") == "cooldown"
+            and state.get("pressure_recovery", {}).get("action") == "same_writer"
+            and not state.get("changed_paths") and self.settings.trust_project_commands
+            and state.get("isolated") and state.get("write_allowed") and not orchestra)
+        harness.ssd_focused = bool(request and ((harness.review_enabled and not resume) or retry_ssd)
+            and state.get("no_project_memory") and not harness.review_case
+            and not getattr(self, "forced_skills", None) and not state.get("research") and not state.get("staged"))
         if (harness.review_enabled and state.get("low_memory") and
                 sum(name.endswith(".py") for name in (harness.coding_tools.protected or {})) >= 40):
             def release_for_tests():

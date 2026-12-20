@@ -109,6 +109,7 @@ class LlamaCppClient(ChatCompletions):
         self.warm_before_inference = False
         self.metal_profile = False
         self.ssd_profile = False
+        self.ssd_eco = False
         self.expert_cache_mib = 0
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
@@ -192,8 +193,14 @@ class LlamaCppClient(ChatCompletions):
                 "on" if think else "off",
             ]
             if self.metal_profile:
-                cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "192",
-                            "--ubatch-size", "128", "--no-warmup", "--no-repack", "--verbosity", "4"])
+                if self.ssd_profile and self.ssd_eco:
+                    # A wide prefill can touch hundreds of distinct experts per layer.
+                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
+                                "--ubatch-size", "1", "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
+                else:
+                    cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "192",
+                                "--ubatch-size", "128"])
+                cmd.extend(["--no-warmup", "--no-repack", "--verbosity", "4"])
                 if self.ssd_profile:
                     from modai.models.gguf_info import ssd_flags
                     cmd.extend(ssd_flags(self.expert_cache_mib))

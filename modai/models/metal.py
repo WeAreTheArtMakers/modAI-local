@@ -48,11 +48,12 @@ def idle_cpu():
 
 def wait_for_room(
     deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0,
-    continuous=False, wait_until_deadline=False,
+    continuous=False, wait_until_deadline=False, eco=False,
 ):
     start = clock()
     end = deadline if wait_until_deadline else min(start + 360, deadline)
     quiet = 0
+    fair_quiet = 0
     progress = start + 15
     while clock() < end:
         sampled_at = clock()
@@ -72,10 +73,22 @@ def wait_for_room(
                     raise InferencePaused("GGUF exceeds physical memory for this Metal profile")
             available = (snap.free_percent or 0) >= minimum and snap.swapout_pages_per_second == 0
             status += f", need {minimum}% free and no swap-outs"
+            heat = None
             if available:
                 heat = sample(snap)["thermal"]
                 status += f", thermal {heat}"
                 available = heat == "nominal"
+            # A lightly elevated Mac can use the single-thread profile only after
+            # three independent idle CPU, zero-paging and memory observations.
+            if (eco and heat == "fair" and not busy and snap.free_percent >= 30
+                    and os.getloadavg()[0] <= 1.6 * (os.cpu_count() or 1)):
+                idle = idle_cpu()
+                fair_quiet = fair_quiet + 1 if idle >= 45 else 0
+                status += f", eco idle {idle:.0f}% (need 45%), samples {fair_quiet}/3"
+                if fair_quiet >= 3 and clock() < end:
+                    return round(clock() - start, 3)
+            else:
+                fair_quiet = 0
             if available and busy:
                 idle = idle_cpu()
                 status += f", CPU idle {idle:.0f}% (need 40%)"
@@ -84,7 +97,7 @@ def wait_for_room(
             if quiet >= 2 and clock() < end:
                 return round(clock() - start, 3)
         else:
-            quiet = 0
+            quiet = fair_quiet = 0
         if report and clock() >= progress:
             report(f"Metal · waiting for capacity · {int(clock()-start)}s · {status}")
             progress = clock() + 30
@@ -94,6 +107,25 @@ def wait_for_room(
         delay = max(0, 1 - (clock() - sampled_at)) if quiet or continuous else 5
         sleep(min(delay, max(0, end - clock())))
     raise InferencePaused("No quiet window for Metal. No new model was started.")
+
+
+def settle_ssd_server(deadline, cancelled):
+    """Do not start prompt evaluation while the loader is still paging."""
+    start = time.monotonic()
+    end = min(deadline or start + 45, start + 45)
+    quiet = 0
+    while time.monotonic() < end:
+        if cancelled():
+            raise InferencePaused("SSD server stopped before generation")
+        snap = mac_resource_snapshot(sample_swap=True)
+        if ((snap.free_percent or 0) < 15 or host_overload()
+                or sample(snap)["thermal"] not in ("nominal", "fair")):
+            raise InferencePaused("SSD capacity unavailable after loading")
+        quiet = quiet + 1 if snap.free_percent >= 22 and snap.swapout_pages_per_second == 0 else 0
+        if quiet >= 3 and time.monotonic() < end and not cancelled():
+            return round(time.monotonic() - start, 3)
+        time.sleep(0.5)
+    raise InferencePaused("memory pressure: no stable window after loading SSD model")
 
 
 def configure_ssd(client, context, cache_mib, key=None):

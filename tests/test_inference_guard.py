@@ -111,6 +111,18 @@ def test_protect_loading_before_generation():
     assert guard.paused_reason
 
 
+def test_new_ssd_process_preserves_bounded_history_and_gets_its_own_pause_budget():
+    from modai.orchestration.inference_guard import new_ssd_attempt
+
+    state = {}
+    for i in range(12):
+        state["inference_guard"] = {"peak_swap_pages_s": i, "generation": {"cooldowns": [{}, {}]}}
+        new_ssd_attempt(state)
+        assert state["inference_guard"] == {}
+    assert [r["peak_swap_pages_s"] for r in state["ssd_guard_history"]] == list(range(4, 12))
+    assert len(state["ssd_guard_history"][-1]["generation"]["cooldowns"]) == 2
+
+
 def test_streaming_a_partial_tool_cannot_override_time_limit():
     class Streaming:
         provider = "local"
@@ -152,4 +164,10 @@ def test_ssd_cooldown_is_scoped_to_noncritical_owned_process(monkeypatch, free, 
     if allowed:
         assert cooldown.call_args.args[0] is client._process
         assert cooldown.call_args.kwargs["deadline"] == guard.started + 10
+        first = cooldown.call_args.kwargs["receipt"]
+        assert first is guard.record["generation"]
+        guard.loading = True
+        assert guard._cool_ssd(snap, thermal)
+        assert cooldown.call_args.kwargs["receipt"] is guard.record["loading"]
+        assert cooldown.call_args.kwargs["receipt"] is not first
     client._process = None

@@ -1,6 +1,6 @@
 # MODAI Local · 12–20 Aralık 2026 deney raporu
 
-[Deneme dalı · Qwen4, SSD uzman önbelleği, Apple Metal ve yerel Magnitude](ssd-magnitude.md)
+[6.13.0 · Qwen4, harici diskler, SSD uzman önbelleği, Apple Metal ve yerel Magnitude](ssd-magnitude.md)
 
 [MODAI 6.12.0 · Apple Metal kalibrasyonu, Llama 3 8B ile dosya bütünlüğü deneyi ve başarısız denemelerden öğrenme](metal-auto.md)
 

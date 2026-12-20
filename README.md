@@ -59,6 +59,8 @@ Use `modai storage remove "/Volumes/My Drive/Models"` to forget a registered pat
 
 **Experimental Qwen4 Auto Mode on Apple Silicon.** Install the matching [llama.cpp binaries](docs/experiments/ssd-magnitude.md#reproduce-locally) and check `ssd_profile_available` first. Only authorize commands in a project you trust. The Metal estimate excludes other active RAM. The optional automatic resume flag keeps waiting for a quiet admission window within the task deadline.
 
+With automatic resume and a 512 MiB expert cache, MODAI uses a single CPU thread and small Metal batches. It checks memory pressure again after loading. If the system stays busy, follow the saved session's resume command. A successful load alone does not mean a patch passed its tests.
+
 ```bash
 # From the trusted Git project, with MODEL set above
 modai --metal --ssd --gguf "$MODEL" --num-ctx 4096 --expert-cache-mib 512 \
@@ -1246,6 +1248,8 @@ MODEL="$(modai storage path IQ2_XXS)" && modai --ssd-plan "$MODEL" --num-ctx 409
 Birden fazla sonuç varsa daha uzun bir dosya adı kullanın. `modai storage remove "/Volumes/Diskim/Modeller"` yalnızca kayıtlı klasörü listeden çıkarır. Dosyalar silinmez. Disk çıkarılır veya yerine aynı isimli farklı bir disk takılırsa kayıtlı klasör atlanır.
 
 **Apple Silicon’da deneysel Qwen4 Auto Mode.** Önce [uyumlu llama.cpp sürümünü](docs/experiments/ssd-magnitude.md#reproduce-locally) kurun ve `ssd_profile_available` alanını kontrol edin. Metal tahmini tüm sistemin RAM kullanımını kapsamaz. Güvendiğiniz Git projesinin klasöründe çalıştırın. `--resume-automatically` etkinse kaynakların uygun hale gelmesi için görev süresi boyunca bekleyebilir.
+
+Otomatik devam ve 512 MiB uzman önbelleği birlikte seçildiğinde MODAI tek CPU iş parçacığı ve küçük Metal grupları kullanır. Yüklemeden sonra bellek baskısını tekrar ölçer. Sistem hâlâ yoğunsa kaydedilen oturumun ekranda gösterdiği komutla devam edin. Modelin yüklenmesi yamanın testleri geçtiği anlamına gelmez.
 
 ```bash
 modai --metal --ssd --gguf "$MODEL" --num-ctx 4096 --expert-cache-mib 512 \

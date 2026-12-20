@@ -307,7 +307,8 @@ def test_plan_cli_does_not_start_models_even_if_binary_is_broken(shards, monkeyp
     assert orchestrator.main(flags + ["--calibrate"]) == 1
 
 
-def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch):
+@pytest.mark.parametrize("eco", [False, True])
+def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch, eco):
     from unittest.mock import Mock
     import os
     import subprocess
@@ -325,12 +326,18 @@ def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch):
     monkeypatch.delenv("LLAMA_MOE_CACHE_DIRECT_IO", raising=False)
     client = llamacpp.LlamaCppClient(llamacpp.identifier(str(shards[0])), 10, 2048)
     client.metal_profile = client.ssd_profile = True
+    client.ssd_eco = eco
     client.expert_cache_mib = 512
     try:
         client.start(2048)
         command = popen.call_args.args[0]
         assert selection == [True]
         assert command[command.index("--moe-cache-mib")+1] == "512"
+        assert command[command.index("--threads")+1] == ("1" if eco else "2")
+        assert command[command.index("--ubatch-size")+1] == ("1" if eco else "128")
+        assert ("--poll" in command) == eco
+        if eco:
+            assert command[command.index("--poll")+1] == "0"
         assert "per_layer_token_embd=CPU" in command and "--offline" in command
         assert popen.call_args.kwargs["env"]["LLAMA_MOE_CACHE_DIRECT_IO"] == "1"
         assert "LLAMA_MOE_CACHE_DIRECT_IO" not in os.environ
@@ -361,3 +368,29 @@ def test_ssd_waiting_uses_original_deadline_only_when_requested(monkeypatch):
     with pytest.raises(metal.InferencePaused):
         metal.wait_for_room(7, **opts, wait_until_deadline=True)
     assert now[0] == 7
+
+
+@pytest.mark.parametrize("heat,free,rate,idle,accepted", [
+    ("fair", 30, 0, 45, True), ("fair", 29, 0, 70, False), ("fair", 50, 2, 80, False),
+    ("fair", 41, 0, 44, False), ("serious", 42, 0, 90, False), ("critical", 42, 0, 90, False),
+])
+def test_eco_profile_needs_three_idle_and_quiet_readings(monkeypatch, heat, free, rate, idle, accepted):
+    from modai.models import metal
+
+    now = [0]
+    monkeypatch.setattr(metal, "host_overload", lambda: None)
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": heat})
+    monkeypatch.setattr(metal, "idle_cpu", lambda: idle)
+
+    def sleep(sec):
+        now[0] += sec
+
+    def probe(**kwargs):
+        return SimpleNamespace(free_percent=free, swapout_pages_per_second=rate)
+
+    opts = dict(probe=probe, clock=lambda: now[0], sleep=sleep, continuous=True, eco=True)
+    if accepted:
+        assert metal.wait_for_room(10, **opts) == 2
+    else:
+        with pytest.raises(metal.InferencePaused):
+            metal.wait_for_room(10, **opts)
