@@ -32,6 +32,28 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.18 · Keep a local repair moving under memory pressure
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.18.0) · [Trial and limits](docs/experiments/persistent-experts.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.18.0/results.json)
+
+**Adaptive Model Handoff** can continue an interrupted Strata task with one local GGUF you choose. Start Strata, install llama.cpp with `llama-server` on your PATH and replace both example models below. Run this only in a trusted Git project. Its test commands can execute code on your Mac.
+
+```bash
+modai --strata-models
+modai --model strata:qwen4-35b-a3b-compact --fallback-model "llamacpp:/absolute/path/to/writer.gguf" \
+  --auto-mode --mode solo --low-memory --no-internet --num-ctx 2048 --cycles 2 \
+  --allow-write --trust-project-commands --long-memory "Fix the failing count test"
+modai --memory-trace "count"
+```
+
+The handoff requires a clean isolated checkout, an unanswered first insertion or a failed generation check, and three consecutive healthy macOS samples. Choose one unsplit GGUF up to 4 GiB. Without an authorized writer or enough headroom, MODAI saves the session. Use `--resume RUN_ID` after resolving the cause. The first cycle covers the switch. A second can retry a rolled-back insertion after a protected pytest failure.
+
+**Neural Memory Engine v5** can recognize a previously verified integer guard after a Python function and its parameters are renamed. It compares syntax, tracked dependencies and protected tests. A match guides one new proposal. It supplies no archived code. Delivery still requires fresh tests.
+
+**Persistent Expert Cache** is an [optional Metal experiment](scripts/compact/README.md) for Strata Compact v3. It keeps hot expert rows within the existing buffer while the model is loaded. Standard installations keep using the existing HTTP server.
+
+On a 16 GiB M1 Pro the 35B writer stopped under pressure. The authorized 1.5B writer delivered the directed fix in the same run. **14/14 tests passed in a clean copy, 53.706 s overall.**
+
 ## MODAI 6.17 · Check a local writer before it reads the task
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.17.0) · [Reproduce the tests](docs/experiments/inference-readiness.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.17.0/results.json)
@@ -1332,6 +1354,28 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.18 · Bellek baskısında yerel görevi sürdürme
+
+[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.18.0) · [Deney ve sınırlar](docs/experiments/persistent-experts.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.18.0/results.json)
+
+**Adaptive Model Handoff** ile Strata durduğunda görevi seçtiğiniz küçük GGUF devralabilir. Strata sunucusunu başlatın, llama.cpp içindeki `llama-server` komutunu PATH’e ekleyin ve örnekteki iki model adını kendi sisteminize uyarlayın. Test komutları Mac’inizde kod çalıştırabildiği için yalnızca güvendiğiniz bir Git projesinde kullanın.
+
+```bash
+modai --strata-models
+modai --model strata:qwen4-35b-a3b-compact --fallback-model "llamacpp:/absolute/path/to/writer.gguf" \
+  --auto-mode --mode solo --low-memory --no-internet --num-ctx 2048 --cycles 2 \
+  --allow-write --trust-project-commands --long-memory "Başarısız sayım testini düzelt"
+modai --memory-trace "count"
+```
+
+Geçiş için en fazla 4 GiB boyutunda tek dosyalık bir GGUF, temiz bir çalışma kopyası, sonuçlanmamış ilk ekleme çağrısı veya başarısız üretim kontrolü ve art arda üç sağlıklı macOS ölçümü gerekir. Yeterli kaynak veya izinli model yoksa oturum kaydedilir. Sorunu giderince `--resume KOŞU_ID` ile dönün. İlk ek hak model değişimine ayrılır. İkincisi, korunan pytest testi başarısız olan ve geri alınan bir eklemeyi tekrar denemeye yarar.
+
+**Neural Memory Engine v5** işlev ve parametre adları değişse bile daha önce doğrulanmış bir Python tamsayı kontrolünü tanıyabilir. Kod yapısı, izlenen bağımlılıklar ve korunan testler eşleşirse yeni bir öneriye yön verir. Arşivden kod taşımaz. Teslim için testler yeniden çalışır.
+
+**Persistent Expert Cache** Strata Compact v3 için [ayrı derlenen Metal deneyinde](scripts/compact/README.md) model açık kaldığı sürece sık kullanılan uzmanları mevcut tamponda tutar. Standart kurulum mevcut HTTP sunucusuyla çalışır.
+
+16 GiB M1 Pro deneyinde 35B bellek baskısında durdu. İzin verilen 1.5B model aynı oturumda hedefi belirtilmiş düzeltmeyi tamamladı. **Temiz kopyada 14/14 test geçti. Toplam süre 53,706 saniyeydi.**
 
 ### MODAI 6.17 · Yerel modeli işe başlamadan önce sınayın
 

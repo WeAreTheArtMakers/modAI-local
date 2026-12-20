@@ -1733,7 +1733,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             raise ValueError("Select an LM Studio model for dynamic loading, e.g. --model lmstudio:google/gemma-4-e2b")
         if self.settings.auto_model or review or fallback:
             try:
-                available = self.model_names()
+                direct = (fallback.startswith(CPP_PREFIX) and not review and not self.settings.auto_model
+                          and not self.settings.dynamic_load)
+                available = [] if direct else self.model_names()
             except RuntimeError:
                 if review or fallback:
                     raise
@@ -1989,6 +1991,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                        (state["model"], plan.get("review"), plan.get("fallback"))):
                     raise ValueError("Dynamic loading requires LM Studio for every selected model")
                 slot = ModelSlot(self.settings.lmstudio_host, self.settings.model_timeout_seconds, self.event)
+            fresh_handoff = False
             while True:
                 if self.resume_automatically:
                     wait_until_ready(state, self.deadline)
@@ -2013,7 +2016,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     self._last_harness_status = "paused"
                     answer = f"PAUSED · {exc}\nSession saved. --resume {run_dir.name}"
                     state.update(status="paused", phase="paused", final=answer)
-                    return answer
+                    if not isinstance(self.client, StrataClient):
+                        return answer
                 finally:
                     self._close_ollama_slot()
                     if self.turn_control:
@@ -2026,6 +2030,24 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                             and (not state.get("attempt_failures") or "pressure" in answer)):
                         note_failure(state, "interrupted attempt", answer)
                     state["handoff"] = summarize(state, run_dir.name, self.settings.privacy_profile)
+                if state.get("status") == "paused" and isinstance(self.client, StrataClient):
+                    if (self.auto_mode and self._owns_client and not self.cloud_coder and not self.hybrid_auto
+                            and self.settings.fallback_model.strip().startswith(CPP_PREFIX)):
+                        from modai.orchestration.local_handoff import switch
+                        from modai.core.ssd_edit import interrupted_insertion
+                        session = SessionStore(run_dir)
+                        self._save_state(run_dir, state)
+                        clean = not session.path.exists() or interrupted_insertion(session)
+                        if switch(state, get_workspace(), self.settings, self.resource_probe, self.deadline,
+                                  clean_session=clean):
+                            self._save_state(run_dir, state)
+                            fresh_handoff = True
+                            self.event("score", "HANDOFF · Strata → authorized local GGUF")
+                            resume = True
+                            continue
+                        return answer
+                    if state.get("inference_readiness", {}).get("status") == "paused":
+                        return answer
                 retry = continuation(state, get_workspace(), self.deadline)
                 if not retry and consult.needs_help(state):
                     advice = consult.ask(get_workspace(), state, self.settings, "advice",
@@ -2119,6 +2141,16 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     if state.get("auto_rollback") and state["verification"].get("verdict") == "FAIL":
                         answer = self._rollback_failed(run_dir, state, answer)
                         advance(state.get("work_plan"), state["changed_paths"])
+                        if fresh_handoff:
+                            from modai.orchestration.local_handoff import retry_guard
+                            session = SessionStore(run_dir)
+                            if (not session.pending() and not session.aborted
+                                    and retry_guard(state, get_workspace(), self.deadline)):
+                                fresh_handoff = False
+                                resume = True
+                                self._save_state(run_dir, state)
+                                self.event("score", "RETRY · clean rollback, protected test evidence")
+                                continue
                     if (self.settings.trust_project_commands and eligible(state, self.deadline)
                             and reason in {"repair_limit", "turn_limit", "invalid_calls", "no_progress", "empty_replies"}):
                         try:
@@ -2547,6 +2579,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                          or self.probe_inputs or request or rotation)):
             from modai.core.ssd_edit import interrupted_insertion
             retry_compact = ((paused_at_gate and not harness.session.path.exists())
+                             or (state.get("phase") == "retry_insertion"
+                                 and state.get("local_handoff", {}).get("retried"))
                              or interrupted_insertion(harness.session))
         harness.ssd_focused = bool((request or rotation or compact_writer)
             and ((harness.review_enabled and not resume) or retry_ssd or retry_compact)

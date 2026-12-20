@@ -289,3 +289,45 @@ def test_retry_keeps_other_checks_without_echoing_the_failed_guard(predicate, re
     assert "isinstance" not in hint and "type(x) is " in hint
     assert remaining in hint and f"Combine with {op}" in hint
     assert branch == "return 0"
+
+
+@pytest.mark.parametrize("drift", ["none", "test", "source", "dependency", "expiry", "disabled",
+                                   "unconfirmed", "contradiction", "different_guard", "test_import"])
+def test_structural_guidance_never_transfers_code(project, monkeypatch, drift):
+    from modai.core.neural_memory import promote
+    run, state, _ = documented_repair(project)
+    root = project.root
+    archive = LongMemory(root, "guarded")
+    if drift != "unconfirmed":
+        assert promote(root, run, state, "guarded")
+        assert archive.trace("item")["repairs"]["patterns"] == 1
+    source = "def label(count):\n    return count + 1\n"
+    test = TEST.replace("classify", "label")
+    if drift == "source":
+        source = source.replace("+ 1", "+ 2")
+    if drift == "test":
+        test = test.replace("True", "False")
+    if drift == "test_import":
+        test = test.replace("from item", "from other")
+    if drift == "dependency":
+        (root / "peer.py").write_text("rate = 2\n")
+    if drift == "disabled":
+        monkeypatch.setenv("MODAI_TEST_LEARNING", "0")
+    with sqlite3.connect(archive.path) as db:
+        if drift == "expiry":
+            db.execute("UPDATE failed_patches SET seen=0")
+        if drift == "contradiction":
+            db.execute("INSERT INTO failed_patches SELECT success,scope,? FROM outcomes_v4", (int(time.time()),))
+    (root / "item.py").write_text(source)
+    (root / "test_item.py").write_text(test)
+    git(root, "commit", "-qam", "rename")
+    fresh = PatchMemory(archive, root, snapshot(root, "guarded"), {}, "new task")
+    plan = ("item.py", source.rstrip(), 1)
+    guard = BAD.replace("(x,", "(count,")
+    if drift == "different_guard":
+        guard = guard.replace("return 0", "return 1")
+    call = propose(generation(guard), "guard", plan)[0].tool_calls[0]
+    assert not fresh.repeated_insertion(call)
+    assert fresh.analogous(call) == (drift == "none")
+    assert fresh.reconstruct(call, plan) is None
+    assert (root / "item.py").read_text() == source

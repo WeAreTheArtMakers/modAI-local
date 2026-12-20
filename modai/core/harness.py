@@ -1931,6 +1931,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
             "retry_after": getattr(self, "retry_after", 0),
             "wall_seconds": round(time.monotonic() - self._started_at, 3),
             "model_calls": self._model_calls,
+            "compact_insertion": bool(getattr(self, "ssd_insert_target", None)),
             "tool_calls": self._tool_calls,
             "active_skills": sorted(self.active_skills),
             "duplicate_reads": self._duplicate_reads,

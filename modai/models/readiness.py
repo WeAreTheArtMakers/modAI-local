@@ -11,6 +11,7 @@ from modai.orchestration.scheduler import (
     InferencePaused, LocalInferenceScheduler, mac_resource_snapshot, memory_pressure,
 )
 from modai.orchestration.telemetry import host_overload, sample
+from .lmstudio import LMStudioError
 from .magnitude import StrataClient
 from .ollama import OllamaRuntime
 
@@ -75,6 +76,9 @@ def check(client, model, record, timeout, *, deadline=None, probe=mac_resource_s
         return limits
     except InferencePaused as exc:
         record["reason"] = str(exc)
+    except LMStudioError:
+        # Strata shares the chat transport. Do not direct users to LM Studio.
+        record["reason"] = "Strata generation unavailable" if record["phase"] == "generate" else "Strata unavailable"
     except (httpx.HTTPError, OSError, RuntimeError, ValueError, TypeError, KeyError, IndexError) as exc:
         # Avoid including server output or model content in a session diagnostic.
         record["reason"] = type(exc).__name__

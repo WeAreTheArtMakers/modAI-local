@@ -1,5 +1,7 @@
 # MODAI Local · 12–20 Aralık 2026 deney raporu
 
+[6.18.0 · Kalıcı uzman önbelleği, yerel model devri ve Neural Memory Engine v5](persistent-experts.md)
+
 [6.17.0 · Strata hazırlık kontrolü, uyarlanabilir SSD okuma ve doğrulanmış düzeltmeler](inference-readiness.md)
 
 [6.16.0 · Başarısız yama belleği ve Strata Compact v3 deneyi](failed-patch-memory.md)

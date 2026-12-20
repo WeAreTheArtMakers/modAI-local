@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 
+from .repair_shape import fingerprint
 from modai.quality.change_history import _failures
 from modai.quality.independent import digest
 from modai.quality.review import _test_id
@@ -158,6 +159,7 @@ class PatchMemory:
         if not evidence or report.verdict != "FAIL" or signature != self.signature(changed):
             return
         tests = _key(sorted({node for node, _ in evidence}))
+        shape = fingerprint(self, changed[0], failed=True) if len(changed) == 1 else None
         try:
             with closing(sqlite3.connect(self.path, timeout=0.1)) as db, db:
                 now = int(time.time())
@@ -165,6 +167,8 @@ class PatchMemory:
                 db.execute("INSERT OR REPLACE INTO failed_patches VALUES (?,?,?)", (signature, tests, now))
                 db.execute("INSERT OR REPLACE INTO outcomes_v4(failed,scope,cause) VALUES (?,?,?)",
                            (signature, self.scope, evidence[0][1]))
+                if shape:
+                    db.execute("INSERT OR REPLACE INTO patterns_v5(failed,shape) VALUES (?,?)", (signature, shape))
                 db.execute("DELETE FROM outcomes_v4 WHERE failed NOT IN (SELECT signature FROM failed_patches)")
                 db.execute("DELETE FROM failed_patches WHERE seen NOT BETWEEN ? AND ?", (now - TTL, now))
                 db.execute("DELETE FROM failed_patches WHERE rowid NOT IN "
@@ -196,6 +200,34 @@ class PatchMemory:
 
     def repeated_insertion(self, call):
         return self.rejected(self._preview(call))
+
+    def analogous(self, call):
+        """Ask once for a revision, without treating a new tree as an exact failure."""
+        try:
+            if self.exact or self._preview(call) is None:
+                return False
+            now = int(time.time())
+            with closing(sqlite3.connect(self.path, timeout=0.1)) as db:
+                rows = db.execute(
+                    "SELECT p.shape FROM patterns_v5 p JOIN outcomes_v4 o ON p.failed=o.failed "
+                    "JOIN failed_patches f ON f.signature=o.failed "
+                    "WHERE p.confirmed=o.success AND o.strategy='exact_type' AND o.scope!=? "
+                    "AND f.seen BETWEEN ? AND ? AND NOT EXISTS "
+                    "(SELECT 1 FROM failed_patches b WHERE b.signature=o.success AND b.seen BETWEEN ? AND ?) "
+                    "LIMIT ?", (self.scope, now - TTL, now, now - TTL, now, LIMIT)).fetchall()
+            if rows:
+                name = call.arguments["path"]
+                edit, = call.arguments["edits"]
+                source = (self.root / name).read_text(encoding="utf-8-sig")
+                if source.count(edit["old"]) != 1:
+                    return False
+                shape = fingerprint(self, name, source.replace(edit["old"], edit["new"]), failed=True)
+                if shape and (shape,) in rows:
+                    self._count("analogous_guidance")
+                    return True
+        except _UNAVAILABLE:
+            pass
+        return False
 
     def reconstruct(self, call, plan):
         """Transform one live guard only if it reproduces the verified file byte for byte."""
@@ -275,12 +307,17 @@ def promote_repair(archive, run_dir, state):
         if hashlib.sha256(patch).hexdigest() != delivery.get("sha256"):
             return False
         now = int(time.time())
+        strategy = _strategy(patch)
+        shape = (fingerprint(candidate, changed[0], failed=False)
+                 if strategy == "exact_type" and len(changed) == 1 else None)
         with closing(sqlite3.connect(archive.path, timeout=0.1)) as db, db:
             result = db.execute(
                 "UPDATE outcomes_v4 SET success=?,strategy=? WHERE failed=? AND scope=? "
                 "AND EXISTS (SELECT 1 FROM failed_patches WHERE signature=? AND tests=? AND seen BETWEEN ? AND ?) "
                 "AND NOT EXISTS (SELECT 1 FROM failed_patches WHERE signature=? AND seen BETWEEN ? AND ?)",
-                (success, _strategy(patch), failed, scope, failed, tests, now - TTL, now, success, now - TTL, now))
+                (success, strategy, failed, scope, failed, tests, now - TTL, now, success, now - TTL, now))
+            if result.rowcount == 1 and shape:
+                db.execute("UPDATE patterns_v5 SET confirmed=? WHERE failed=? AND shape=?", (success, failed, shape))
             return result.rowcount == 1
     except _UNAVAILABLE:
         return False
