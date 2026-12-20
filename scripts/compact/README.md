@@ -1,4 +1,4 @@
-# Adaptive dense weights · Metal lab for MODAI 6.20
+# Adaptive Memory Governor · Metal lab for MODAI 6.21
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one greedy, text-only slot and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
@@ -42,13 +42,33 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-620-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-621-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 export MODAI_STRATA_PORT=18089
 python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 512
 ```
 
-## Run locally with supervision
+## Private Auto Mode with Adaptive Memory Governor
+
+Use a freshly built **6.21** engine for this path. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
+
+Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Do not copy the reference solution into the project.
+
+```bash
+export MODAI_STRATA_CONTROL="$CORE"
+modai --workspace "$PWD" --model strata:qwen4-35b-a3b-compact \
+  --auto-mode --mode solo --low-memory --no-internet --allow-write \
+  --trust-project-commands --no-project-memory --no-visual-review \
+  --cycles 1 --max-hours 0.75 --model-timeout 1200 --num-ctx 2048 \
+  --strata-lab "$RUN" --compact-create QuickCount.applescript \
+  "Create a macOS AppleScript app. Ask for text in a dialog, then show only its word count in a second dialog. Use built-ins. At most four lines."
+```
+
+MODAI uses the pack's tokenizer and chat template with reasoning disabled. It requires a complete OK response before sending the task. The text-only writer gets one user message and a ceiling of 256 output tokens. It can create a single new top-level `.applescript`, `.swift` or `.py` file. It cannot pick the destination, edit an existing file, run tools from its response or switch writers. MODAI checks the native token count and end token, removes an optional complete code fence and normalizes surrounding whitespace. The normal write, protected test and delivery checks still apply. The original checkout stays clean. Review the resulting patch before applying it. Start a fresh run if a private generation is interrupted. MODAI never restores executable paths from project memory.
+
+Before startup, two consecutive samples must show at least 22% free memory and fewer than 64 swap-out pages/s with nominal or fair thermal state. A fair thermal state, nonzero swap traffic or less than 30% free selects a 64 MiB ceiling and 64-row prompt setting. Otherwise the ceilings are 512 MiB and 128 rows. A lower user ceiling always wins. The engine can choose smaller working sets. During generation a burst triggers a PAUSE request. The engine acknowledges at an I/O boundary, keeps its current window and waits for RESUME. A hold is bounded by 90 seconds and the call deadline. Missing telemetry, severe thermal pressure, a failed acknowledgement or a timeout stops the attempt. Only the private child is managed. Check `memory_governor`, `inference_readiness` and `inference_guard` in the run state for measurements.
+
+## Optional HTTP service with manual supervision
 
 Save other work first. Check that the chosen port is free. Use the same value for preparation, server and client. Keep Activity Monitor visible. Stop the test server on sustained swap activity or thermal pressure. The MODAI call guard can cancel a request but cannot stop a server you started. Our lab also used a separate observer of the test process group. Its stop conditions and the sample intervals are in the experiment report.
 

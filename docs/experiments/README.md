@@ -1,5 +1,7 @@
 # MODAI Local · 12–20 Aralık 2026 deney raporu
 
+[6.21.0 · Adaptive Memory Governor ve tek modelli QuickCount deneyi](adaptive-governor.md)
+
 [6.20.0 · Uyarlanabilir yoğun ağırlık önbelleği ve tek model deneyi](dense-weights.md)
 
 [6.19.0 · Uyarlanabilir ön işleme, model seçimi ve Neural Memory Engine v6](adaptive-prefill.md)

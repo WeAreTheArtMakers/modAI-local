@@ -1,0 +1,59 @@
+"""One new source file in a fresh, isolated, test-protected Auto Mode run."""
+import re
+import uuid
+from pathlib import Path
+
+from modai.models.base import ToolCall
+from modai.models.compact import MODEL
+from modai.quality.project import project_instructions
+
+
+def validate(args):
+    if not (args.strata_lab and Path(args.strata_lab).is_absolute() and args.compact_create
+            and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}\.(applescript|swift|py)", args.compact_create)
+            and args.task and args.model == MODEL and args.mode == "solo" and args.auto_mode
+            and args.no_project_memory and args.low_memory and args.no_internet
+            and args.trust_project_commands and args.allow_write and args.resume is None
+            and not (args.internet or args.research or args.background or args.review_model
+                     or args.fallback_model or args.cloud_coder or args.allow_cloud or args.auto_model
+                     or args.discover or args.staged or args.acceptance or args.probe_inputs
+                     or args.planner_gguf or args.independent_review or args.full_orchestra
+                     or args.resume_automatically or args.overnight or args.dynamic_load
+                     or args.cli_contract or args.review_conflicts or args.cloud_review)):
+        raise ValueError("Use --strata-lab /trusted/RUN --compact-create NAME.applescript|NAME.py|NAME.swift "
+                         f"--model {MODEL} --mode solo --auto-mode --allow-write --no-project-memory "
+                         "--low-memory --no-internet --trust-project-commands with a new task")
+    args.review_model = args.fallback_model = ""
+    args.context_size = 2048
+    args.cycles = 1
+    args.no_visual_review = True
+
+
+def fresh(workspace, name):
+    path = workspace / name
+    return not (path.exists() or path.is_symlink())
+
+
+def request(harness, schemas):
+    name = harness.compact_create
+    if (not fresh(harness.workspace, name) or project_instructions(harness.workspace)
+            or harness.coding_tools.mutated_paths or harness.session.pending() or harness.session.aborted
+            or getattr(harness, "current_rules", None)
+            or not any(s["function"]["name"] == "write" for s in schemas)):
+        return None
+    return [{"role": "user", "content": f"{harness.task}\nOnly raw source for {name}. No markdown."}]
+
+
+def project(response, workspace, name):
+    if (response.error_code or response.stop_reason != "stop" or response.truncated
+            or response.tool_calls or response.thinking or not fresh(workspace, name)):
+        return False
+    source = response.content.strip()
+    fence = re.fullmatch(r"```[\w+-]*[ \t]*\n(.+?)\n```", source, re.S)
+    if fence:
+        source = fence[1]
+    if not source.strip() or any(x in source for x in ("\0", "```", "<think", "<|", "<tool_call")):
+        return False
+    response.content = ""
+    response.tool_calls = [ToolCall(uuid.uuid4().hex, "write", {"path": name, "content": source + "\n"})]
+    return True

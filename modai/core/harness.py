@@ -1078,7 +1078,14 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 if not _active_schemas:
                     return self._result("needs_attention", "No new evidence from repeated reads.", report, turns)
             self.ssd_insert_plan = None
-            if (turns == 1 and not steering_items and not _repair_mode
+            self.compact_prompt = None
+            if getattr(self, "compact_create", None):
+                from .compact_create import request
+                if turns == 1 and not steering_items and not _repair_mode:
+                    self.compact_prompt = request(self, _active_schemas)
+                if not self.compact_prompt:
+                    return self._result("needs_attention", "Cannot safely create the requested file.", report, turns)
+            elif (turns == 1 and not steering_items and not _repair_mode
                     and getattr(self, "ssd_focused", False)):
                 from .ssd_edit import insertion, prompt as insertion_prompt
                 self.ssd_insert_plan = insertion(self, _active_schemas)
@@ -1103,7 +1110,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 self.registry.max_write_chars = min(self.max_write_chars,
                                                     max(4000, int(self.budget["output"] * 2.5) // 500 * 500))
                 self.coding_tools.max_output_chars = self.budget["tool_excerpt"] * 4
-            if self.ssd_insert_plan:
+            if self.ssd_insert_plan or self.compact_prompt:
                 tool_tokens = skill_tokens = 0
             elif self.context.needs_compaction(self._messages, tool_tokens):
                 self.compact(tool_tokens)
@@ -1111,7 +1118,7 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                                       s["target"] != getattr(self, "_memory_step", None) for s in self.work_plan):
                 self._recall(include_current=True)
             chat_tokens = estimated_tokens(insertion_prompt(self.insertion_task, self.ssd_insert_plan)
-                                           if self.ssd_insert_plan else self._prompt(_active_schemas))
+                                           if self.ssd_insert_plan else self.compact_prompt or self._prompt(_active_schemas))
             if self.budget:
                 available = self.context.max_tokens - chat_tokens - tool_tokens - 192
                 if available < 128:
@@ -1611,17 +1618,18 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                             "file and ended the run." + (scope_note(earlier) if scoped else ""), goal_report, turns)
 
                 if getattr(self, "ssd_insert_target", None):
+                    action = "File creation" if self.compact_prompt else "Insertion"
                     if (not _batch_has_mutation or set(self.coding_tools.mutated_paths) != {self.ssd_insert_target}
                             or self.session.pending() or self.session.aborted):
-                        return self._result("needs_attention", "Insertion did not complete.", report, turns)
+                        return self._result("needs_attention", f"{action} did not complete.", report, turns)
                     if getattr(self, "release_for_tests", None):
                         self.release_for_tests()
                     report = self._verify()
                     passed = {c.name for c in report.checks if c.verdict == "PASS"}
                     if (report.verdict == "PASS" and {"pytest", "test_integrity"} <= passed
                             and not self.session.pending() and not self.session.aborted):
-                        return self._result("completed", "Insertion passed protected tests.", report, turns)
-                    return self._result("needs_attention", "Insertion needs verification.", report, turns)
+                        return self._result("completed", f"{action} passed protected tests.", report, turns)
+                    return self._result("needs_attention", f"{action} needs verification.", report, turns)
 
                 if self.finish_base and _batch_has_mutation:
                     from .completion import check_twice

@@ -70,6 +70,7 @@ class MagnitudeClient(LoopbackClient):
 
 
 class StrataClient(LoopbackClient):
+    compact = None
     service = "Strata"
     prefix = "strata:"
     host = "http://127.0.0.1:8080"
@@ -105,6 +106,8 @@ class StrataClient(LoopbackClient):
 
     def show(self, model):
         super().show(model)
+        if self.compact is not None:
+            return {"model": model, "context": 2048, "output": 256}
         for row in self.list()["models"]:
             if row["model"] == model:
                 return row
@@ -112,6 +115,11 @@ class StrataClient(LoopbackClient):
 
     def chat(self, *, model, options, **kwargs):
         limits = self.show(model)
+        if self.compact is not None:
+            if any(kwargs.get(k) for k in ("stream", "format", "tools", "think")):
+                raise ValueError("The Compact slot accepts plain text only")
+            text, usage = self.compact.generate(kwargs["messages"], options["num_predict"])
+            return self._chunk({"content": text}, "stop", usage)
         if kwargs.get("think") is False:
             # Strata supports reasoning_effort=none. Avoid spending a short
             # insertion's output allowance on hidden reasoning.

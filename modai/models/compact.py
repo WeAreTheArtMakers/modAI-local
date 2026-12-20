@@ -1,0 +1,184 @@
+"""Private, text-only Compact v3 transport. No server, socket, or fallback."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import select
+import subprocess
+import threading
+import time
+
+from modai.orchestration.governor import MemoryGovernor
+from modai.orchestration.scheduler import InferencePaused
+
+MODEL = "strata:qwen4-35b-a3b-compact"
+EOS = {248044, 248046}
+
+
+def codec(control, pack, data):
+    helper = Path(__file__).with_name("compact_codec.py")
+    result = subprocess.run([control / "python/bin/python3", "-IB", helper, control, pack],
+                            input=json.dumps(data), text=True, capture_output=True, timeout=30)
+    if result.returncode:
+        raise InferencePaused("Compact tokenizer failed. Check the Strata control package and Qwen4 pack.")
+    return json.loads(result.stdout)
+
+
+def ready(pipe, deadline):
+    # The pinned probe writes its PLE, session and vocabulary banners to stdout.
+    # A partial banner must not block the startup timer.
+    data = b""
+    while len(data) < 4096 and (remaining := deadline - time.monotonic()) > 0:
+        if not select.select([pipe], [], [], remaining)[0] or not (part := os.read(pipe.fileno(), 4096)):
+            break
+        data += part
+        if data.endswith(b"READY 2048 stop\n"):
+            rows = data.splitlines()
+            return rows[-1] == b"READY 2048 stop" and all(
+                row.startswith(b"window_probe: ") for row in rows[:-1])
+    return False
+
+
+def receive(pipe, count, limit, paused):
+    ids = []
+    while True:
+        line = pipe.readline(256)
+        if not line.endswith(b"\n"):
+            break
+        row = line.split()
+        if row == [b"PAUSED"]:
+            paused.set()
+            continue
+        if len(row) == 2 and row[0] == b"T" and row[1].isdigit() and len(ids) < limit:
+            token = int(row[1])
+            if token >= 248320 or ids and ids[-1] in EOS:
+                break
+            ids.append(token)
+            continue
+        if (len(row) == 6 and row[0] == b"DONE" and ids and ids[-1] in EOS and row[-1] == b"stop"
+                and row[1:3] == [str(len(ids)).encode(), str(count).encode()]):
+            try:
+                prefill, decode = map(float, row[3:5])
+            except ValueError:
+                break
+            if all(math.isfinite(t) and t >= 0 for t in (prefill, decode)):
+                return ids[:-1], dict(input_tokens=count, output_tokens=len(ids),
+                                      prefill_ms=prefill, decode_ms=decode)
+        break
+    raise InferencePaused("Missing or invalid Compact stop receipt. Partial output discarded.")
+
+
+class CompactEngine:
+    def __init__(self, lab, record):
+        self.lab = Path(lab)
+        self.record = record
+        self.governor = MemoryGovernor(record)
+        self.process = None
+        self.paused = threading.Event()
+        self.active = threading.Event()
+        self.stopped = threading.Event()
+        self.control = Path(os.environ.get("MODAI_STRATA_CONTROL",
+                            Path.home() / ".local/share/modai/runtimes/strata-0.2.35/control"))
+        if not self.lab.is_absolute() or not self.control.is_absolute():
+            raise ValueError("Compact lab and Strata control must be trusted absolute paths")
+        if self.lab.is_symlink() or not self.lab.is_dir() or self.lab.stat().st_mode & 0o022:
+            raise ValueError("Choose a private Compact lab directory")
+        try:
+            config = json.loads((self.lab / "compact.json").read_text())
+            self._configure(config)
+        except (KeyError, TypeError, IndexError, ValueError) as exc:
+            raise ValueError("Expected a valid Compact lab configuration from prepare.py") from exc
+
+    def _configure(self, config):
+        self.stage = self.lab / "staged"
+        self.binary = self.stage / "strata"
+        self.weights = Path(config["args"][0])
+        self.ple = self.weights.parents[2] / "Qwen4-35B-A3B-PLE-Q4.gguf"
+        self.pack = self.weights.parent / "pack/tokenizer"
+        if not (self.weights.is_absolute() and self.weights.name == "Compact.gguf"
+                and config["args"] == [str(self.weights), "--modai-solo", "--ple", str(self.ple)]
+                and config["exe"] == str(self.binary) and config["model_name"] == MODEL.split(":")[1]
+                and not self.stage.is_symlink() and not self.binary.is_symlink()
+                and self.binary.is_file() and self.ple.is_file() and self.weights.is_file()):
+            raise ValueError("Use an unmodified Compact lab prepared with prepare.py")
+        self.ceiling = int(config["env"]["MODAI_DENSE_CACHE_MIB"])
+        if not 0 <= self.ceiling <= 2048 or self.ceiling % 4:
+            raise ValueError("Invalid Compact cache budget")
+
+    def start(self, deadline):
+        cap, chunk = self.governor.budget(deadline, self.ceiling)
+        env = dict(os.environ, MODAI_DENSE_STREAM="1", MODAI_DENSE_CACHE_MIB=str(cap),
+                   STRATA_METAL_STREAM="0", STRATA_METAL_PROMPT_CHUNK=str(chunk),
+                   STRATA_HC_Q8="0", STRATA_PREFILL_CPU_SHARE="0", STRATA_SSD_KEEPALIVE="0",
+                   STRATA_WINDOW_WARM="0", STRATA_METAL_KEEPALIVE_MS="0", STRATA_FILL_AHEAD="16",
+                   STRATA_METAL_PROMPT_HOSTPIPE="0", Q4M_PF_MM="0", STRATA_METAL_PROMPT_GEMM="0",
+                   STRATA_METAL_PROMPT_MIN="1")
+        log_path = self.lab / "native.log"
+        if log_path.is_symlink() or log_path.exists() and not log_path.is_file():
+            raise ValueError("Compact log must be a regular file")
+        with log_path.open("ab") as log:
+            p = self.process = subprocess.Popen(
+                [self.binary, "--serve", self.weights, "--modai-solo", "--ple", self.ple],
+                cwd=self.stage, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
+                start_new_session=True)
+        if not ready(p.stdout, min(deadline, time.monotonic() + 45)):
+            raise InferencePaused("Compact engine failed to become ready")
+
+    def abort(self):
+        self.stopped.set()
+        if self.process and self.process.poll() is None:
+            self.process.kill()
+
+    def close(self):
+        p = self.process
+        if p is not None:
+            self.abort()
+            p.wait(timeout=5)
+            p.stdin.close()
+            p.stdout.close()
+            self.process = None
+
+    def send(self, line):
+        self.process.stdin.write((line + "\n").encode())
+        self.process.stdin.flush()
+
+    def pause(self):
+        if not self.active.is_set():
+            # The codec runs outside Metal. Admission is checked before GEN.
+            return None
+        self.send("PAUSE")
+        # A cold Metal library compile is indivisible. Keep the wall timer armed.
+        for _ in range(250):
+            if self.paused.wait(.1):
+                return True
+            if self.stopped.is_set() or not self.active.is_set():
+                return None
+        return False
+
+    def resume(self):
+        self.paused.clear()
+        self.send("RESUME")
+
+    def generate(self, messages, limit):
+        if (len(messages) != 1 or messages[0].get("role") != "user"
+                or any(mark in messages[0]["content"] for mark in ("<|", "<think", "</think", "<tool_call"))):
+            raise ValueError("Compact creation expects one plain user message")
+        ids = codec(self.control, self.pack, {"messages": messages})
+        if not 2 <= len(ids) <= 2048 - limit or not 1 <= limit <= 256:
+            raise InferencePaused("Compact request exceeds the private slot budget")
+        if not self.governor.settle(time.monotonic() + 90, self.stopped) or self.stopped.is_set():
+            raise InferencePaused("Compact generation cancelled before submission")
+        self.paused.clear()
+        self.send(f"GEN {limit} " + ",".join(map(str, ids)))
+        self.active.set()
+        try:
+            result, metrics = receive(self.process.stdout, len(ids), limit, self.paused)
+        finally:
+            self.active.clear()
+        text = codec(self.control, self.pack, {"ids": result})
+        metrics["reply_sha256"] = hashlib.sha256(text.encode()).hexdigest()
+        self.record.setdefault("generations", []).append(metrics)
+        return text, {"prompt_tokens": len(ids), "completion_tokens": len(result) + 1}

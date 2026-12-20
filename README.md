@@ -32,6 +32,26 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.21 · Adaptive Memory Governor
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.21.0) · [QuickCount experiment](docs/experiments/adaptive-governor.md) · [Metal build instructions](scripts/compact/README.md)
+
+**One writer, one new file, protected tests.** The optional Apple Silicon lab can start its own Qwen4 35B Compact v3 process and talk to it over private pipes. It checks memory and temperature before loading, selects a cache ceiling and requests a pause when paging rises. After two quiet samples it resumes the same generation. The time limit stays in effect. No changes to Docker, shared model servers or cloud settings are needed.
+
+Try the [test-only QuickCount fixture](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.21.0/quickcount-replay.zip) in a new Git repository. Review the checks before authorizing project commands. First build the separate Metal lab and set the absolute paths `RUN` and `MODAI_STRATA_CONTROL` as described in its instructions. The standard installer does not include Strata or the model weights.
+
+```bash
+modai --model strata:qwen4-35b-a3b-compact --auto-mode --mode solo \
+  --low-memory --no-internet --no-project-memory --allow-write \
+  --trust-project-commands --model-timeout 1200 --max-hours 0.75 \
+  --strata-lab "$RUN" --compact-create QuickCount.applescript \
+  "Create a macOS AppleScript app. Ask for text in a dialog, then show only its word count in a second dialog. Use built-ins. At most four lines."
+```
+
+This experimental path is limited to a new top-level AppleScript, Swift or Python file. It requires a complete model reply, protected pytest checks and a clean delivery replay. A partial response cannot create a file. An interrupted attempt leaves a session record. Rerun the original command to start a fresh private engine. See [the measured outcome](docs/experiments/adaptive-governor.md) before choosing this setup for a 16 GiB Mac.
+
+**M1 Pro, 16 GiB, internal SSD.** Qwen4 35B passed readiness and entered the writing turn. QuickCount timed out after 11 native decode steps. Both checkouts stayed clean. This experiment verifies pressure recovery and rejection of partial output. Independent delivery of QuickCount remains unproven.
+
 ## MODAI 6.20 · Reuse dense weights on Apple Silicon
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.20.0) · [Trial and limits](docs/experiments/dense-weights.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.20.0/results.json)
@@ -1388,6 +1408,26 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.21 · Adaptive Memory Governor
+
+[macOS için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.21.0) · [QuickCount deneyi](docs/experiments/adaptive-governor.md) · [Metal kurulum adımları](scripts/compact/README.md)
+
+**Tek modelle yeni bir dosya oluşturma.** İsteğe bağlı Apple Silicon deneyi, Qwen4 35B Compact v3 motorunu kendi süreci olarak başlatır. MODAI bellek ve sıcaklık ölçümlerine göre önbellek üst sınırını seçer. Takas trafiği yükseldiğinde motoru güvenli bir okuma sınırında bekletir. Art arda iki sakin ölçümle aynı üretime devam eder. Bekleme süresi görev bütçesine dahildir. Diğer uygulamalara müdahale etmez.
+
+[Yalnızca testleri içeren QuickCount paketini](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.21.0/quickcount-replay.zip) temiz bir Git deposuna alın. Proje komutlarına izin vermeden önce testleri inceleyin. Standart kurulum paketi Strata ve model dosyalarını içermez. Önce ayrı Metal motorunu derleyin. Kurulum kılavuzundaki `RUN` ve `MODAI_STRATA_CONTROL` yollarını ayarlayın.
+
+```bash
+modai --model strata:qwen4-35b-a3b-compact --auto-mode --mode solo \
+  --low-memory --no-internet --no-project-memory --allow-write \
+  --trust-project-commands --model-timeout 1200 --max-hours 0.75 \
+  --strata-lab "$RUN" --compact-create QuickCount.applescript \
+  "Create a macOS AppleScript app. Ask for text in a dialog, then show only its word count in a second dialog. Use built-ins. At most four lines."
+```
+
+Bu deney tek bir yeni AppleScript, Swift veya Python dosyasıyla sınırlı. MODAI eksik cevabı diske yazmaz. Başarı için korunan pytest kontrollerinin ve temiz kopyadaki teslim doğrulamasının geçmesi gerekir. Kesilen denemenin kaydı saklanır. Yeni bir özel motor başlatmak için aynı komutu tekrar çalıştırın. 16 GB Mac’te kullanmadan önce [ölçülen sonuçları](docs/experiments/adaptive-governor.md) inceleyin.
+
+**M1 Pro, 16 GB, dahili SSD.** Qwen4 35B hazırlık kontrolünü geçti ve kod üretimine başladı. QuickCount isteği 11 üretim adımından sonra zaman aşımına uğradı. Her iki çalışma kopyası da temiz kaldı. Bellek baskısından sonra devam etme ve yarım yanıtı reddetme doğrulandı. QuickCount’un bağımsız teslimi doğrulanamadı.
 
 ### MODAI 6.20 · Apple Silicon’da yoğun ağırlıkları yeniden kullanma
 
