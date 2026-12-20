@@ -32,6 +32,23 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.23 · Verify a Qwen4 restart and test candidates before writing
+
+[macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.23.0) · [Measurements and limitations](docs/experiments/compact-fidelity.md) · [Build the Metal lab](scripts/compact/README.md#numerical-parity-and-cold-replay) · [QuickCount tests only](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.23.0/quickcount-replay.zip)
+
+On one 16 GiB M1 Pro, three next-token distributions matched a separately paged Strata reference across all **744,960 scores**. A fresh process reproduced the same **eight-token prefix** with 0 ms resumed prefill. The unmodified reference stopped under swap pressure. The SSD path took 172.745 s compared with 71.670 s for the adapted reference. This small experiment does not establish a speed advantage or general numerical equivalence.
+
+**QuickCount result.** QuickCount produced no verified patch in either three-candidate session. The original prompt yielded three format rejections. The shorter task produced two compiler failures and one format rejection. No candidate reached application pytest or UI testing. The original project stayed clean. Use this model configuration only under supervision.
+
+The ordinary installer excludes the custom engine and model. With both trusted builds from the lab guide and absolute paths set, run these checks one at a time.
+
+```bash
+modai --strata-lab "$RUN" --compact-parity "$REF/build/window_probe" --no-internet
+modai --strata-lab "$RUN" --compact-replay --no-internet
+```
+
+[Run a supervised offline trial](scripts/compact/README.md#private-auto-mode-with-adaptive-memory-governor) in a clean Git project with trusted pytest checks. Choose `--compact-quality strict` to stop before sending the task if a small language check fails, or `report` to observe the result. `--compact-candidates 3` can test up to three proposals in disposable copies. Only a complete passing proposal can reach the normal write and independent delivery checks. `--compact-learn` uses scoped fingerprints and outcomes to rank strategies and avoid repeating failed work. Choose `--no-project-memory` instead for an isolated run. Keep unencrypted checkpoints outside the project and remove them after testing.
+
 ## MODAI 6.22 · Resume Qwen4 from an SSD checkpoint
 
 [macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.22.0) · [Metal lab setup](scripts/compact/README.md#private-auto-mode-with-adaptive-memory-governor) · [QuickCount results](docs/experiments/compact-checkpoint.md) · [Test-only project](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.22.0/quickcount-replay.zip)
@@ -1418,6 +1435,16 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.23 · Qwen4 yeniden başlatma ve aday testi
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.23.0) · [Ölçümler](docs/experiments/compact-fidelity.md) · [Metal kurulumu ve komutlar](scripts/compact/README.md#numerical-parity-and-cold-replay) · [QuickCount kabul testleri](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.23.0/quickcount-replay.zip)
+
+16 GiB M1 Pro’da üç istem için 744.960 puan uyarlanmış referansla birebir eşleşti. İlk tokendan sonra kapatıp açtığımız motor sekiz tokenlık diziyi yeniden üretti. Geri yükleme sonrası istemi tekrar işleme süresi 0 ms oldu. Değiştirilmemiş referans bellek baskısı yüzünden tamamlanamadı. Bu denemede SSD sürümü 172,745 saniye, uyarlanmış referans 71,670 saniye sürdü.
+
+**QuickCount sonucu.** Üçer aday değerlendirilen iki oturumda da doğrulanmış yama çıkmadı. İlkinde üç biçim hatası, kısa görevde iki derleme ve bir biçim hatası görüldü. Hiçbir aday uygulama testlerine veya arayüz kontrolüne ulaşmadı. Kaynak proje değişmedi. Bu model yapılandırmasını gözetimli kullanın.
+
+Metal deneyi ayrı kurulum gerektirir. `--compact-parity` üç girdinin tüm puanlarını, `--compact-replay` kesintisiz üretim ile SSD’den devam eden çıktıyı karşılaştırır. `--compact-quality strict` kısa kod sorusu başarısızsa asıl görevi göndermeden durur. Deney amacıyla `report` kullanılabilir. `--compact-candidates 3` en fazla üç adayı geçici proje kopyalarında dener. `--compact-learn` aynı proje, test, görev ve motorla sınırlı bir deneme geçmişi kullanır. Geçmişi kullanmak istemiyorsanız bunun yerine `--no-project-memory` seçin. Yalnızca güvendiğiniz testleri çalıştırın ve şifrelenmemiş kayıtları proje dışında tutun.
 
 ### MODAI 6.22 · Qwen4 ile SSD kaydından devam
 

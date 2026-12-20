@@ -1,4 +1,4 @@
-# SSD checkpoints and Adaptive Memory Governor · MODAI 6.22 Metal lab
+# Qwen4 numerical parity, replay and candidate tests · MODAI 6.23 Metal lab
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one greedy, text-only slot and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
@@ -42,26 +42,63 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-622-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-623-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 export MODAI_STRATA_PORT=18089
 python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 64
 ```
 
+## Numerical parity and cold replay
+
+Use two separate, trusted builds. Keep the same verified model folder, tokenizer and Metal resources throughout both runs. The 6.23 writer uses the same native protocol and patches as 6.22. The reference uses the upstream window probe with a stand-alone paging adapter. Its expert slots are indexed by expert ID. It keeps upstream dense projection and arithmetic and has no MODAI adaptive expert cache. It still shares the underlying conversion, kernels and quantization with the writer. Never apply both patches to the same checkout.
+
+Set REF to a second clean checkout at the same pinned revision. Make sure its build/metal directory contains exactly the same resources as RUN/staged/metal. Run each diagnostic separately when the Mac is idle. A probe is a local executable, so use only a trusted build.
+
+```bash
+set -e
+cd "$REF"
+test "$(git rev-parse HEAD)" = 1503ce9f3b2b175c7b1feb74c1f2dd5cf58656e2
+git apply --check "$LAB/reference.patch"
+git apply "$LAB/reference.patch"
+FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
+cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-reference -DSTRATA_GEOMETRY=q4_lite
+ninja -j 2 -C build window_probe
+test ! -e build/metal
+cp -R "$RESOURCES" build/metal
+export MODAI_STRATA_CONTROL="$CORE"
+modai --strata-lab "$RUN" --compact-parity "$REF/build/window_probe" --no-internet
+modai --strata-lab "$RUN" --compact-replay --no-internet
+```
+
+Parity measures the next-token logits of three fixed prompts. It requires identical input IDs and exactly 248,320 finite float32 values per row. Any different bit fails the check. The two processes run in sequence. A probe without cooperative pause stops on sustained paging, excessive swap growth or a hard resource limit. A stopped comparison has no passing result.
+
+Replay uses a fresh temporary image for an unrelated one-line language question. It compares one continuous response of up to eight tokens against a new process restored after the first token, including the stop condition and resumed prefill. Both diagnostics use synthetic inputs and do not edit a project. Neither establishes program correctness.
+
+## Candidate checks in Auto Mode
+
+The example below enables an advisory language check, bounded search and optional trial history. For an admission gate use `--compact-quality strict`. This requires one precise response in the target language before the writer sees the task. A valid but unhelpful answer in `report` mode is recorded. Missing protocol receipts always stop execution.
+
+With `--compact-candidates 1` through `3`, each completed proposal must pass a separate project copy with unchanged protected inputs and a full pytest suite. Python receives a syntax check, AppleScript also requires macOS osacompile. The normal write policy, verification and clean delivery remain mandatory. Repeated output, incomplete generations and malformed answers cannot become files. The feedback strategy can prefill an opening Markdown language fence, never an implementation. A Git copy does not sandbox test commands. Only run trusted projects.
+
+`--compact-learn` uses up to 64 recent run records, matching the project, commit, test fingerprints, task, destination and writer identity. It ranks strategies and skips previously rejected source digests. For malformed, looping or exhausted generations it can skip the same greedy prompt before inference. Changing the prompt or its output budget permits a new attempt. Only a completed patch with passing delivery counts as a win. Candidate feedback uses fixed failure categories. General project memory stays off. For isolated runs without reading previous trials replace `--compact-learn` with `--no-project-memory`. Each strategy and prompt uses its own private checkpoint. Up to three images can persist per run. Reruns with different feedback may add files. Use a fresh directory for a different experiment and remove private checkpoints after testing.
+
 ## Private Auto Mode with Adaptive Memory Governor
 
-Use a freshly built **6.22** engine for this path. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
+Use the **6.23** build above or a matching **6.22** engine for this path. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
 
-Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Do not copy the reference solution into the project.
+Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Start with only the committed tests.
 
 ```bash
 export MODAI_STRATA_CONTROL="$CORE"
 # Choose a new, private path outside the project. Keep it unchanged on retry.
-CHECKPOINT="$HOME/.modai-quickcount-622"
+CHECKPOINT="$HOME/.modai-quickcount-623"
 modai --workspace "$PWD" --model strata:qwen4-35b-a3b-compact \
   --auto-mode --mode solo --low-memory --no-internet --allow-write \
-  --trust-project-commands --no-project-memory --no-visual-review \
-  --cycles 1 --max-hours 1 --model-timeout 2400 --num-ctx 2048 \
+  --trust-project-commands --compact-learn --no-visual-review \
+  --compact-candidates 3 --compact-quality report \
+  --cycles 1 --max-hours 1 --model-timeout 1200 --num-ctx 2048 \
   --compact-checkpoint "$CHECKPOINT" --compact-restart-after 1 \
   --strata-lab "$RUN" --compact-create QuickCount.applescript \
   "Create a macOS AppleScript app. Ask for text in a dialog, then show only its word count in a second dialog. Use built-ins. At most four lines."
@@ -73,7 +110,7 @@ Before startup, two consecutive samples must show at least 22% free memory and f
 
 ## Recover an interrupted generation
 
-For normal use, omit `--compact-restart-after` and keep `--compact-checkpoint`. MODAI saves the first output token, then a checkpoint every eight more tokens. The optional restart test changes the first boundary to N (1–8), reaps the private Metal child, clears the transfer file and starts a new child. A response ending before that boundary cannot demonstrate a restart. Both options apply only to the offline solo workflow above. Omitting both leaves the usual volatile session.
+For normal use, omit `--compact-restart-after` and keep `--compact-checkpoint`. MODAI saves the first output token, then a checkpoint every eight more tokens. The optional restart test changes the first boundary to N (1–8), reaps the private Metal child, clears the transfer file and starts a new child. A response ending before that boundary cannot demonstrate a restart. Both options apply only to the offline solo workflow above. For the volatile single response path, also omit candidate search and replace learning with the no-project-memory flag.
 
 If the process exits after a save, rerun the **same command from the same clean project** with the same checkpoint directory. The new run repeats the readiness check, verifies the file, imports it, exports the live state again and compares its digest before continuing. The last output token is the next input. The writer skips prefill of the saved prefix. A matching file suppresses the forced restart on retry. Work after the last committed boundary can be lost. Use the run's `memory_governor.checkpoint` to check saves, restores, verified cells and actual restarts. A restored image alone cannot pass delivery.
 

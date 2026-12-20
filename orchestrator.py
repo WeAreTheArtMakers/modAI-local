@@ -2345,6 +2345,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         try:
             if getattr(self, "compact_checkpoint", None):
                 engine.persist(self.compact_checkpoint, state, self.compact_restart_after, self.event)
+            engine.quality = getattr(self, "compact_quality", None)
+            engine.language = Path(self.compact_create).suffix
+            if getattr(self, "compact_candidates", None):
+                from modai.core.compact_search import CandidateSearch
+                engine.search = CandidateSearch(engine, state, run_dir, self.compact_candidates,
+                                                self.compact_learn, lambda: self._save_state(run_dir, state))
             self._save_state(run_dir, state)
             self.event("score", "Compact · checking memory before Metal startup")
             engine.start(min(self.deadline, time.monotonic() + self.settings.model_timeout_seconds))
@@ -2674,6 +2680,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             harness.compact_create = state["compact_create"]
             harness.coding_tools.only_paths = {harness.compact_create}
             harness.release_for_tests = self.client.compact.close
+            if getattr(self, "compact_candidates", None):
+                harness.compact_search = self.client.compact.search
         if adaptive:
             harness.adaptive_probe = self.resource_probe
             harness.resource_policy = state["resource_policy"]
@@ -5701,6 +5709,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--strata-models", action="store_true", help="List local Strata models (MODAI_STRATA_PORT defaults to 8080)")
     parser.add_argument("--strata-cache-report", metavar="LOG", help="Summarize dense reads in a local Compact Metal lab log")
     parser.add_argument("--strata-lab", metavar="RUN", help="Use an explicitly trusted private Compact Metal build")
+    parser.add_argument("--compact-parity", metavar="PROBE", help="Compare three full logit rows against a separate trusted reference probe")
+    parser.add_argument("--compact-replay", action="store_true", help="Compare continuous and cold-restarted Metal tokens")
+    parser.add_argument("--compact-quality", choices=("strict", "report"), help="Check a small coding task before private generation")
+    parser.add_argument("--compact-candidates", type=int, help="Try 1–3 independently tested Compact proposals")
+    parser.add_argument("--compact-learn", action="store_true", help="Remember scoped checksums and trial outcomes without storing code")
     parser.add_argument("--compact-create", metavar="FILE", help="Generate one new source file under protected tests")
     parser.add_argument("--compact-checkpoint", metavar="DIR", help="Save and resume a private Compact Metal image outside the project")
     parser.add_argument("--compact-restart-after", type=int, metavar="N", help="Restart the private writer after 1–8 tokens and verify its SSD image")
@@ -5789,7 +5802,18 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     explicit_context = args.context_size is not None
     try:
-        if any(x is not None for x in (args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after)):
+        if args.compact_parity is not None or args.compact_replay:
+            from modai.models.fidelity import run_diagnostic
+            allowed = {"strata_lab", "compact_parity", "compact_replay", "no_color", "no_internet", "workspace"}
+            if (not args.strata_lab or (args.compact_parity is not None and args.compact_replay)
+                    or any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed)):
+                raise ValueError("Use --strata-lab RUN with either --compact-parity PROBE or --compact-replay alone")
+            result = run_diagnostic(args.strata_lab, args.compact_parity)
+            print(json.dumps(result, indent=2))
+            return 0 if result["passed"] else 1
+        if args.compact_learn or any(x is not None for x in (
+                args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
+                args.compact_quality, args.compact_candidates)):
             from modai.core.compact_create import validate
             validate(args)
         planner_request = None
@@ -6263,6 +6287,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.compact_create = args.compact_create
         orchestrator.compact_checkpoint = args.compact_checkpoint
         orchestrator.compact_restart_after = args.compact_restart_after
+        orchestrator.compact_quality = args.compact_quality
+        orchestrator.compact_candidates = args.compact_candidates
+        orchestrator.compact_learn = args.compact_learn
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
         orchestrator.counterexamples = args.counterexamples
         orchestrator.independent = args.independent_review

@@ -80,6 +80,12 @@ def check(client, model, record, timeout, *, deadline=None, probe=mac_resource_s
         if (response.error_code or response.tool_calls or response.truncated or response.stop_reason != "stop"
                 or response.content.strip().upper() not in {"OK", "OK."}):
             raise InferencePaused("no complete OK reply")
+        if getattr(client.compact, "quality", None) in ("strict", "report"):
+            from .fidelity import code_check
+            record["phase"] = "code_quality"
+            record["code_quality"] = test = code_check(client.compact, scheduler)
+            if not test["passed"] and client.compact.quality == "strict":
+                raise InferencePaused("coding challenge failed before writer admission")
         record["phase"] = "after"
         settle()
         record.update(status="ready", phase="complete")

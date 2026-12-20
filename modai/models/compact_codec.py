@@ -25,11 +25,11 @@ def main():
                                        meta["special_ids"], normalizer=meta.get("normalizer"))
     data = json.load(sys.stdin)
     if "ids" in data:
-        result = codec.decode(data["ids"], errors="strict")
+        result = codec.decode(data["ids"], errors="replace" if data.get("preview") else "strict")
     else:
         template = ChatTemplate(pack / "chat_template.jinja")
         prompt = template.render(data["messages"], enable_thinking=False)
-        result = codec.encode(prompt, parse_special=True)
+        result = codec.encode(prompt + data.get("prefix", ""), parse_special=True)
     print(json.dumps(result))
 
 

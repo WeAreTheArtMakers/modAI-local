@@ -48,7 +48,7 @@ def ready(pipe, deadline):
     return False
 
 
-def receive(pipe, count, limit, paused, *, allow_save=False):
+def receive(pipe, count, limit, paused, *, allow_save=False, quality_probe=False):
     ids = []
     while True:
         line = pipe.readline(256)
@@ -73,7 +73,11 @@ def receive(pipe, count, limit, paused, *, allow_save=False):
             if all(math.isfinite(t) and t >= 0 for t in (prefill, decode)):
                 metrics = dict(input_tokens=count, output_tokens=len(ids), prefill_ms=prefill, decode_ms=decode)
                 if ids[-1] in EOS and row[-1] == b"stop":
+                    if allow_save:
+                        metrics["stop_id"] = ids[-1]
                     return ids[:-1], metrics
+                if quality_probe and row[-1] == b"length" and len(ids) == limit and ids[-1] not in EOS:
+                    return [], dict(metrics, incomplete=True)
                 if allow_save and row[-1] == b"saved" and len(ids) == limit and ids[-1] not in EOS:
                     return ids, dict(metrics, saved=True)
         break
@@ -81,6 +85,9 @@ def receive(pipe, count, limit, paused, *, allow_save=False):
 
 
 class CompactEngine:
+    candidate = None
+    quality_probe = False
+
     def __init__(self, lab, record):
         self.lab = Path(lab)
         self.record = record
@@ -204,7 +211,13 @@ class CompactEngine:
         if (len(messages) != 1 or messages[0].get("role") != "user"
                 or any(mark in messages[0]["content"] for mark in ("<|", "<think", "</think", "<tool_call"))):
             raise ValueError("Compact creation expects one plain user message")
-        ids = codec(self.control, self.pack, {"messages": messages})
+        prefix = ""
+        if self.candidate == "feedback":
+            prefix = "```" + LANGUAGES[self.language] + "\n"
+        request = {"messages": messages}
+        if prefix:
+            request["prefix"] = prefix
+        ids = codec(self.control, self.pack, request)
         if not 2 <= len(ids) <= 2048 - limit or not 1 <= limit <= 256:
             raise InferencePaused("Compact request exceeds the private slot budget")
         if not self.governor.settle(time.monotonic() + 90, self.stopped) or self.stopped.is_set():
@@ -213,10 +226,11 @@ class CompactEngine:
             result, metrics = self._durable(ids, limit)
         else:
             result, metrics = self._segment("GEN", ids, limit)
-        text = codec(self.control, self.pack, {"ids": result})
+        text = prefix + codec(self.control, self.pack, {"ids": result}) if result else ""
+        self.candidate_error = metrics.get("rejected")
         metrics["reply_sha256"] = hashlib.sha256(text.encode()).hexdigest()
         self.record.setdefault("generations", []).append(metrics)
-        return text, {"prompt_tokens": len(ids), "completion_tokens": len(result) + 1}
+        return text, {"prompt_tokens": len(ids), "completion_tokens": metrics.get("output_tokens", len(result) + 1)}
 
     def _segment(self, verb, ids, limit):
         if self.stopped.is_set():
@@ -225,7 +239,8 @@ class CompactEngine:
         self.send(f"{verb} {limit} " + ",".join(map(str, ids)))
         self.active.set()
         try:
-            return receive(self.process.stdout, len(ids), limit, self.paused, allow_save=verb != "GEN")
+            return receive(self.process.stdout, len(ids), limit, self.paused, allow_save=verb != "GEN",
+                           quality_probe=self.quality_probe)
         finally:
             self.active.clear()
 
@@ -237,6 +252,14 @@ class CompactEngine:
         self.receipt["restores"] += 1
         self.receipt.update(verified_cells=cells, image_sha256=digest.hex())
         self.event("score", f"Compact · restored and compared {cells} cells · no writer prefill replay")
+
+    def _prose(self, outputs):
+        # Only inspect an early prefix. A preview can end inside a UTF-8 sequence.
+        start = codec(self.control, self.pack, {"ids": outputs[:8], "preview": True}).lstrip().lower()
+        return start.replace("’", "'").startswith((
+            "the user ", "the user'", "the request ", "here is ", "the task ", "this request ",
+            "the following ", "here's ", "i cannot ", "i can't ", "i'm sorry", "i don't ",
+        ))
 
     def _durable(self, ids, limit):
         from .window_store import identity
@@ -253,6 +276,9 @@ class CompactEngine:
             self._restore(len(ids) + len(outputs) - 1, digest)
             self.receipt["saved_tokens"] = len(outputs)
         metrics = dict(input_tokens=len(ids), resumed_tokens=len(outputs), prefill_ms=0, decode_ms=0)
+        checked = not self.candidate or len(outputs) >= 8
+        if self.candidate and checked and self._prose(outputs):
+            return [], dict(metrics, rejected="format", output_tokens=0)
         restart = self.restart_after if not outputs else None
         while len(outputs) < limit:
             # Preserve expensive prefill even if the first decode interval times out.
@@ -269,7 +295,13 @@ class CompactEngine:
                 break
             if repeated_suffix(outputs):
                 self.receipt["repetition_at"] = len(outputs)
+                if self.candidate:
+                    return [], dict(metrics, rejected="repetition", output_tokens=len(outputs))
                 raise InferencePaused("Compact generation is repeating. Rephrase the task and use a new checkpoint directory.")
+            if not checked and len(outputs) >= 8:
+                checked = True
+                if self._prose(outputs):
+                    return [], dict(metrics, rejected="format", output_tokens=len(outputs))
             size = self.store.save(key, outputs)
             self.receipt["saves"] += 1
             self.receipt.update(saved_tokens=len(outputs), bytes=size)
@@ -287,6 +319,10 @@ class CompactEngine:
                     raise InferencePaused("Checkpoint prefix mismatch")
                 self._restore(len(ids) + len(saved) - 1, digest)
                 restart = None
+                if self.candidate:
+                    self.restart_after = None
             if not self.governor.settle(time.monotonic() + 90, self.stopped):
                 break
+        if self.candidate and len(outputs) == limit and not self.stopped.is_set():
+            return [], dict(metrics, rejected="limit", output_tokens=len(outputs))
         raise InferencePaused("No complete reply within Compact budget. Checkpoint retained.")
