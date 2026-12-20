@@ -32,9 +32,21 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
-## MODAI 6.15.0 · A large planner and a small local writer
+## MODAI 6.15.1 · A large planner and a small local writer
 
-[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.15.0) · [Native build, measurements and limitations](docs/experiments/predictive-rotation.md)
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.15.1) · [Native build, measurements and limitations](docs/experiments/predictive-rotation.md)
+
+**Start with one writer on a busy Mac.** On a four-test fixture extracted from MODAI, Qwen2.5 Coder 1.5B produced a two-line fix with one local call and 145 tokens. Protected tests and clean replay passed. We specified the file, function and insertion line. In [four separate paired trials](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.15.0/rotation-results.json) on full project copies, memory pressure prevented a complete 35B strategy every time. No two-model patch was delivered.
+
+For a trusted Git project, set `WRITER` to the local GGUF path. Use `--no-project-memory` only for an isolated comparison. In that mode a first, tightly scoped Python insertion can use the compact prompt with a single offline GGUF at up to 4,096 tokens. Project instructions, pending steering or an ambiguous insertion disable this shortcut.
+
+```bash
+modai --auto-mode --mode solo --gguf "$WRITER" --low-memory --num-ctx 2048 \
+  --no-internet --allow-write --trust-project-commands --no-project-memory \
+  "Edit only src/cart.py. In total(items) insert before line 12 a guard for missing items."
+```
+
+Adapt the example to an existing function and failing test. If a standalone low-memory GGUF run pauses with `Context budget exhausted`, repeat the command with the same writer, replace the task and `--no-project-memory` with `--resume RUN_ID` and raise `--num-ctx` to 4096. Live resource limits, SSD and planner profiles, calibration and pressure recovery keep their limits. The editor also checks tab-indented changes to valid Python for indentation errors before writing.
 
 On an Apple Silicon Mac, register a folder with `modai storage add "/Volumes/Drive/Models"` or provide full paths. Use a trusted Git project. The following command lets MODAI run project tests and write to an isolated copy. It needs a compatible SSD-capable llama.cpp server and matching fit tool.
 
@@ -1286,9 +1298,18 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
-### MODAI 6.15.0 · Büyük model planlar, küçük model kodu yazar
+### MODAI 6.15.1 · Büyük model planlar, küçük model kodu yazar
 
-[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.15.0) · [Deney, kurulum ve sınırlamalar](docs/experiments/predictive-rotation.md)
+[Mac için indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.15.1) · [Deney, kurulum ve sınırlamalar](docs/experiments/predictive-rotation.md)
+
+**Yoğun bir Mac’te tek küçük modelle başla.** MODAI’den ayrılan dört testlik örnekte dosya, işlev ve satırı belirttik. Qwen2.5 Coder 1.5B tek çağrı ve 145 yerel token ile iki satır ekledi. Korumalı testler ve temiz kopyada doğrulama geçti. Tam depo kopyalarında iki modelle yapılan [dört denemede](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.15.0/rotation-results.json) 35B planı tamamlanamadı. Bu koşullarda iki modelin birlikte doğrulanmış teslimi yok.
+
+Tek GGUF ile düşük bellek modunda bağlam dolarsa aynı model ve proje için aşağıdaki komutu kullan. `RUN_ID` yerine kayıtlı oturum kimliğini yaz. Yalnızca güvendiğin projelerin komutlarına izin ver. Canlı kaynak, kalibrasyon, SSD ve planlayıcı sınırları geçerliliğini korur.
+
+```bash
+modai --auto-mode --mode solo --gguf "$WRITER" --low-memory --num-ctx 4096 \
+  --no-internet --allow-write --trust-project-commands --resume RUN_ID
+```
 
 Apple Silicon Mac'te uyumlu llama.cpp sunucusu ile eşleşen fit aracını kullanın. Model klasörlerini kaydedin. Aşağıdaki örnekte `PLANNER` büyük modelin ilk GGUF dosyası, `WRITER` farklı bir küçük modeldir. Komut izole bir kopyada kodu değiştirebilir ve testleri çalıştırabilir. Yalnızca güvendiğiniz depolarda kullanın.
 

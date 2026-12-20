@@ -95,5 +95,6 @@ def test_small_window_measures_the_actual_insertion_and_runs_pytest(tmp_path):
     h.focus_local = h.ssd_focused = True
     result = h.run()
     assert result.status == "completed", result.final
+    assert result.final == "Insertion passed protected tests."
     assert runtime.generate.call_count == 1
     assert "if value is None" in (project / "x.py").read_text()
