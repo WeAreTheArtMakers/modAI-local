@@ -1,4 +1,6 @@
 // MODAI optional host-side policy for llama.cpp b13513. MIT, Baran Güleşen.
+#include <cmath>
+
 // Each top route learns four frequent followers on the next token of the same
 // layer. No weight copies, additional slots, modified logits or model inputs.
 struct modai_predictor {

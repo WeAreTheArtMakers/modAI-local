@@ -59,6 +59,8 @@ modai --expert-history argv
 
 SSD offload still needs RAM. The 10.37 GB Agent Q4_K_M is a community derivative of DeepSeek Coder V2 Lite. The [experiment](docs/experiments/expert639.md) separates measured live generation from cache simulation.
 
+On a 16 GiB M1 Pro, one offline task went from 537 s in 6.38 to 230 s in 6.39 with identical verified code. The generation process read 27.5% more bytes. Both versions needed a missing import repaired. [Try the two verified programs](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.39.0/deepseek-examples.zip) and run `python3 verify.py` in the extracted folder.
+
 ## MODAI 6.38 · Resume local coding with a saved prompt
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.38.0) · [Setup, measurements and limitations](docs/experiments/residency638.md) · [Türkçe](#638--model-kitaplığı-ve-görev-kurtarma)
@@ -1752,6 +1754,8 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
 
 ### 6.39 · SSD ve uzman önbelleği
+
+16 GiB M1 Pro ve dahili SSD ile yaptığımız tek karşılaştırmada doğrulanmış teslim 537 saniyeden 230 saniyeye indi. Kod üretiminde süreç %27,5 daha fazla veri okudu. İki sürüm de eksik bir içe aktarmayı düzelterek aynı sonucu verdi. [İki örneği indirip](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.39.0/deepseek-examples.zip) açtığın klasörde `python3 verify.py` ile 16 kontrolü çalıştırabilirsin.
 
 [macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.39.0) · [Kurulum ve deney yöntemi](docs/experiments/expert639.md) · [Deney verisi](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.39.0/results.json)
 

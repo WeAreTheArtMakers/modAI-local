@@ -23,6 +23,23 @@ The first Q4 trace exposed two independent banks with 9 and 11 slots at 128 MiB.
 
 MODAI examines distinct per-layer expert byte widths during index parsing. This gives a conservative lower bound for the bytes required across incompatible banks. Here that bound is 132 MiB for a pair. When it exceeds the chosen budget, predictive DeepSeek prefill uses one token per microbatch. The expert budget, context size and routing decisions stay unchanged. Equal-size but incompatible layouts may still need additional space. The trace is the runtime check.
 
+## What we observed
+
+On an M1 Pro with 16 GiB of unified memory and the internal SSD, offline Auto Mode built a distinct-argument counter from a specification. Both releases used the same clean Git base, model, 1,024-token context, 128 MiB expert budget and live calibration. Both generated 19 tokens from 81 input tokens. Both needed MODAI's execution check to repair a missing `import sys`. The resulting programs were byte-identical and passed four public and four withheld cases each.
+
+| Measurement | 6.38 | 6.39 |
+| --- | ---: | ---: |
+| Start to verified delivery | 536.99 s | 230.30 s |
+| First content in coding call | 371.00 s | 83.51 s |
+| Coding call | 388.64 s | 102.80 s |
+| Coding call process reads | 65.10 GB | 83.01 GB |
+| Worker RSS at end of coding call | 1,308 MB | 146 MB |
+| Warm GGUF index inspection, median of eight | 294.90 ms | 80.70 ms |
+
+The coding call read **27.5% more** bytes even though elapsed time to delivery fell by 57.1%. RSS is one sample, not peak or total memory. Host pressure varied. This is one live run per condition, with no removable card benchmark. An intermediate two-token build hit the task deadline after 575.51 seconds. It produced no patch. The timeout prompted the bank check above.
+
+On the successful 6.39 trace, replay matched all 4,132 recorded batches. On those same 24,792 requests, the simulated 6.38 policy hit 382 times and 6.39 hit 524 times. This small absolute difference cannot explain the full live speedup. On a second task, summing argument lengths, MODAI reused calibration and held the automatic budget at 128 MiB after earlier pressure. It passed all eight checks in 116.17 seconds without a repair. [Download both programs and run the independent checks](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.39.0/deepseek-examples.zip) with `python3 verify.py` in the extracted folder.
+
 ## Setup
 
 Install the macOS release and obtain the model separately. Check the publisher, license, file size and digest. Only use trusted model files and project commands. The worker build needs an Apple Silicon Mac, Python 3.12 with pytest, Xcode command line tools, CMake and Ninja. Use a fresh destination. The builder downloads pinned llama.cpp b13513 source, verifies its digest, instruments the host cache and builds a separate replay executable. It runs 19 small native checks before installing the worker.
