@@ -1,4 +1,4 @@
-# Qwen4 conversion audit, ranked decoding and SSD reads · MODAI 6.24 Metal lab
+# Qwen4 independent projection and sequential local writers · MODAI 6.25 Metal lab
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one text-only slot with optional constrained greedy decoding and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
@@ -42,7 +42,7 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-624-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-625-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 export MODAI_STRATA_PORT=18089
 python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 64
@@ -72,9 +72,32 @@ modai --strata-lab "$RUN" --compact-integrity \
 
 Check `passed` and `rebuild_compared` separately. The default audit checks pinned inputs and selected conversion operations across all 40 layers. Only the additional comparison checks both full GGUF digests. Neither establishes the quality of the original weights. See the [measurement record](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.24.0/docs/experiments/conversion-integrity.md).
 
+## Independent inference checks
+
+Use the fresh 6.25 build, its matching control Python with NumPy and GGUF, and immutable model files. Run the conversion audit first. Keep the Mac idle. The CPU comparison can read another 540 MB of output weights after the Metal probe exits. The temporary activation file is restricted to this diagnostic. Normal Auto Mode does not create it.
+
+```bash
+export MODAI_STRATA_CONTROL="$CORE"
+modai --strata-lab "$RUN" --compact-independent --compact-ssd --no-internet
+```
+
+A pass with `full_forward` set to `null` covers the output projection only. CPU arithmetic reuses Metal's incoming hidden states. To compare against a separate engine, export three public synthetic prompts as comma-separated token IDs, one sequence per line. The output path must be new and absolute.
+
+```bash
+modai --strata-lab "$RUN" --compact-export-inputs "$HOME/modai-625-inputs.txt" --no-internet
+```
+
+Use your trusted reference runtime to compute next-token logits for those exact IDs with the same vocabulary and compatible weights. Create a directory at an absolute path `ROWS` containing `logits.f32` (three consecutive rows of 248,320 little-endian float32 scores, with no header) and a `record.json` object. Set `model` to `Qwen4-35B-A3B`, `input_sha256` to the exported file digest, `logits_sha256` to the score file digest and `engine_sha256` to the reference executable digest. Use lowercase hexadecimal. MODAI reads files only. The operator must verify their provenance and the reference's independence. A different build digest alone cannot establish independence.
+
+```bash
+modai --strata-lab "$RUN" --compact-independent --compact-reference-rows "$ROWS" --compact-ssd --no-internet
+```
+
+Both comparisons require finite values, matching top tokens, maximum absolute error of 0.002 or less and RMSE of 0.0002 or less on every row. Keep the older bit-exact parity diagnostic for matching implementations. A materially different quantization may also cause disagreement.
+
 ## Numerical parity and cold replay
 
-Use two separate, trusted builds. Keep the same verified model folder, tokenizer and Metal resources throughout both runs. Build the 6.24 writer with ranked.hpp and solo.inc from this kit. An older engine cannot negotiate ranked tokens. The reference uses the upstream window probe with a stand-alone paging adapter. Its expert slots are indexed by expert ID. It keeps upstream dense projection and arithmetic and has no MODAI adaptive expert cache. It still shares the underlying conversion, kernels and quantization with the writer. Never apply both patches to the same checkout.
+Use two separate, trusted builds. Keep the same verified model folder, tokenizer and Metal resources throughout both runs. Build the 6.25 writer with all the headers and solo.inc from this kit. The CPU check requires head_trace.hpp. An older engine cannot negotiate ranked tokens. The reference uses the upstream window probe with a stand-alone paging adapter. Its expert slots are indexed by expert ID. It keeps upstream dense projection and arithmetic and has no MODAI adaptive expert cache. It still shares the underlying conversion, kernels and quantization with the writer. Never apply both patches to the same checkout.
 
 Set REF to a second clean checkout at the same pinned revision. Make sure its build/metal directory contains exactly the same resources as RUN/staged/metal. Run each diagnostic separately when the Mac is idle. A probe is a local executable, so use only a trusted build.
 
@@ -114,16 +137,30 @@ With `--compact-candidates 1` through `3`, each completed proposal must pass a s
 - `--compact-ssd` prioritizes recurring dense blocks by observed bytes per slot in the preceding pass. When the pacer permits it, the engine can ask macOS to read ahead one familiar block in the next group. Checked reads remain mandatory on a miss. Use `modai --strata-cache-report "$RUN/native.log"` to inspect logical reads and advice counts. An accepted hint cannot prove a physical read or a speedup.
 - The example uses Qwen alone. For a separate multi-model experiment, add `--compact-handoff /absolute/path/to/writer.gguf` only if you want a second local model. It needs a current passing `--calibrate` writer profile on this machine, the same GGUF, sufficient headroom and llama-server. After the bounded candidate plan fails in a clean isolated project, MODAI releases Metal before allowing one draft. It cannot override a readiness failure. The same tests and delivery checks apply.
 
+## Sequential local writers
+
+First run the primary-only example below. To opt into a smaller second model, set `SMALL` to one absolute local GGUF path and calibrate it with llama.cpp installed. A CPU-only example follows.
+
+```bash
+modai --calibrate --calibration-model "llamacpp:$SMALL" --calibration-contexts 4096 --calibration-layers 0 --no-internet
+```
+
+Add `--compact-orchestra "$SMALL"` to the primary-only example with `--compact-quality report`, `--compact-learn`, a candidate count and a new checkpoint directory. Do not combine it with `--compact-handoff`. Calibration must qualify for structured drafts or native writing on this machine and model within 30 days. A missing profile, active pressure or changes to project inputs can stop the attempt.
+
+The controller can release Metal after a failed advisory language check and one rejected primary attempt. If an identical project, task, writer, grammar and test set already produced three recorded dead ends and failed the advisory check, the controller can skip Metal startup entirely. This requires explicit permission for the second writer. It records the skip separately from a successful readiness check. The local GGUF must independently pass resource and calibration checks. It produces at most two JSON drafts, with no direct tool authority. Every new draft must pass normal project and delivery checks.
+
+With `--compact-learn --compact-grammar`, the primary detects short cycles, task echoes and recent rejected token fingerprints. Same-project verified successes can break ties between strategies. For a secondary retry MODAI can use failure categories, test names, a compiler line number, up to six short positive text constraints from unchanged failing tests and the writer's own recent draft. Project memory stores fingerprints and outcomes instead of source text for this feature. The offline model can still generate invalid code. See the [6.25 measurements](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.25.0/docs/experiments/independent-inference.md).
+
 ## Private Auto Mode with Adaptive Memory Governor
 
-Use the **6.24** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
+Use the **6.25** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
 
 Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Start with only the committed tests.
 
 ```bash
 export MODAI_STRATA_CONTROL="$CORE"
 # Choose a new, private path outside the project. Keep it unchanged on retry.
-CHECKPOINT="$HOME/.modai-quickcount-624"
+CHECKPOINT="$HOME/.modai-quickcount-625"
 modai --workspace "$PWD" --model strata:qwen4-35b-a3b-compact \
   --auto-mode --mode solo --low-memory --no-internet --allow-write \
   --trust-project-commands --compact-learn --no-visual-review \

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 import hashlib
 from pathlib import Path
 import re
@@ -27,8 +28,25 @@ def check_deadline(harness):
         raise InferencePaused("Compact candidate cancelled before delivery")
 
 
+def syntax_hint(source, suffix, stderr):
+    """Report a bounded location, never raw diagnostics or compiler paths."""
+    # osacompile can report just a line number or a character range.
+    # swiftc reports a line and column.
+    message = stderr[:2048].decode(errors="replace")
+    match = re.search(r":(\d{1,6}):(?:(\d{1,6}):|[ \t])", message)
+    if not match:
+        return {}
+    value = int(match[1])
+    if suffix == ".applescript" and match[2] is not None:
+        if value > len(source):
+            return {}
+        value = source.count("\n", 0, value) + 1
+    return {"line": value} if 1 <= value <= source.count("\n")+1 else {}
+
+
 def evaluate(harness, source):
     """Run only user-authorized project checks in a fresh copy. Emit no raw diagnostics."""
+    harness.compact_diagnostic = {}
     protected = harness.coding_tools.protected
     if not protected or not harness.allow_project_commands:
         raise InferencePaused("Candidate checks require protected tests and explicit trust")
@@ -53,7 +71,9 @@ def evaluate(harness, source):
         if path.suffix == ".py":
             try:
                 ast.parse(source)
-            except SyntaxError:
+            except SyntaxError as exc:
+                if exc.lineno:
+                    harness.compact_diagnostic = {"line": exc.lineno}
                 return "syntax", []
         elif path.suffix in {".applescript", ".swift"}:
             if path.suffix == ".swift":
@@ -64,10 +84,11 @@ def evaluate(harness, source):
             else:
                 command = ["/usr/bin/osacompile", "-o", directory / "check.scpt", path]
             compiled = subprocess.run(command, cwd=root, timeout=15, stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             if compiled.returncode < 0:
                 raise InferencePaused("Candidate compiler was interrupted")
             if compiled.returncode:
+                harness.compact_diagnostic = syntax_hint(source, path.suffix, compiled.stderr)
                 return "syntax", []
         check_deadline(harness)
         verifier = ProjectVerifier(root, harness.task, tools.bash, privacy_profile=harness.privacy_profile,
@@ -88,18 +109,28 @@ def evaluate(harness, source):
 
 
 class CandidateSearch:
+    orchestra = False
+    skip_primary = False
+
     def __init__(self, engine, state, run_dir, count, learn, persist):
         self.engine, self.persist = engine, persist
         self.state, self.handoff = state, None
-        plan = {"search": 2, "grammar": getattr(getattr(engine, "guide", None), "version", None)}
-        scope = compact_scope(state, identity(engine, plan, [], 256))
-        self.history = state["compact_experience"] = dict(scope=scope, learn=learn, trials=[])
+        plan = {"search": 3, "grammar": getattr(getattr(engine, "guide", None), "version", None)}
+        writer = identity(engine, plan, [], 256)
+        scope = compact_scope(state, writer)
+        project_key = compact_scope(dict(state, task="", compact_create=engine.language), writer)
+        self.history = state["compact_experience"] = dict(scope=scope, learn=learn, trials=[], project_key=project_key)
+        self.traces, prior, routes = set(), Counter(), set()
+        self.lessons = []
         strategies = ["direct", "concise", "feedback"]
         self.rejected, self.declined = set(), {}
         if learn:
-            failures, verified, self.rejected = compact_history(run_dir.parent, run_dir, scope, self.declined)
-            strategies.sort(key=lambda k: (-verified[k], failures[k]))
+            failures, verified, self.rejected = compact_history(
+                run_dir.parent, run_dir, scope, self.declined, self.traces, project_key, prior, routes, self.lessons)
+            strategies.sort(key=lambda k: (-verified[k], failures[k], -prior[k]))
+            self.history.update(known_signatures=len(self.traces), failed_drafts=len(self.lessons), verified_strategy_counts=dict(prior))
         self.plan = strategies[:count]
+        self.exhausted = "exhausted" in routes and not any(verified.values()) if learn else False
 
     def prompt(self, strategy, original, harness):
         if strategy == "direct":
@@ -118,9 +149,16 @@ class CandidateSearch:
 
     def choose(self, harness, original, limit):
         engine = self.engine
+        if self.skip_primary and self.orchestra and self.handoff and self.exhausted:
+            from .compact_handoff import run
+            return run(self, harness, original, limit)
         done = len(self.history["trials"])
         for index, strategy in enumerate(self.plan[done:], done):
             check_deadline(harness)
+            if self.orchestra and index:
+                from .compact_orchestra import switch_early
+                if switch_early(self):
+                    break
             prompt = self.prompt(strategy, original, harness)
             # A different prompt must never consume another candidate's KV.
             content = prompt[0]["content"].encode()
@@ -134,6 +172,10 @@ class CandidateSearch:
             key = hashlib.sha256(content).hexdigest()[:16]
             engine.store.path = engine.store.path.with_name(f"{strategy}-{key}.bin")
             engine.candidate, engine.candidate_error = strategy, None
+            progress = None
+            if self.history["learn"] and getattr(engine, "guide", None):
+                from modai.models.execution import Progress
+                progress = engine.guide.progress = Progress(harness.task, engine.language, self.traces)
             engine.event("score", f"Compact · candidate {index + 1}/{len(self.plan)} · {strategy}")
             start = time.monotonic()
             try:
@@ -143,11 +185,18 @@ class CandidateSearch:
                                                     stream_override=False, think_override=False)
             finally:
                 engine.candidate = None
+                if progress:
+                    engine.guide.progress = None
             check_deadline(harness)
             if (response.error_code not in (None, "EMPTY_VISIBLE_MODEL_RESPONSE")
                     or response.stop_reason != "stop" or response.truncated):
                 raise InferencePaused("Candidate transport incomplete")
             trial = dict(strategy=strategy, prompt_sha256=prompt_key, result=engine.candidate_error or "format")
+            if progress and progress.stop and engine.candidate_error == "grammar":
+                trial.update(result=progress.stop, rejected_at=len(progress.ids))
+                if progress.signature:
+                    trial["signature"] = progress.signature
+                    self.traces.add(progress.signature)
             if not engine.candidate_error and project(response, harness.workspace, harness.compact_create):
                 content = response.tool_calls[0].arguments["content"]
                 digest = trial["digest"] = hashlib.sha256(content.encode()).hexdigest()
