@@ -159,7 +159,7 @@ def test_cpu_cold_and_warm_without_model(tmp_path, monkeypatch):
         assert git(repo, "status", "--porcelain") == b""
 
 
-@pytest.mark.parametrize("mode", ["auto", "strict", "model", "miss"])
+@pytest.mark.parametrize("mode", ["auto", "strict", "model", "miss", "adaptive"])
 def test_adaptive_routes_and_mandatory_probe(tmp_path, monkeypatch, mode):
     repo, runs = repo_for_run(tmp_path, monkeypatch)
     monkeypatch.setattr(compact_search, "identity", lambda *a: "build")
@@ -185,15 +185,21 @@ def test_adaptive_routes_and_mandatory_probe(tmp_path, monkeypatch, mode):
                 raise ValueError("bounded miss")
             return real(*args, **kwargs)
         monkeypatch.setattr(synth, "build", no_cpu)
-    args = [*BASE, *LAB, "--adaptive-solver", "model" if mode == "model" else "auto"]
-    if mode == "strict":
-        args.extend(["--compact-quality", "strict"])
+    args = [*BASE, *LAB, "--adaptive-solver", "model" if mode in ("model", "adaptive") else "auto"]
+    if mode in ("strict", "adaptive"):
+        args.extend(["--compact-quality", mode])
     assert orchestrator.main(["--workspace", str(repo), *args]) == 0
     state = json.loads(next(runs.glob("*/state.json")).read_bytes())
     assert state["delivery"]["verdict"] == "PASS"
     assert engine.start.call_count == (0 if mode == "auto" else 1)
     assert [t["strategy"] for t in state["compact_experience"]["trials"]] == {
-        "auto": ["cpu"], "model": ["functions"], "strict": ["functions"], "miss": ["cpu", "functions"]}[mode]
+        "auto": ["cpu"], "model": ["functions"], "strict": ["functions"], "miss": ["cpu", "functions"],
+        "adaptive": ["functions"]}[mode]
+    if mode == "adaptive":
+        gate = state["inference_readiness"]
+        assert gate["code_quality"]["status"] == "not_applicable" and gate["quality_seconds"] == 0
+        assert gate["ranking_probe"] == dict(status="verified", echoed=2, expected=2)
+        assert engine.generate.call_count == 2
 
 
 def test_shipped_storage_kit(tmp_path):

@@ -2345,7 +2345,12 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         target = self.compact_create
         if getattr(self, "compact_functions", False):
             from modai.core.function_synthesis import discover
-            specs = discover(get_workspace(), state.get("test_baseline"))
+            contracts = getattr(self, "compact_contracts", None)
+            specs = discover(get_workspace(), state.get("test_baseline"), contracts)
+            if contracts:
+                state["compact_contracts"] = contracts
+            if specs[0].text and (not getattr(self, "adaptive_solver", None) or self.compact_candidates != 1):
+                raise ValueError("Text transforms require --adaptive-solver and one candidate")
             target = specs[0].path
             state["compact_targets"] = [spec.path for spec in specs]
         if (resume or not isinstance(self.client, StrataClient) or self.settings.model != MODEL
@@ -5793,14 +5798,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--compact-ssd", action="store_true", help="Learn dense read priorities and issue bounded next-layer hints")
     parser.add_argument("--compact-parity", metavar="PROBE", help="Compare three full logit rows against a separate trusted reference probe")
     parser.add_argument("--compact-replay", action="store_true", help="Compare continuous and cold-restarted Metal tokens")
-    parser.add_argument("--compact-quality", choices=("strict", "report"), help="Check a small coding task before private generation")
+    parser.add_argument("--compact-quality", choices=("strict", "report", "adaptive"),
+                        help="Check coding quality, or validate live operation ranks in adaptive mode")
     parser.add_argument("--compact-candidates", type=int, help="Try 1–3 independently tested Compact proposals")
     parser.add_argument("--compact-refresh", action="store_true", help="Remeasure the advisory Compact coding probe and refresh its local evidence")
     parser.add_argument("--compact-learn", action="store_true", help="Remember scoped checksums and trial outcomes without storing code")
     parser.add_argument("--adaptive-solver", choices=("auto", "cpu", "model"),
                         help="For Compact functions, try local search first, use only CPU, or require model ranks")
+    parser.add_argument("--compact-contracts", metavar="tests/test_file.py",
+                        help="Select a protected file for discovery only. All tests still run.")
     parser.add_argument("--compact-functions", action="store_true",
-                        help="Build 2–5 new Python modules from protected integer examples in Compact Auto Mode")
+                        help="Build 2–5 new Python modules from protected integer or text examples in Compact Auto Mode")
     parser.add_argument("--compact-create", metavar="FILE", help="Generate one new source file under protected tests")
     parser.add_argument("--compact-checkpoint", metavar="DIR", help="Save and resume a private Compact Metal image outside the project")
     parser.add_argument("--compact-restart-after", type=int, metavar="N", help="Restart the private writer after 1–8 tokens and verify its SSD image")
@@ -5925,7 +5933,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
-        if args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
+        if args.compact_contracts is not None or args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
                 args.compact_quality, args.compact_candidates, args.compact_handoff, args.compact_orchestra)):
             from modai.core.compact_create import validate
@@ -6400,6 +6408,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.strata_lab = args.strata_lab
         orchestrator.adaptive_solver = args.adaptive_solver
         orchestrator.compact_functions = args.compact_functions
+        orchestrator.compact_contracts = args.compact_contracts
         orchestrator.compact_create = args.compact_create
         orchestrator.compact_checkpoint = args.compact_checkpoint
         orchestrator.compact_restart_after = args.compact_restart_after

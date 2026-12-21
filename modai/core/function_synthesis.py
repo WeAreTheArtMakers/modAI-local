@@ -1,4 +1,4 @@
-"""Synthesize small integer functions from protected examples, without executing model text."""
+"""Synthesize bounded Python functions from protected examples, without executing model text."""
 from __future__ import annotations
 
 import ast
@@ -18,6 +18,10 @@ class Contract:
     name: str
     params: tuple[str, ...]
     examples: tuple
+
+    @property
+    def text(self):
+        return type(self.examples[0][1]) is str
 
     @property
     def path(self):
@@ -42,13 +46,23 @@ def integer(node):
     raise ValueError("Compact examples require bounded integer literals")
 
 
-def discover(root, protected):
+def literal(node):
+    if isinstance(node, ast.Constant) and type(node.value) is str:
+        if len(node.value.encode("utf8")) > 1024:
+            raise ValueError("Text example exceeds 1024 bytes")
+        return node.value
+    return integer(node)
+
+
+def discover(root, protected, contracts=None):
     """Only top-level imports and direct assertions in pytest functions define contracts."""
     if not protected or integrity(root, protected).verdict != "PASS":
         raise ValueError("Compact functions need intact protected tests")
     entries = {}
     total = 0
-    for path in sorted(protected):
+    if contracts is not None and contracts not in protected:
+        raise ValueError("Select a protected pytest file relative to the workspace")
+    for path in sorted(protected) if contracts is None else [contracts]:
         if not path.endswith(".py") or not path.split("/")[-1].startswith("test_"):
             continue
         total += (root / path).stat().st_size
@@ -85,15 +99,21 @@ def discover(root, protected):
                 owner, names, cases = entries.setdefault(name, (module, params, {}))
                 if name in params or module != owner or set(params) != set(names):
                     raise ValueError("Inconsistent function signature")
-                inputs = {arg.arg: integer(arg.value) for arg in call.keywords}
+                inputs = {arg.arg: literal(arg.value) for arg in call.keywords}
                 key = tuple(inputs[p] for p in names)
-                output = integer(cmp.comparators[0])
+                output = literal(cmp.comparators[0])
+                if (any(type(v) is not type(output) for v in key)
+                        or isinstance(output, str) and len(key) != 1
+                        or cases and type(next(iter(cases.values()))) is not type(output)):
+                    raise ValueError("Use integers or a single string argument with a string result")
                 if cases.setdefault(key, output) != output or len(cases) > 32:
                     raise ValueError("Conflicting or excessive examples")
     specs = sorted((Contract(module, name, params, tuple(cases.items()))
                     for name, (module, params, cases) in entries.items()), key=lambda s: len(s.params))
     if not 2 <= len(specs) <= 5 or len({s.module.lower() for s in specs}) != len(specs):
         raise ValueError("Expected two to five distinct new modules, each with one function")
+    if any(s.text != specs[0].text for s in specs):
+        raise ValueError("Use a single contract domain per run")
     for s in specs:
         target = root / s.path
         if (len(s.examples) < 3 or target.exists() or target.is_symlink()
@@ -205,6 +225,11 @@ def infer(spec, solved, ranking, tick, stats):
 
 def build(specs, tick, records, *, ranks=None, draft=None, hints=None, recipes=None):
     """Generate new modules from checked ASTs. No raw model statement reaches a file."""
+    if specs and specs[0].text:
+        if draft is not None or hints is None:
+            raise ValueError("Text transforms require ranked or deterministic search")
+        from .transform_solver import build_transforms
+        return build_transforms(specs, tick, records, ranks, hints, recipes)
     functions = {}
     if draft is not None:
         tree = ast.parse(draft.strip())

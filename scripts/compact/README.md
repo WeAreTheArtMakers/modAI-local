@@ -1,6 +1,12 @@
-# Adaptive Solver and Qwen4 · MODAI 6.29 Metal lab
+# Adaptive Model Readiness and Qwen4 · MODAI 6.30 Metal lab
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one text-only slot with optional constrained greedy decoding and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
+
+## Read a run summary
+
+From this toolkit directory, run `python3 run_report.py /path/to/state.json`. Give multiple paths to emit one JSON line per valid file. Each record contains only the lowercased model and status with whitespace collapsed. The tool accepts regular UTF-8 files up to 2 MiB with both labels present and up to 256 characters each. A bad file yields an indexed diagnostic on stderr and a nonzero exit status. Model names can include paths. Review output before sharing.
+
+[Repeat the 6.30 experiment](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.30.0/docs/experiments/verified-skills.md) from the incomplete starter archive. The solver handles bounded single-string transforms in separate new modules, including JSON field extraction. Select a protected discovery file with `--compact-contracts tests/test_report.py`. The complete suite still runs. With one ranked candidate, `--compact-quality adaptive` checks live transport and the model's operation choices. It records no coding qualification.
 
 ## Plan checkpoint space
 
@@ -10,7 +16,7 @@ Run `python3 space_plan.py /path/to/volume` in this kit to see whole MiB per ima
 
 The [disk planner exercise](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.29.0/docs/experiments/adaptive-solver.md) starts from an earlier toolkit snapshot without the three modules. Use that fixture, since this kit already includes the delivered code. CPU mode needs only MODAI, Git and a trusted project. The model and auto routes require the optional native setup below. All modes require intact protected examples and a fresh target set.
 
-## Python function projects
+## Integer function projects
 
 Use `--compact-functions --compact-grammar --compact-candidates 2` instead of `--compact-create FILE` for two to five new Python modules. This requires a private checkpoint directory, explicit permission to run trusted project tests and an isolated solo task. Only protected, named integer examples supply function contracts. A single candidate requests operation rankings directly. Two candidates enable the raw function attempt first. With `--compact-learn`, an identical rejected header can avoid another prefill. Resource and verification checks always run.
 

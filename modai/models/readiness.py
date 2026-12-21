@@ -83,7 +83,16 @@ def check(client, model, record, timeout, *, deadline=None, probe=mac_resource_s
                 or response.content.strip().upper() not in {"OK", "OK."}):
             raise InferencePaused("no complete OK reply")
         memory = None
-        if getattr(client.compact, "quality", None) in ("strict", "report"):
+        if getattr(client.compact, "quality", None) == "adaptive":
+            # The actual operation selection is the capability probe. No code admission
+            # or cache entry follows from the transport check alone.
+            search = getattr(client.compact, "search", None)
+            if (not getattr(search, "functions", None) or search.solver not in ("model", "auto")
+                    or len(search.plan) != 1 or not client.compact.guide or search.handoff):
+                raise InferencePaused("Adaptive readiness requires a ranking-only task")
+            record.update(code_quality=dict(mode="adaptive", status="not_applicable", reason="ranking_only"),
+                          quality_seconds=0, ranking_probe=dict(status="pending", expected=len(search.functions)))
+        elif getattr(client.compact, "quality", None) in ("strict", "report"):
             from .fidelity import code_check
             record["phase"] = "code_quality"
             from modai.core.readiness_memory import ReadinessMemory

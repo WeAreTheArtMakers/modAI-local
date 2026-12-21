@@ -32,6 +32,25 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.30 · Adaptive Model Readiness and Verified Skills
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.30.0) · [Reproduce the experiment](docs/experiments/verified-skills.md) · [Download the starting project](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.30.0/skills-replay.zip)
+
+The Compact toolkit now includes `python3 run_report.py path/to/state.json`. It reads a local run file and prints only its normalized model and status. Three new Python modules came from an offline Auto Mode task with 19 protected examples. Qwen4 35B ranked operations on a 16 GiB M1 Pro. MODAI constructed the functions, rejected three hypotheses and tested the patch in a fresh checkout.
+
+For this small, well-specified task the CPU was the practical choice. It produced the same patch in **4.54 s**. The first model-assisted run took **111.25 s**. All eight project tests and 3,072 extra checks passed for each patch. The result covers these bounded transformations only.
+
+To try it yourself, unzip the starting project into a fresh directory, inspect its code and tests, then commit them to a local Git repository. Run this inside the project only if you trust its test commands.
+
+```bash
+modai --auto-mode --mode solo --low-memory --no-internet --allow-write \
+  --trust-project-commands --compact-functions --adaptive-solver cpu \
+  --compact-contracts tests/test_report.py --compact-learn \
+  "Complete the run report tool. Return tidy lowercase labels with single spacing for run status and model, preserving punctuation and Unicode."
+```
+
+Review the exported patch before applying it. The optional Neural Memory Engine rechecks learned transformations, their dependencies and current examples. Use `--no-project-memory` in place of `--compact-learn` to disable reuse. The optional Metal lab adds `--compact-quality adaptive` for single-candidate ranking. It checks a live reply and the actual ranked choices. Strict checks remain available for coding tasks.
+
 ## MODAI 6.29 · Adaptive Solver and verified function memory
 
 [Watch the 2:13 SSD field guide](https://wearetheartmakers.github.io/modAI-local/#ssd) · [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.29.0) · [Results and limitations](docs/experiments/adaptive-solver.md)
@@ -1517,6 +1536,25 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.30 · Göreve göre model hazırlığı ve doğrulanmış beceriler
+
+[macOS paketini indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.30.0) · [Deney raporu](docs/experiments/verified-skills.md) · [Başlangıç projesi](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.30.0/skills-replay.zip)
+
+Compact araç setindeki `python3 run_report.py path/to/state.json` komutu, oturum dosyasından yalnızca model ve durum bilgisini çıkarır. Auto Mode bu araç için üç Python modülü oluşturdu. 16 GiB M1 Pro’da Qwen4 35B işlemleri sıraladı. MODAI, 19 korumalı örnekle üç hatalı varsayımı eledi ve yamayı temiz kopyada doğruladı.
+
+İlk Qwen destekli çalışma **111,25 saniye**, yalnızca işlemciyle yapılan deneme **4,54 saniye** sürdü. İki yol da aynı yamayı üretti. Her yama 8 proje testini ve 3.072 ek kontrolü geçti. Bu sonuç küçük ve sınırları belirli bir veri dönüştürme görevi için geçerli.
+
+Denemek için başlangıç projesini boş bir dizine açın. Kodu ve testleri inceleyin, dosyaları yerel bir Git deposuna kaydedin. Test komutlarına güveniyorsanız proje klasöründe çalıştırın.
+
+```bash
+modai --auto-mode --mode solo --low-memory --no-internet --allow-write \
+  --trust-project-commands --compact-functions --adaptive-solver cpu \
+  --compact-contracts tests/test_report.py --compact-learn \
+  "Rapor aracını tamamla. Model ve durum etiketlerini tek boşluklu küçük harfe dönüştür. Noktalama ve Unicode karakterleri koru."
+```
+
+Üretilen yamayı uygulamadan önce inceleyin. Neural Memory Engine, öğrenilen dönüşümleri, bağımlılıklarını ve güncel örnekleri yeniden denetler. Belleği kapatmak için `--compact-learn` yerine `--no-project-memory` kullanın. İsteğe bağlı Metal laboratuvarında `--compact-quality adaptive` yalnızca tek adaylı sıralamada kullanılabilir. Canlı yanıt ile seçilen işlemleri denetler. Kod yazma görevlerinde `strict` seçeneği korunur.
 
 ### MODAI 6.29 · Adaptive Solver ve doğrulanmış işlev belleği
 
