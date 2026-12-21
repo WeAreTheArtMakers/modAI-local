@@ -170,6 +170,13 @@ public:
         Key key{off, bytes};
         return adaptive && limit && !pages.count(key) && seen.count(key);
     }
+    bool uncached(size_t off, size_t n) const {
+        return adaptive && cap && n >= MiB && n <= block && !pages.count(Key{off, n});
+    }
+    size_t room(size_t budget) const {
+        const size_t allowed = std::min(cap * block, budget);
+        return allowed > reserved() ? allowed - reserved() : 0;
+    }
     void begin() {
         if (adaptive && !uses.empty()) {
             std::vector<std::pair<size_t,Key>> ranking;

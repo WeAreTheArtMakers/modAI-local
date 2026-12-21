@@ -48,6 +48,11 @@ def finish(engine):
             rows = re.findall(rf"^MODAI {layer}: .*?\bhits=([0-9]{{1,18}}) saved=([0-9]{{1,18}})", text, re.M)
             record[layer] = dict(samples=len(rows), hits=sum(int(h) for h, _ in rows),
                                  saved_bytes=sum(int(b) for _, b in rows))
+        streams = re.findall(r"^MODAI predictive: issued=(\d{1,9}) used=(\d{1,9}) discarded=(\d{1,9}) "
+                             r"failed=(\d{1,9}) bytes=(\d{1,15})$", text, re.M)
+        if streams:
+            record["predictive"] = dict(zip(("issued", "used", "discarded", "failed", "served_bytes"),
+                                            (sum(map(int, column)) for column in zip(*streams))))
         hot = re.findall(r"^MODAI residency: hot=([0-9:,]+)$", text, re.M)
         if record["learn"] and hot and valid(hot[-1]):
             record.update(hot_blocks=hot[-1])

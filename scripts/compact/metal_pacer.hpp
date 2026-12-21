@@ -1,6 +1,7 @@
 #pragma once
 #include "adaptive.hpp"
 #include "dense_cache.hpp"
+#include "predictive.hpp"
 #include "prefill.hpp"
 #include "interrupt.hpp"
 #include <chrono>
@@ -28,6 +29,10 @@ class MetalPacer {
     bool sampled = false;
     const mach_port_t host = mach_host_self();
 public:
+    bool allow_stream() const {
+        return sampled && policy.stable > 0 && policy.read_speed > 1.4 * policy.rate
+            && dense_budget() >= 16 * modai_dense::MiB;
+    }
     bool allow_hint() const {
         return sampled && policy.rate >= 256 && policy.read_speed >= 1.4 * policy.rate
             && dense_budget() >= 16 * modai_dense::MiB && policy.stable > 0;

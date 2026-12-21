@@ -2365,6 +2365,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             from modai.core.repo_repair import discover
             self.event("score", "Repository repair · reproducing failures before model startup")
             specs = discover(get_workspace(), state, self.deadline)
+            state["project_intelligence"]["share"] = bool(getattr(self, "share_repair_strategies", False))
             target = specs[0].path
             state["compact_targets"] = list(dict.fromkeys(s.path for s in specs))
         solver = getattr(self, "adaptive_solver", None)
@@ -2389,6 +2390,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                                                           getattr(self, "compact_refresh", False))
             engine.language = Path(target).suffix
             engine.adaptive_ssd = bool(getattr(self, "compact_ssd", False))
+            engine.sync_reads = bool(getattr(self, "compact_sync_reads", False))
             if solver != "cpu" and getattr(self, "compact_grammar", False):
                 from modai.models.grammar import Guide
                 engine.guide = Guide(engine.pack, engine.language)
@@ -2789,6 +2791,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if state.get("compact_create") and getattr(self.client, "compact", None) is not None:
             harness.compact_create = state["compact_create"]
             harness.repair_repo = bool(state.get("repo_repair"))
+            if harness.repair_repo:
+                # Match clean delivery, including package-local pytest suites.
+                harness.verifier.full_suite = True
             harness.compact_targets = state.get("compact_targets") or [harness.compact_create]
             harness.coding_tools.only_paths = set(harness.compact_targets)
             harness.release_for_tests = self.client.compact.close
@@ -5835,6 +5840,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--compact-repair", action="store_true", help="Try one compiler-local line repair per invalid Compact draft")
     parser.add_argument("--compact-synthesize", action="store_true", help="Reserve the last Compact candidate for ranked AppleScript, Python or Swift operations")
     parser.add_argument("--compact-grammar", action="store_true", help="Constrain ranked Metal tokens to source-language prefixes")
+    parser.add_argument("--compact-sync-reads", action="store_true",
+                        help="Disable predictive read overlap for a Compact SSD ranking comparison")
     parser.add_argument("--compact-ssd", action="store_true", help="Learn dense read priorities and issue bounded next-layer hints")
     parser.add_argument("--compact-parity", metavar="PROBE", help="Compare three full logit rows against a separate trusted reference probe")
     parser.add_argument("--compact-replay", action="store_true", help="Compare continuous and cold-restarted Metal tokens")
@@ -5843,6 +5850,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--compact-candidates", type=int, help="Try 1–3 independently tested Compact proposals")
     parser.add_argument("--compact-refresh", action="store_true", help="Remeasure the advisory Compact coding probe and refresh its local evidence")
     parser.add_argument("--compact-learn", action="store_true", help="Remember scoped checksums and trial outcomes without storing code")
+    parser.add_argument("--share-repair-strategies", action="store_true",
+                        help="Allow verified edit family preferences across opted-in local projects")
     parser.add_argument("--repair-repo", action="store_true",
                         help="Discover existing Python regressions in protected pytest tests and search for minimal edits")
     parser.add_argument("--inference-budget", type=int, metavar="SECONDS",
@@ -5977,7 +5986,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
-        if args.repair_repo or args.inference_budget is not None or args.compact_contracts is not None or args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
+        if args.compact_sync_reads or args.share_repair_strategies or args.repair_repo or args.inference_budget is not None or args.compact_contracts is not None or args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
                 args.compact_quality, args.compact_candidates, args.compact_handoff, args.compact_orchestra)):
             from modai.core.compact_create import validate
@@ -6454,6 +6463,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.adaptive_solver = args.adaptive_solver
         orchestrator.compact_functions = args.compact_functions
         orchestrator.repair_repo = args.repair_repo
+        orchestrator.share_repair_strategies = args.share_repair_strategies
         orchestrator.compact_contracts = args.compact_contracts
         orchestrator.compact_create = args.compact_create
         orchestrator.compact_checkpoint = args.compact_checkpoint
@@ -6466,6 +6476,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.compact_synthesize = args.compact_synthesize
         orchestrator.compact_grammar = args.compact_grammar
         orchestrator.compact_ssd = args.compact_ssd
+        orchestrator.compact_sync_reads = args.compact_sync_reads
         orchestrator.compact_handoff = args.compact_handoff
         orchestrator.compact_orchestra = args.compact_orchestra is not None
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle

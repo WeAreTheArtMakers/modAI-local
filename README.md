@@ -32,6 +32,25 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.33 · Predictive Weight Streaming and repair across projects
+
+[macOS download](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.33.0) · [Try Toolz and Funcy](scripts/lab/repair633/README.md) · [Measured results](docs/experiments/predictive-streaming.md)
+
+Start with a clean Python Git checkout and a failing pytest suite. Only authorize trusted project code. Tests run with your account permissions. MODAI tests the edits in copies and exports a patch for review.
+
+```bash
+modai --auto-mode --mode solo --repair-repo --adaptive-solver cpu \
+  --low-memory --no-internet --allow-write --trust-project-commands \
+  --compact-learn --share-repair-strategies \
+  "Find and fix the failing behavior in this repository. Preserve public APIs and tests."
+```
+
+- **Predictive Weight Streaming** overlaps a bounded read of up to 4 MiB with Metal work on a preceding group. Use `--compact-ssd` with the rebuilt [Qwen4 Compact v3 kit](scripts/compact/README.md). Add `--compact-sync-reads` for a control without the asynchronous read.
+- **Neural Memory Engine** can use an edit-family preference from another verified local project. Both runs must opt in with `--compact-learn --share-repair-strategies`. Omit the sharing flag for project-only recall. Run `modai lab insights --state "$STATE"` to inspect decisions, transfer votes and read counts.
+- **Adaptive Code Generation** adds multi-line guards for observed empty inputs. It can also synthesize small missing integer helpers across existing modules from protected examples. Package-local pytest suites now run at the final repair gate.
+
+On a 16 GiB M1 Pro, Qwen4 35B assisted two historical repairs without target names in the request. Toolz passed 193 project and 20 external tests. Funcy passed 216 and 33. The model selected an edit family. MODAI generated and verified the changes. CPU alone produced the same patches in 11.58 s and 7.43 s. The Metal path remains experimental.
+
 ## MODAI 6.32 · Find a regression without naming a file
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.32.0) · [Reproduce the Boltons experiment](scripts/lab/boltons632/README.md) · [Evidence and limits](docs/experiments/repository-repair.md)
@@ -1573,6 +1592,23 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.33 · SSD’den önden okuma ve projeler arası öğrenme
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.33.0) · [Toolz ve Funcy deneyi](scripts/lab/repair633/README.md) · [Sonuçlar](docs/experiments/predictive-streaming.md)
+
+Temiz bir Python Git deposunda mevcut testlerden hata bulmak için önce CPU yolunu deneyin. Testler hesabınızın yetkileriyle çalışır. Yalnızca güvendiğiniz projelerde komut çalıştırma izni verin.
+
+```bash
+modai --auto-mode --mode solo --repair-repo --adaptive-solver cpu \
+  --low-memory --no-internet --allow-write --trust-project-commands \
+  --compact-learn --share-repair-strategies \
+  "Hataları bul ve düzelt. Mevcut API'leri ve testleri koru."
+```
+
+**Predictive Weight Streaming** yeni Metal motorunda sıradaki katman için en fazla 4 MiB veriyi önceden okur. `--compact-ssd` ile etkinleşir. Karşılaştırma için `--compact-sync-reads` ekleyin. Neural Memory Engine, iki projenin de izin vermesi halinde doğrulanmış düzenleme türlerini yeni projede önceliklendirebilir. Yalnızca proje içi bellek için `--share-repair-strategies` seçeneğini kaldırın.
+
+MODAI boş girdiler için çok satırlı kontroller, uygun tamsayı örneklerinden de birbiriyle bağlantılı yardımcı fonksiyonlar üretebilir. Klasör içindeki pytest paketlerini son kontrolde yeniden çalıştırır. Toolz ve Funcy’nin geçmiş sürümlerindeki iki hata için 409 proje testi ve 53 bağımsız kontrol geçti. Qwen4 35B düzenleme türlerini seçti. Değişiklikleri MODAI üretip doğruladı.
 
 ### MODAI 6.32 · Dosya adı vermeden hata bulma
 

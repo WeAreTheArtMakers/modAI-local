@@ -11,7 +11,7 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def verified(search):
+def verified(search, *, shared=False):
     if not search.history["learn"]:
         return
     for path in sorted(search.run_dir.parent.glob("*/state.json"), reverse=True)[:64]:
@@ -20,7 +20,8 @@ def verified(search):
         try:
             row = json.loads(read(path))
             delivery = row["delivery"]
-            if (row["workspace"] == search.state["workspace"] and row["status"] == "completed"
+            local = row["workspace"] == search.state["workspace"]
+            if (local != shared and row["status"] == "completed"
                     and row["compact_experience"]["learn"] is True and row["verification"]["verdict"] == "PASS"
                     and delivery["verdict"] == "PASS" and delivery["base_commit"] == row["base_commit"]
                     and hashlib.sha256(read(path.parent / "changes.patch", 1 << 20)).hexdigest() == delivery["sha256"]):
@@ -74,6 +75,32 @@ def recall(search, memory):
     return good, bad - good
 
 
+def transfer(search, memory, specs):
+    """Vote once per other project, using only a fixed failure shape and a family label."""
+    if not memory.get("share") or not search.history["learn"]:
+        return {}
+    from collections import Counter
+    shapes = {spec.shape for spec in specs if spec.shape}
+    votes, seen = {}, set()
+    for row in verified(search, shared=True):
+        try:
+            previous = row["project_intelligence"]
+            if previous.get("share") is not True or previous.get("schema") != memory["schema"]:
+                continue
+            for trial in reversed(previous["attempts"][:40]):
+                shape, family = trial["shape"], trial["family"]
+                if shape not in shapes or family not in ("guard", "fallback"):
+                    continue
+                key = (row["workspace"], shape, family)
+                if key in seen:
+                    continue
+                seen.add(key)
+                votes.setdefault(shape, Counter())[family] += 1 if trial["result"] == "passed" else -1
+        except (TypeError, KeyError, AttributeError):
+            continue
+    return {shape: dict(counter) for shape, counter in votes.items()}
+
+
 def insights(argv):
     """Read one delivery receipt without trusting its paths or revealing source and prompts."""
     import argparse
@@ -95,6 +122,7 @@ def insights(argv):
                       attempts=len(attempts), rejected=sum(a["result"] == "failed" for a in attempts),
                       recalled=sum(bool(a["reused"]) for a in attempts),
                       model_ranking=repair.get("proposal", []), combined=repair.get("combined"),
+                      strategy_votes=evidence.get("votes", {}), decisions=evidence.get("choices", []),
                       ssd={k: v for k, v in row.get("ssd_residency", {}).items() if k != "hot_blocks"})
         print(json.dumps(result, indent=2))
         return 0 if verified_patch else 1

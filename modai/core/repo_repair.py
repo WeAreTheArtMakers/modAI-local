@@ -24,10 +24,12 @@ from modai.quality.independent import integrity
 from modai.security import sensitive_path
 from .compact_search import check_deadline
 from .decisions import test_file
-from .repair_evidence import digest, fingerprint, recall
+from .repair_evidence import digest, fingerprint, recall, transfer
+from . import adaptive_edits
 
 TRACE = Path(__file__).resolve().parents[1] / "quality" / "repair_trace.py"
-VERSION = hashlib.sha256(Path(__file__).read_bytes() + TRACE.read_bytes() + GUIDE_VERSION.encode()).hexdigest()
+VERSION = hashlib.sha256(Path(__file__).read_bytes() + TRACE.read_bytes() + GUIDE_VERSION.encode()
+                         + Path(adaptive_edits.__file__).read_bytes()).hexdigest()
 BUILTINS = {t.__name__: t for t in (str, list, tuple, dict, set, frozenset, bytes)}
 MENU = ("boundary", "member", "arithmetic", "equality")
 OPS = {ast.Lt: ("boundary", "<", "<="), ast.Gt: ("boundary", ">", ">="),
@@ -41,10 +43,11 @@ class Option:
     path: str
     family: str
     edits: tuple
+    linked: tuple = ()
 
     @property
     def key(self):
-        return digest([self.path, self.family, self.edits])
+        return digest([self.path, self.family, self.edits, [o.key for o in self.linked]])
 
 
 @dataclass
@@ -52,6 +55,7 @@ class Failure:
     node: str
     signature: str
     options: list
+    shape: str = ""
     text = False
 
     @property
@@ -119,7 +123,7 @@ def discover(root, state, deadline):
         require(output.is_file(), "Missing pytest trace. Check test dependencies and trace limits")
         require(code == 1 and integrity(copy, protected).verdict == "PASS" and not git(copy, "diff", "--name-only"),
                 "Expected a complete failing pytest suite without skips, collection errors or source changes")
-        records, errors = json.loads(read(output, 16 << 20))
+        records, errors, observations = json.loads(read(output, 16 << 20))
     require(1 <= len(errors) <= 5 and sum(f for _, f, _ in records) == len(errors),
             "Expected one to five reproducible pytest failures")
     passing = defaultdict(int)
@@ -140,11 +144,22 @@ def discover(root, state, deadline):
                     and re.fullmatch(r"(?:[a-zA-Z][\w-]*/)*[a-zA-Z][\w-]*\.py", name)
                     and path.resolve() == path and not sensitive_path(path, root, "strict")):
                 locations[name][line] = 1 / (1 + passing[name, line])
-        options = {}
+        def tick():
+            if time.monotonic() >= deadline:
+                raise InferencePaused("Repository synthesis deadline reached")
+
+        options = {item.key: item for item in adaptive_edits.helpers(root, node, errors[node], tracked, tick)
+                   if not any(o.path in protected for o in (item, *item.linked))}
+        guarded = False
         for name in sorted(locations, key=lambda n: -max(locations[n].values()))[:12]:
             if (root / name).stat().st_size > 500000:
                 continue
             source = read(root / name, 500000).decode()
+            for item in adaptive_edits.guards(name, source, locations[name], errors[node][0], observations[node]):
+                guarded = True
+                options[item.key] = item
+                if len(options) >= 24:
+                    break
             for item in derive(name, source, locations[name], errors[node]):
                 options[item.key] = item
                 if len(options) >= 24:
@@ -152,16 +167,20 @@ def discover(root, state, deadline):
             if len(options) >= 24:
                 break
         require(options, "No supported mutation on the failing execution path")
+        if errors[node][0] == "missing function":
+            require(any(o.family == "synthesis" for o in options.values()), "Insufficient helper examples")
         items = list(options.values())
         likely = {"missing exception": "boundary", "attribute": "member"}.get(errors[node][0])
-        items.sort(key=lambda v: (v.family != likely, -locations[v.path].get(v.edits[0][0], 0)))
-        specs.append(Failure(node, errors[node][0], items))
-        for item in items:
+        items.sort(key=lambda v: (v.family not in ("guard", "fallback", "synthesis"),
+                                  v.family != likely, -locations[v.path].get(v.edits[0][0], 0)))
+        shape = "empty-input" if guarded else ""
+        specs.append(Failure(node, errors[node][0], items, shape))
+        for item in (option for group in items for option in (group, *group.linked)):
             if item.path not in modules:
                 modules[item.path] = fingerprint(root, item.path, tracked, protected)
     evidence = [dict(test=s.node, category=s.signature, candidates=len(s.options)) for s in specs]
     state["repo_repair"] = dict(collected=len(records), failures=evidence)
-    state["project_intelligence"] = dict(context=digest([VERSION, modules, evidence]), modules=list(modules.values()),
+    state["project_intelligence"] = dict(schema=VERSION, choices=[], context=digest([VERSION, modules, evidence]), modules=list(modules.values()),
                                          attempts=[], next_step="rank")
     return specs
 
@@ -172,11 +191,17 @@ def rank(search, harness):
     if not gate or gate.get("status") != "pending" or gate.get("expected") != len(specs):
         raise InferencePaused("Missing adaptive repair admission")
     gate["status"] = "rejected"
-    prompt = (harness.task + "\nPython. Choose one repair family per failure in order. "
-              "A boundary, B member, C arithmetic, D equality. Letters only.\n"
-              + "\n".join(s.signature for s in specs))
+    menu = MENU
+    if any(getattr(s, "shape", "") for s in specs):
+        menu = ("guard", "fallback") if all(s.shape for s in specs) else (*menu, "guard", "fallback")
+    if any(s.signature == "missing function" for s in specs):
+        menu = (*menu, "synthesis")
+    labels = ", ".join(f"{chr(65+i)} {op}" for i, op in enumerate(menu))
+    prompt = (harness.task + "\nPython. Choose one repair per failure. "
+              + labels + ". Letters only.\n"
+              + "\n".join(" ".join(filter(None, (getattr(s, "shape", ""), s.signature))) for s in specs))
     slot, previous = engine.store.path, engine.guide
-    guide = OperationGuide(previous, [MENU] * len(specs))
+    guide = OperationGuide(previous, [menu] * len(specs))
     harness.runtime.guard_deadline = search.inference.end
     engine.guide, engine.candidate, engine.candidate_error = guide, "synthesis", None
     engine.store.path = slot.with_name("repair-" + digest(prompt)[:16] + ".bin")
@@ -198,7 +223,7 @@ def rank(search, harness):
 
 def merge(options):
     bucket = defaultdict(dict)
-    for option in options:
+    for option in (item for group in options for item in (group, *group.linked)):
         for line, old, new in option.edits:
             item = dict(old=old, new=new)
             if bucket[option.path].setdefault(line, item) != item:
@@ -244,6 +269,7 @@ def choose(search, harness):
             and git(harness.workspace, "rev-parse", "HEAD").decode().strip() == state["base_commit"],
             "Repository changed after diagnosis")
     good, bad = recall(search, memory)
+    votes = memory["votes"] = transfer(search, memory, specs)
     cpu = search.solver == "cpu" or search.solver == "auto" and search.inference.record["limit_s"] == 0
     warm = all(any(digest([s.node, option.key]) in good for option in s.options) for s in specs)
     if not cpu and (search.solver == "model" or not warm):
@@ -263,18 +289,24 @@ def choose(search, harness):
     for spec, family in zip(specs, order):
         def priority(option):
             key = digest([spec.node, option.key])
-            return key not in good, key in bad, option.family != family
+            preference = votes.get(spec.shape, {}).get(option.family, 0)
+            # Local receipts outweigh votes. An external vote can only order
+            # candidates already derived from this checkout, never authorize one.
+            return key not in good, key in bad, -preference, option.family != family
         options = sorted(spec.options, key=priority)
         memory["next_step"] = "focused_test"
         for item in options[:8]:
             key = digest([spec.node, item.key])
             passed = verify(harness, [item], spec.node)
             memory["attempts"].append(dict(id=key, family=item.family, path=item.path, test=spec.node,
+                                           shape=spec.shape, linked=[o.path for o in item.linked],
                                            lines=[e[0] for e in item.edits], reused=key in good,
                                            result="passed" if passed else "failed"))
             search.persist()
             if passed:
                 trial["reused"] += int(key in good)
+                memory["choices"].append(dict(family=item.family, model=family,
+                                              prior_votes=votes.get(spec.shape, {}).get(item.family, 0)))
                 selected.append(item)
                 break
         else:
