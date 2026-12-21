@@ -19,6 +19,7 @@ from modai.quality.independent import integrity
 from modai.quality.project import ProjectVerifier
 from modai.tools.coding import CodingTools
 from .compact_create import project
+from .compact_repair import category, repair
 from .neural_memory import compact_history, compact_scope
 
 
@@ -73,7 +74,7 @@ def evaluate(harness, source):
                 ast.parse(source)
             except SyntaxError as exc:
                 if exc.lineno:
-                    harness.compact_diagnostic = {"line": exc.lineno}
+                    harness.compact_diagnostic = {"line": exc.lineno, "kind": category(exc.msg)}
                 return "syntax", []
         elif path.suffix in {".applescript", ".swift"}:
             if path.suffix == ".swift":
@@ -83,12 +84,17 @@ def evaluate(harness, source):
                 command = [swift, "-frontend", "-parse", path]
             else:
                 command = ["/usr/bin/osacompile", "-o", directory / "check.scpt", path]
-            compiled = subprocess.run(command, cwd=root, timeout=15, stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            try:
+                compiled = subprocess.run(command, cwd=root, timeout=15, stdin=subprocess.DEVNULL,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                raise InferencePaused("Candidate compiler unavailable or timed out") from exc
             if compiled.returncode < 0:
                 raise InferencePaused("Candidate compiler was interrupted")
             if compiled.returncode:
                 harness.compact_diagnostic = syntax_hint(source, path.suffix, compiled.stderr)
+                if harness.compact_diagnostic:
+                    harness.compact_diagnostic["kind"] = category(compiled.stderr[:2048].decode(errors="replace"))
                 return "syntax", []
         check_deadline(harness)
         verifier = ProjectVerifier(root, harness.task, tools.bash, privacy_profile=harness.privacy_profile,
@@ -116,6 +122,15 @@ class CandidateSearch:
         self.engine, self.persist = engine, persist
         self.state, self.handoff = state, None
         plan = {"search": 3, "grammar": getattr(getattr(engine, "guide", None), "version", None)}
+        options = state.get("compact_options", {})
+        self.repair = options.get("repair", False)
+        self.synthesize = options.get("synthesize", False)
+        if self.repair or self.synthesize:
+            plan.update(repair=self.repair, synthesize=self.synthesize, search=4)
+        self.run_dir = run_dir
+        if self.synthesize:
+            from modai.models.operation_guide import VERSION
+            engine.scope["operations"] = plan["operations"] = VERSION
         writer = identity(engine, plan, [], 256)
         scope = compact_scope(state, writer)
         project_key = compact_scope(dict(state, task="", compact_create=engine.language), writer)
@@ -130,6 +145,8 @@ class CandidateSearch:
             strategies.sort(key=lambda k: (-verified[k], failures[k], -prior[k]))
             self.history.update(known_signatures=len(self.traces), failed_drafts=len(self.lessons), verified_strategy_counts=dict(prior))
         self.plan = strategies[:count]
+        if self.synthesize:
+            self.plan[-1] = "synthesis"
         self.exhausted = "exhausted" in routes and not any(verified.values()) if learn else False
 
     def prompt(self, strategy, original, harness):
@@ -155,10 +172,16 @@ class CandidateSearch:
         done = len(self.history["trials"])
         for index, strategy in enumerate(self.plan[done:], done):
             check_deadline(harness)
-            if self.orchestra and index:
+            if self.orchestra and index and not self.synthesize:
                 from .compact_orchestra import switch_early
                 if switch_early(self):
                     break
+            if strategy == "synthesis":
+                from .compact_program import synthesize
+                response = synthesize(self, harness, index, limit)
+                if response:
+                    return response
+                continue
             prompt = self.prompt(strategy, original, harness)
             # A different prompt must never consume another candidate's KV.
             content = prompt[0]["content"].encode()
@@ -206,6 +229,11 @@ class CandidateSearch:
                     trial["result"], trial["failed_tests"] = evaluate(harness, content)
                     if trial["result"] != "passed":
                         self.rejected.add(digest)
+                        if self.repair and trial["result"] == "syntax":
+                            fixed = repair(self, harness, content, trial, limit)
+                            if fixed:
+                                harness._record_usage(response)
+                                response = fixed
             trial["seconds"] = round(time.monotonic() - start, 3)
             self.history["trials"].append(trial)
             self.persist()
