@@ -53,6 +53,7 @@ def dispatch(args, defaults, runs):
                 "no_project_memory",
                 "low_memory",
                 "predictive_cache",
+                "persist_kv",
                 "resume",
                 "resume_automatically",
             }
@@ -209,8 +210,9 @@ def execute(args, runs, session, *, prior=None):
         state["elapsed_seconds"] = round(time.monotonic() - start, 3)
         calls = session.receipt["calls"]
         state["metrics"] = dict(model_calls=len(calls))
+        slot = session.receipt.get("prompt_slot", {})
         state["usage"] = dict(
-            local_tokens=sum(c.get("input", 0) + c.get("output", 0) for c in calls), cloud_tokens=0
+            local_tokens=sum(c.get("input", 0) + c.get("output", 0) for c in [*calls, slot]), cloud_tokens=0
         )
         secure_atomic_text(run / "state.json", json.dumps(state, indent=2))
 
@@ -249,6 +251,10 @@ def execute(args, runs, session, *, prior=None):
             hints = failed or hints
             print(f"CLI · continuing {prior} · {'rechecking program' if saved else 'retrying generation'}", flush=True)
         checkpoint(run, state, "pending", hints)
+        if saved is None and getattr(args, "persist_kv", False):
+            from modai.models.slot_checkpoint import PromptSlot
+            session.client.persist_kv = True
+            session.prompt_slot = PromptSlot(session, state, run.name)
         save()
         with (session if saved is None else nullcontext()):
             if saved is None:
@@ -259,7 +265,8 @@ def execute(args, runs, session, *, prior=None):
                 state["phase"] = "generation" if saved is None else "recheck"
                 save()
                 raw = saved if saved is not None else session.ask(
-                    "candidate", cli.prompt(spec, hints, retry=turn + int(bool(state["remembered_failures"]))),
+                    "candidate", cli.prompt(spec, hints, retry=turn + int(bool(state["remembered_failures"])),
+                                            compact=getattr(args, "low_memory", False) and not getattr(args, "persist_kv", False)),
                     min(512, session.context // 2))
                 row = dict(turn=turn + 1, hints=hints[:4])
                 calls = session.receipt["calls"]
@@ -277,6 +284,20 @@ def execute(args, runs, session, *, prior=None):
                     else:
                         secure_atomic_text(program, text)
                         result = cli.check(program, spec, session.deadline)
+                        if result["failed"] and spec["kind"] == "argv" and saved is None:
+                            from modai.quality.execution_repair import propose
+                            repair = propose(text, spec, result)
+                            if repair:
+                                replacement, evidence = repair
+                                new_digest = hashlib.sha256(replacement.encode()).hexdigest()
+                                if new_digest not in known and new_digest != digest:
+                                    known[digest] = result["failed"]
+                                    if memory:
+                                        memory.remember_cli(digest, result["failed"])
+                                    secure_atomic_text(program, replacement)
+                                    row.update(execution_repair=evidence, sha256=new_digest)
+                                    digest = new_digest
+                                    result = cli.check(program, spec, session.deadline)
                         row.update(result, status="rejected" if result["failed"] else "accepted")
                         if not result["failed"]:
                             checkpoint(run, state, "accepted", program=program)
@@ -337,4 +358,6 @@ def execute(args, runs, session, *, prior=None):
     finally:
         if state["status"] == "running":
             state["status"] = "paused"
+        if getattr(session, "prompt_slot", None) is not None:
+            session.prompt_slot.finish(state["status"] == "paused")
         save()

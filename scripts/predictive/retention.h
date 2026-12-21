@@ -11,6 +11,9 @@ struct modai_predictor {
     // expert changes. Suggestions never change routing or cache slot count.
     std::vector<std::array<follower, 2>> peers;
     std::vector<int> suggested, scores, observed, correct;
+    // Sixteen recent decode steps per layer, bounded across long sessions.
+    std::vector<unsigned short> reuse;
+    std::vector<int> missed;
     int experts = 0;
     static bool enabled() {
         static const bool on = std::getenv("MODAI_MOE_PREDICT") != nullptr;
@@ -23,6 +26,8 @@ struct modai_predictor {
         history.resize(size_t(layers)*width);
         likely.resize(history.size());
         peers.resize(history.size());
+        reuse.resize(history.size());
+        missed.assign(layers, 0);
         suggested.assign(layers, -1);
         scores.assign(layers, 0);
         observed.assign(layers, 0);
@@ -53,10 +58,16 @@ struct modai_predictor {
         int & anchor = previous[layer];
         if (tokens != 1) {
             std::fill_n(likely.begin() + base, experts, 0);
+            std::fill_n(reuse.begin() + base, experts, 0);
+            missed[layer] = 0;
             anchor = -1;
             suggested[layer] = -1;
             return;
         }
+        // Expanded eviction search only pays off under frequent misses.
+        missed[layer] = (7*missed[layer] + 100 - 100*hits/(int)selected.size())/8;
+        for (int i=0; i<experts; ++i) reuse[base+i] <<= 1;
+        for (int id : selected) reuse[base+id] |= 1;
         int guesses = 0, matches = 0;
         if (anchor >= 0) {
             auto & b = history[base + anchor];
@@ -136,9 +147,16 @@ struct modai_predictor {
         }
         return best;
     }
+    int window(int layer) const {
+        return layer >= 0 && layer < (int)missed.size() && missed[layer] >= 45 ? 8 : 1;
+    }
     double factor(int key) const {
         if (!experts || key < 0 || key >= (int)likely.size()) return 1.0;
         const int layer = key / experts;
+        const unsigned recent = reuse[key];
+        if (window(layer) > 1 && (recent & 7) && __builtin_popcount(recent) >= 4) {
+            return (recent & 3) == 3 ? 0.0625 : 0.125;
+        }
         if (scores[layer] >= 12 && suggested[layer] == key % experts) return 0.5;
         return likely[key] && (observed[layer] < 16 || 3*correct[layer] >= observed[layer]) ? 0.25 : 1.0;
     }

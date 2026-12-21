@@ -25,10 +25,17 @@ def server_binary(*, ssd=False):
     """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
     configured = os.getenv("MODAI_LLAMA_SERVER")
     if ssd and not configured:
-        pinned = Path.home() / ".local/share/modai/runtimes/llama-b13513/llama-server"
-        if pinned.is_file() and os.access(pinned, os.X_OK):
-            return str(pinned)
+        for engine in ("llama-b13513-modai638", "llama-b13513"):
+            pinned = Path.home() / ".local/share/modai/runtimes" / engine / "llama-server"
+            if pinned.is_file() and os.access(pinned, os.X_OK):
+                return str(pinned)
     return shutil.which(configured or "llama-server")
+
+
+def bundled_residency():
+    """Use the opt-in locally built worker only, respecting an explicit override."""
+    path = Path.home() / ".local/share/modai/runtimes/llama-b13513-modai638/llama-server"
+    return server_binary(ssd=True) == str(path) and path.is_file() and os.access(path, os.X_OK)
 
 
 def metal_stats(startup):
@@ -105,6 +112,7 @@ class LlamaCppClient(ChatCompletions):
         self.ssd_eco = False
         self.ssd_lookup = False
         self.predictive = False
+        self.persist_kv = False
         self.prediction = {}
         self.expert_cache_mib = 0
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
@@ -181,13 +189,15 @@ class LlamaCppClient(ChatCompletions):
             if self.library_ssd and not self.ssd_profile:
                 from .metal import configure_ssd, wait_for_room
                 try:
-                    _, _, required = configure_ssd(self, context, "auto")
+                    self.predictive = bundled_residency()
+                    info, _, required = configure_ssd(self, context, "auto")
+                    bounded = self.predictive and info.get("architecture") == "deepseek2"
                 except ValueError as exc:
                     raise ValueError(f"{exc} · Check modai --ssd-plan FILE or use /model") from exc
                 self._library_load = self.ssd_eco = True
                 try:
                     wait_for_room(min(self.deadline or float("inf"), time.monotonic()+60),
-                                  size=required, continuous=True, eco=True)
+                                  size=required, continuous=True, eco=True, bounded_prefill=bounded)
                 except BaseException:
                     self.close()
                     raise
@@ -222,6 +232,8 @@ class LlamaCppClient(ChatCompletions):
                 "--reasoning",
                 "on" if think else "off",
             ]
+            if self.persist_kv:
+                cmd.extend(["--slot-save-path", str(directory) + os.sep])
             if self.metal_profile:
                 if self.ssd_profile and self.ssd_architecture == "deepseek2":
                     from modai.models.gguf_info import LEARNING_UBATCH, LITE_UBATCH
@@ -328,6 +340,7 @@ class LlamaCppClient(ChatCompletions):
                                         if self.predictive:
                                             self.read_prediction()
                                             self.stats["predictive_active"] = self.prediction.get("active", False)
+                                            self.stats["adaptive_residency"] = "MODAI: adaptive residency v1" in startup
                                             self.stats["demand_paged"] = "MODAI: demand-paged mmap" in startup
                                 if self._library_load:
                                     from .metal import settle_ssd_server

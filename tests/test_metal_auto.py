@@ -525,3 +525,34 @@ def test_import_repair_preserves_existing_bindings_and_project_imports(name, bin
     text = f"{binding}def main():\n    import {name}\nprint({name})\n"
     row = {}
     assert flow.restore_cli_import(text, row) == text and not row
+
+
+def test_evidence_repair_rechecks_every_case_before_delivery(project):
+    args, runs = project
+    args.cycles = 1
+    trial = Trial('print(sys.argv[1].upper())\n')
+    assert flow.execute(args, runs, trial) == 0
+    state, = receipts(runs)
+    row, = state["attempts"]
+    assert row["execution_repair"]["kind"] == "missing_sys"
+    assert len(row["execution_repair"]["previous_failed"]) == 2
+    assert row["passed"] == state["delivery"]["cli_acceptance"]["passed"] == 2
+    assert row["sha256"] != row["execution_repair"]["source_sha256"]
+
+
+def test_wrong_behavior_after_execution_repair_cannot_export(project):
+    args, runs = project
+    args.cycles = 1
+    trial = Trial('print(sys.argv[1])\n')
+    assert flow.execute(args, runs, trial) == 1
+    state, = receipts(runs)
+    row, = state["attempts"]
+    assert row["execution_repair"]["kind"] == "missing_sys"
+    assert row["status"] == "rejected" and row["passed"] == 0
+    assert not list(runs.glob("*/changes.patch"))
+
+
+def test_internal_whitespace_feedback_only_on_relevant_cases():
+    cases = [dict(args=["a b"], output="A B", exit=0), dict(args=["b"], output="B", exit=0)]
+    assert "internal whitespace" in cli.boundary_feedback(cases, ["example 1"])
+    assert "internal whitespace" not in cli.boundary_feedback(cases, ["example 2"])

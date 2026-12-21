@@ -32,6 +32,35 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.38 · Resume local coding with a saved prompt
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.38.0) · [Setup, measurements and limitations](docs/experiments/residency638.md) · [Türkçe](#638--model-kitaplığı-ve-görev-kurtarma)
+
+### Use a GGUF from any project
+
+```bash
+modai storage scan
+modai storage pin "/path/to/model.gguf" --as coder
+modai storage list
+modai storage path @coder
+modai --ssd-plan @coder --num-ctx 1024 --expert-cache-mib 128
+modai --gguf @coder
+```
+
+Use a complete model file or the first shard. Pinning saves a reference in your local MODAI library. The weights stay where they are. Use `/model llamacpp:@coder` inside MODAI. Search for the alias in the model library. A missing or replaced drive cannot silently replace your saved model. Register a custom folder with `modai storage add "/Volumes/My SSD/Weights"`. Direct discovery includes Downloads, MODAI's model folders, local LM Studio folders and the conventional `Models` and `MODAI/Models` directories on mounted Mac volumes. Provider models remain available via their respective servers.
+
+### Run and verify a task
+
+- **Adaptive Expert Residency** keeps a short record of expert reuse per layer. Under repeated misses the optional Apple Silicon worker considers more eviction candidates without increasing the configured slot count. RAM and working space are still required. The [worker kit](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.38.0/predictive-ssd-kit.zip) is built separately.
+- **Execution-Guided Repair** uses failed subprocess checks to correct a narrow set of missing standard imports and output sent to the wrong stream. Every proposal must pass the original examples and clean project replay.
+- **Persistent Inference Recovery** is opt-in for offline, single-file CLI contracts. Add `--persist-kv` to the [full command](docs/experiments/residency638.md) and repeat it with `--resume RUN_ID` after interruption. It can save the cost of evaluating an unchanged prompt. A partial answer is discarded. A changed prompt starts cold. Local KV files may contain sensitive context.
+
+### MODAI contributions on GitHub
+
+[<img src="site/modai.png" width="28" height="28" alt="MODAI logo"> **MODAI Harness**](https://github.com/WeAreTheArtMakers/modAI-local/graphs/contributors) · [Example co-authored commit](https://github.com/WeAreTheArtMakers/modAI-local/commit/34391930eb312078389522fd3b3ef1d5237cc1ed)
+
+Run `modai github contributors --repo OWNER/REPO` with GitHub CLI to check the graph data for the official bot ID. GitHub updates its graph and sidebar independently. This read-only check does not create commits. Use [the GitHub publishing commands](#credit-modai-on-github) for work you chose to attribute to MODAI.
+
 ## MODAI 6.37 · Recover a local coding task
 
 [macOS build](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.37.0) · [DeepSeek trial and limits](docs/experiments/expert-learning.md) · [Türkçe](#637--yerel-göreve-devam)
@@ -1694,6 +1723,23 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.38 · Model kitaplığı ve görev kurtarma
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.38.0) · [Deney ve kurulum](docs/experiments/residency638.md)
+
+```bash
+modai storage scan
+modai storage pin "/modelin/yolu/model.gguf" --as kod
+modai storage list
+modai --gguf @kod
+```
+
+Kısayol, ağırlıkları kopyalamadan modelin konumunu kaydeder. İstediğiniz klasörde kullanabilir veya model kitaplığında `@kod` diye arayabilirsiniz. Harici diskin özel bir dizinini eklemek için `modai storage add "/Volumes/Diskim/Modeller"` çalıştırın. Bağlantı kesilirse kayıt korunur. Dosya ya da disk kimliği değiştiğinde konumu yeniden doğrulamak gerekir.
+
+Yeni SSD motoru aynı önbellek bütçesi içinde yakın zamanda tekrar kullanılan uzmanlara öncelik verir. Komut satırı görevlerinde MODAI bazı çalışma zamanı hatalarını test çıktısından saptar, küçük bir yama dener ve tüm kontrolleri yineler. Çevrimdışı `--cli-contract` görevlerinde `--persist-kv` ile aynı istemin hesaplarını saklayabilirsiniz. Devam etmek için özgün komuta `--resume KOŞU_ID` ekleyin. Yarım cevaplar uygulanmaz. Bu kayıtlar özel proje bağlamı içerebilir.
+
+[GitHub katkı grafiği](https://github.com/WeAreTheArtMakers/modAI-local/graphs/contributors) için `modai github contributors --repo WeAreTheArtMakers/modAI-local` komutu resmî uygulama kimliğini ve katkı sayısını kontrol eder.
 
 ### 6.37 · Yerel göreve devam
 

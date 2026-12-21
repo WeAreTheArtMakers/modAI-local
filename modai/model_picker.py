@@ -32,7 +32,9 @@ def pick(ui, screen):
     while True:
         skipped = {}
         rows = library.inventory(extra=extra, skipped=skipped)
-        matches = [r for r in rows if storage._normalize(query) in storage._normalize(label(r[0]))]
+        search = storage._normalize(query)
+        matches = [r for r in rows if search in storage._normalize(label(r[0]))
+                   or (r[3] and search in storage._normalize(library.detail(r, ui.language)))]
         options = [(label(r[0]), library.detail(r, ui.language)) for r in matches]
         actions = [
             (tx("Model ara", "Filter models"), query or "Qwen4 35B"),

@@ -150,6 +150,8 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     # The Metal projection includes the expert cache. Reserve headroom for
     # host buffers and active N-gram pages, then monitor real memory pressure.
     required = (info["estimate"]["metal_mib"] + 1024) << 20
+    if getattr(client, "predictive", False) is True and "predictive_prefill" in info:
+        info["prefill_policy"] = info["predictive_prefill"]
     if "prefill_policy" in info:
         required = max(required, info["prefill_policy"]["admission_mib"] << 20)
     if not client.expert_cache_mib:
@@ -359,6 +361,11 @@ class ResidentGGUF:
             else "Return exactly one Python assignment. No preamble, no other statements. The variables are already defined."
         )
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+        slot = getattr(self, "prompt_slot", None)
+        if stage == "candidate" and slot is not None and slot.row["status"] == "pending":
+            slot.start(messages)
+            if self.reason or not self.client._running() or time.monotonic() >= self.deadline:
+                raise InferencePaused(self.reason or "Interrupted while preparing the prompt slot")
         started = time.monotonic()
         retries = sum(c["stage"] == "candidate" for c in self.receipt["calls"])
         temperature = min(3, retries + 1) / 10 if stage == "candidate" else 0
@@ -388,6 +395,8 @@ class ResidentGGUF:
             output=reply["eval_count"],
             complete=reply["done_reason"] == "stop",
         )
+        if slot is not None and stage == "candidate":
+            row["cached_tokens"] = self.client.stats.get("last_completed_timings", {}).get("cache_n")
         return reply["message"]["content"] if row["complete"] else None
 
     def calibrate(self, *, force=False):

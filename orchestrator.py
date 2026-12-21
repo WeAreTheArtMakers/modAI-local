@@ -1663,6 +1663,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
               and self.client.model == state["model"] and not self.cloud_coder):
             state.update(ssd_request={"model": state["model"], "cache_mib": "auto", "context": 2048},
                          context_cap=2048, low_memory=True)
+            from modai.models.llamacpp import bundled_residency
+            if bundled_residency():
+                state["ssd_request"]["predictive"] = True
         elif self.ssd:
             state["ssd_request"] = {"model": state["model"], "cache_mib": self.expert_cache_mib,
                                     "context": self.settings.context_size}
@@ -2600,7 +2603,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         try:
                             info["wait_s"] = wait_for_room(self.deadline or started_wait + 360,
                                 report=progress, size=required, continuous=True,
-                                wait_until_deadline=self.resume_automatically, eco=eco)
+                                wait_until_deadline=self.resume_automatically, eco=eco,
+                                bounded_prefill=self.client.predictive and info.get("architecture") == "deepseek2")
                         except InferencePaused:
                             info["wait_s"] = round(time.monotonic() - started_wait, 3)
                             raise
@@ -5868,6 +5872,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--planner-gguf", metavar="FILE", help="One offline SSD planner, then release it before the --gguf writer")
     parser.add_argument("--planner-seconds", type=int, help="Planner budget including wait and load (30–900 seconds, default 180)")
     parser.add_argument("--predictive-cache", action="store_true", help="Request the optional b13513 expert retention extension for SSD mode")
+    parser.add_argument("--persist-kv", action="store_true", help="Save an offline CLI prompt slot for verified recovery on the same task")
     parser.add_argument("--ssd-lookup", action="store_true",
                         help="Experimental two-token n-gram drafts for offline SSD project tasks")
     parser.add_argument("--expert-cache-mib", type=lambda s: "auto" if s == "auto" else int(s),
@@ -6014,6 +6019,12 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     explicit_context = args.context_size is not None
     try:
+        if args.gguf and args.gguf.startswith("@"):
+            from modai.models.storage import model_path
+            args.gguf = model_path(args.gguf)
+        if args.ssd_plan and args.ssd_plan.startswith("@"):
+            from modai.models.storage import model_path
+            args.ssd_plan = model_path(args.ssd_plan)
         if args.compact_independent or args.compact_reference_rows is not None or args.compact_export_inputs is not None:
             from modai.models import compact_oracle
             allowed = {"strata_lab", "no_color", "no_internet", "workspace"}
@@ -6067,6 +6078,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         planner_request = None
         if args.planner_seconds is not None and (not args.planner_gguf or not 30 <= args.planner_seconds <= 900):
             raise ValueError("Use --planner-seconds 30–900 with --planner-gguf")
+        if args.persist_kv and not (args.ssd and args.auto_mode and args.cli_contract and args.metal
+                                    and not args.no_project_memory and args.no_internet):
+            raise ValueError("Use --persist-kv with offline --auto-mode --cli-contract --metal --ssd and project memory")
         if args.predictive_cache and not (args.ssd and args.auto_mode and (args.task or args.cli_contract)
                                          and args.expert_cache_mib != 0):
             raise ValueError("Use --predictive-cache with --ssd --auto-mode and a nonzero expert cache")
