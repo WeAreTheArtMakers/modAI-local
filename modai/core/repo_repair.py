@@ -25,7 +25,7 @@ from modai.security import sensitive_path
 from .compact_search import check_deadline
 from .decisions import test_file
 from .repair_evidence import digest, fingerprint, recall, transfer
-from . import adaptive_edits
+from . import adaptive_edits, intelligence_router
 
 TRACE = Path(__file__).resolve().parents[1] / "quality" / "repair_trace.py"
 VERSION = hashlib.sha256(Path(__file__).read_bytes() + TRACE.read_bytes() + GUIDE_VERSION.encode()
@@ -123,7 +123,7 @@ def discover(root, state, deadline):
         require(output.is_file(), "Missing pytest trace. Check test dependencies and trace limits")
         require(code == 1 and integrity(copy, protected).verdict == "PASS" and not git(copy, "diff", "--name-only"),
                 "Expected a complete failing pytest suite without skips, collection errors or source changes")
-        records, errors, observations = json.loads(read(output, 16 << 20))
+        records, errors, observations, recent = json.loads(read(output, 16 << 20))
     require(1 <= len(errors) <= 5 and sum(f for _, f, _ in records) == len(errors),
             "Expected one to five reproducible pytest failures")
     passing = defaultdict(int)
@@ -138,12 +138,15 @@ def discover(root, state, deadline):
         require(re.fullmatch(r"[\w./-]+\.py::[\w.:\[\]-]+", node) and node.split("::")[0] in protected,
                 "Unsupported or unprotected test identifier")
         locations = defaultdict(dict)
+        # Tie-break coverage with proximity to the failure. Keep a bounded
+        # line trace, never frame locals, expressions or return values.
+        proximity = {tuple(pair): (64-i) / 256 for i, pair in enumerate(recent[node])}
         for name, line in sites:
             path = root / name
             if (name in tracked and name not in protected and not test_file(name)
-                    and re.fullmatch(r"(?:[a-zA-Z][\w-]*/)*[a-zA-Z][\w-]*\.py", name)
+                    and re.fullmatch(r"(?:[a-zA-Z][\w-]*/)*(?:[a-zA-Z][\w-]*|__init__)\.py", name)
                     and path.resolve() == path and not sensitive_path(path, root, "strict")):
-                locations[name][line] = 1 / (1 + passing[name, line])
+                locations[name][line] = (1 + proximity.get((name, line), 0)) / (1 + passing[name, line])
         def tick():
             if time.monotonic() >= deadline:
                 raise InferencePaused("Repository synthesis deadline reached")
@@ -270,9 +273,54 @@ def choose(search, harness):
             "Repository changed after diagnosis")
     good, bad = recall(search, memory)
     votes = memory["votes"] = transfer(search, memory, specs)
-    cpu = search.solver == "cpu" or search.solver == "auto" and search.inference.record["limit_s"] == 0
     warm = all(any(digest([s.node, option.key]) in good for option in s.options) for s in specs)
-    if not cpu and (search.solver == "model" or not warm):
+    budget = search.inference.record if search.inference else {}
+    decision = memory["router"] = intelligence_router.plan(
+        search.solver, specs, warm, budget, harness.deadline)
+    start = time.monotonic()
+    trial = dict(strategy="repo_repair", result="tests", reused=0)
+    search.history["trials"].append(trial)
+    selected = []
+
+    def ordered(spec, family):
+        def priority(option):
+            key = digest([spec.node, option.key])
+            preference = votes.get(spec.shape, {}).get(option.family, 0)
+            return key not in good, key in bad, -preference
+        return intelligence_router.candidates(spec.options, family, priority, selected)
+
+    def attempt(spec, item, family):
+        memory["next_step"] = "focused_test"
+        key = digest([spec.node, item.key])
+        passed = verify(harness, [item], spec.node)
+        memory["attempts"].append(dict(id=key, family=item.family, path=item.path, test=spec.node,
+                                       shape=spec.shape, linked=[o.path for o in item.linked],
+                                       lines=[e[0] for e in item.edits], reused=key in good,
+                                       result="passed" if passed else "failed"))
+        if passed:
+            trial["reused"] += int(key in good)
+            memory["choices"].append(dict(family=item.family, model=family,
+                                          prior_votes=votes.get(spec.shape, {}).get(item.family, 0)))
+            selected.append(item)
+        search.persist()
+        return passed
+
+    tested = set()
+    if decision["route"] == "probe":
+        spec = specs[0]
+        options = ordered(spec, None)
+        for item in options:
+            before = time.monotonic()
+            passed = attempt(spec, item, None)
+            tested.add(item.key)
+            intelligence_router.after_probe(decision, passed, len(options)-len(tested),
+                                            time.monotonic()-before, budget, harness.deadline)
+            if decision["route"] != "probe":
+                break
+    if search.solver == "auto":
+        search.engine.event("score", f"Adaptive Intelligence Router · {decision['route']} · {decision['reason']}")
+    search.persist()
+    if decision["route"] == "model":
         if search.solver == "auto":
             search.load_writer()
         reply, order = rank(search, harness)
@@ -281,33 +329,11 @@ def choose(search, harness):
         harness._model_calls -= 1
         reply, order = ModelResponse(), [None] * len(specs)
         if search.inference:
-            search.inference.record.update(route="skills" if warm else "cpu")
-    start = time.monotonic()
-    trial = dict(strategy="repo_repair", result="tests", reused=0)
-    search.history["trials"].append(trial)
-    selected = []
-    for spec, family in zip(specs, order):
-        def priority(option):
-            key = digest([spec.node, option.key])
-            preference = votes.get(spec.shape, {}).get(option.family, 0)
-            # Local receipts outweigh votes. An external vote can only order
-            # candidates already derived from this checkout, never authorize one.
-            return key not in good, key in bad, -preference, option.family != family
-        options = sorted(spec.options, key=priority)
-        memory["next_step"] = "focused_test"
-        for item in options[:8]:
-            key = digest([spec.node, item.key])
-            passed = verify(harness, [item], spec.node)
-            memory["attempts"].append(dict(id=key, family=item.family, path=item.path, test=spec.node,
-                                           shape=spec.shape, linked=[o.path for o in item.linked],
-                                           lines=[e[0] for e in item.edits], reused=key in good,
-                                           result="passed" if passed else "failed"))
-            search.persist()
-            if passed:
-                trial["reused"] += int(key in good)
-                memory["choices"].append(dict(family=item.family, model=family,
-                                              prior_votes=votes.get(spec.shape, {}).get(item.family, 0)))
-                selected.append(item)
+            budget.update(route=decision["route"])
+    for spec, family in zip(specs[len(selected):], order[len(selected):]):
+        options = [o for o in ordered(spec, family) if o.key not in tested]
+        for item in options[:8-len(tested)]:
+            if attempt(spec, item, family):
                 break
         else:
             memory["next_step"] = "inspect_unresolved_failure"

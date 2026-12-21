@@ -29,8 +29,10 @@ class MetalPacer {
     bool sampled = false;
     const mach_port_t host = mach_host_self();
 public:
+    modai_dense::StreamWindow window;
+    bool stable_io = false;
     bool allow_stream() const {
-        return sampled && policy.stable > 0 && policy.read_speed > 1.4 * policy.rate
+        return sampled && stable_io && policy.read_speed > 1.4 * policy.rate
             && dense_budget() >= 16 * modai_dense::MiB;
     }
     bool allow_hint() const {
@@ -75,6 +77,8 @@ public:
             swapouts = vm.swapouts;
         }
         if (sampled || available < 0) policy.observe(speed, available, swap);
+        stable_io = sampled && available >= 16 && swap == 0 && dt <= 10
+            && speed >= policy.rate;
         prefill.observe(available, swap, speed);
         dense.observe(available, swap, managed, !sampled || dt > 10);
         fprintf(stderr, "MODAI stream: rate=%d read=%.1f reclaim=%d swap=%.1f\n",

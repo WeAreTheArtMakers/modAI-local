@@ -86,7 +86,7 @@ def check_run(project, state_path, sealed, timeout, targets=None, python=sys.exe
     allowed = set(targets or state.get("compact_targets", []))
     require(allowed and len(allowed) <= 32 and allowed == set(state["changed_paths"]), "Unexpected change set")
     for name in allowed:
-        require(re.fullmatch(r"(?:[a-zA-Z][\w-]*/)*[a-zA-Z][\w-]*\.py", name)
+        require(re.fullmatch(r"(?:[a-zA-Z][\w-]*/)*(?:[a-zA-Z][\w-]*|__init__)\.py", name)
                 and name not in state["test_baseline"] and "tests" not in name.split("/")
                 and not Path(name).name.startswith("test_"), "Expected source-only edits")
     patch = read(state_path.parent / "changes.patch", 1 << 20)

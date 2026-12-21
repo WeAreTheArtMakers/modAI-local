@@ -1,4 +1,12 @@
-# Predictive Weight Streaming · MODAI 6.33 Metal lab
+# Self-Optimizing Weight Streaming · MODAI 6.34 Metal lab
+
+Rebuild the worker from this version of the kit. Use the new `modai lab repair` preset or the full Compact command with `--compact-ssd`. The setting `MODAI_DENSE_CACHE_MIB` limits dense cache space, not the total process footprint. The 16 GiB pilot uses 64 MiB. Keep the worker and model storage available throughout the run.
+
+At most one request is in flight. Its validated address and full length must match the next foreground read. An unused request, failed read or at least 2 ms waiting at consumption halves the speculative prefix down to 1 MiB. Two consecutive misses or stalls skip the next three eligible opportunities. Four successful low-wait uses double the prefix up to 4 MiB. The original 4 MiB reservation stays in force. A smaller prefix changes how many bytes are speculative. Foreground reads complete the remaining bytes before dispatch. A healthy rate increase no longer clears a pending read merely because a pacing counter reset.
+
+Inspect `ssd_residency.window` for staged bytes, partial reads, foreground waits in microseconds, growth, shrinkage, skipped opportunities and final limit. These counters are local to one worker. `wait_us` measures waiting on a matched read, not total SSD latency. The Metal worker does not write a replacement copy of the weights. RAM and system swap are still required as determined by the active working set.
+
+## Predictive Weight Streaming
 
 Rebuild the native worker with all headers below, including `predictive.hpp`. A Compact candidate run with `--compact-ssd` may overlap one validated 1–4 MiB read with Metal work if the governor detects spare capacity. Both resident pages and the speculative read count toward the dense allowance. An unmatched read expires at the next group. Short reads fall back to the checked foreground path. The router, precision and KV contents are unchanged.
 

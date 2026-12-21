@@ -2424,6 +2424,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 budget = engine.search.inference = InferenceBudget(
                     engine.search, state["task"], self.resource_probe(), getattr(self, "inference_budget", None))
                 row = budget.record
+                read_limit = getattr(self, "ssd_read_budget_gib", None)
+                if read_limit is not None:
+                    row["read_limit_bytes"] = read_limit << 30
                 self.event("score", f"Estimated ranking cost · {row['forecast_s']}s · "
                            f"{row['estimate_tokens']} tokens · {row['estimate_read_bytes']/2**30:.1f} GiB reads · "
                            f"{row['estimate_worker_rss']/2**20:.0f} MiB worker RSS · {row['samples']} samples")
@@ -5854,6 +5857,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Allow verified edit family preferences across opted-in local projects")
     parser.add_argument("--repair-repo", action="store_true",
                         help="Discover existing Python regressions in protected pytest tests and search for minimal edits")
+    parser.add_argument("--ssd-read-budget-gib", type=int, metavar="GIB",
+                        help="Use CPU when forecast model reads exceed GIB in automatic repository repair")
     parser.add_argument("--inference-budget", type=int, metavar="SECONDS",
                         help="Gate and bound live Compact adaptive ranking. CPU verification stays independent.")
     parser.add_argument("--adaptive-solver", choices=("auto", "cpu", "model"),
@@ -5941,6 +5946,10 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     if command[:1] == ["storage"]:
         from modai.models.storage import main as storage
         return storage(command[1:])
+    if command[:2] == ["lab", "repair"]:
+        from modai.core.repair_cli import arguments
+        prefix = argv[:2] if argv[:1] == ["--workspace"] else []
+        return main([*prefix, *arguments(command[2:])], on_run=on_run)
     if command[:1] == ["lab"]:
         from modai.project_lab import main as project_lab
         return project_lab(command[1:])
@@ -5986,6 +5995,10 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
+        if args.ssd_read_budget_gib is not None and not (
+                args.repair_repo and args.adaptive_solver == "auto" and args.compact_ssd
+                and 0 <= args.ssd_read_budget_gib <= 65536):
+            raise ValueError("--ssd-read-budget-gib 0..65536 requires automatic Compact SSD repository repair")
         if args.compact_sync_reads or args.share_repair_strategies or args.repair_repo or args.inference_budget is not None or args.compact_contracts is not None or args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
                 args.compact_quality, args.compact_candidates, args.compact_handoff, args.compact_orchestra)):
@@ -6460,6 +6473,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.low_memory = args.low_memory
         orchestrator.strata_lab = args.strata_lab
         orchestrator.inference_budget = args.inference_budget
+        orchestrator.ssd_read_budget_gib = args.ssd_read_budget_gib
         orchestrator.adaptive_solver = args.adaptive_solver
         orchestrator.compact_functions = args.compact_functions
         orchestrator.repair_repo = args.repair_repo
