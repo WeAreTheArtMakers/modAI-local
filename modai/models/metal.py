@@ -157,17 +157,19 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     return info, key, required
 
 
-def cool_owned_server(proc, *, stop, deadline, receipt, stage):
+def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False):
     """Yield our child during paging. Keep the original request and wall deadline."""
-    pauses = receipt.setdefault("cooldowns", [])
-    if len(pauses) >= 2 or not callable(getattr(proc, "send_signal", None)):
+    pauses = receipt.setdefault("pacing" if early else "cooldowns", [])
+    if len(pauses) >= (4 if early else 2) or not callable(getattr(proc, "send_signal", None)):
         return False
     started = time.monotonic()
     row = {"stage": stage, "resumed": False}
     pauses.append(row)
     proc.send_signal(signal.SIGSTOP)
     try:
-        while time.monotonic() < min(started + 24, deadline):
+        quiet = 0
+        end = min(started + (12 if early else 24), deadline)
+        while time.monotonic() < end:
             if stop.wait(1) or proc.poll() is not None:
                 return False
             snap = mac_resource_snapshot(sample_swap=True)
@@ -184,8 +186,12 @@ def cool_owned_server(proc, *, stop, deadline, receipt, stage):
                 and snap.free_percent >= 22
                 and os.getloadavg()[0] < 2.4 * (os.cpu_count() or 1)
             ):
-                row["resumed"] = True
-                return True
+                quiet += 1
+                if quiet >= (2 if early else 1) and time.monotonic() < end and not stop.is_set():
+                    row["resumed"] = True
+                    return True
+            else:
+                quiet = 0
         return False
     finally:
         row["seconds"] = round(time.monotonic() - started, 3)
@@ -237,9 +243,9 @@ class ResidentGGUF:
         self.cache = self.cache.with_name(self.key + ".json")
         self.receipt["key"] = self.key
 
-    def _cool(self, proc):
+    def _cool(self, proc, *, early=False):
         return cool_owned_server(proc, stop=self.stop, deadline=self.deadline,
-                                 receipt=self.receipt, stage=self.stage)
+                                 receipt=self.receipt, stage=self.stage, early=early)
 
     def _watch(self):
         hot = 0
@@ -265,9 +271,17 @@ class ResidentGGUF:
                 or (snap.free_percent or 0) < 15
                 or os.getloadavg()[0] >= 4 * (os.cpu_count() or 1)
             )
-            if hot >= 3 or critical:
+            # During a predictive Lite decode, yield before the third paging
+            # sample. No extra recovery for critical heat or missing telemetry.
+            early = (
+                hot == 2 and rate is not None and stage == "candidate"
+                and getattr(self.client, "predictive", False) is True
+                and self.receipt.get("ssd", {}).get("architecture") == "deepseek2"
+                and len(self.receipt.get("pacing", ())) < 4
+            )
+            if early or hot >= 3 or critical:
                 proc = self.client._process
-                if not critical and proc is not None and proc.poll() is None and self._cool(proc):
+                if not critical and proc is not None and proc.poll() is None and self._cool(proc, early=early):
                     hot = 0
                     continue
                 if self.stop.is_set():

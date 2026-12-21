@@ -61,3 +61,26 @@ def test_learning_prefers_less_spiky_peer_only_at_equal_quality():
                                  verification={"verdict":"PASS"}, delivery={"seconds":1}, elapsed_seconds=5,
                                  hardware=host, inference_guard={"sampled_peak_swap_pages_s":peak}), ["orders.py"])
     assert scoring.decision()["selected"] == "z"
+
+
+def test_bounded_prefill_waits_for_three_stable_readings(monkeypatch):
+    from modai.models import metal
+    from modai.orchestration.scheduler import ResourceSnapshot
+    monkeypatch.setattr(metal, "host_overload", lambda: False)
+    monkeypatch.setattr(metal, "sample", lambda s: {"thermal": "nominal"})
+    monkeypatch.setattr(metal, "idle_cpu", lambda: 70)
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (0, 0, 0))
+    readings = iter([(29, 0), (33, 0), (33, 512), (33, 0), (33, 0), (33, 0)])
+    clock = [0]
+
+    def probe(**kwargs):
+        free, rate = next(readings)
+        return ResourceSnapshot(total_bytes=16 << 30, free_percent=free, swapout_pages_per_second=rate)
+
+    def sleep(t):
+        clock[0] += t
+
+    assert metal.wait_for_room(
+        10, size=2798 << 20, clock=lambda: clock[0], sleep=sleep, probe=probe,
+        eco=True, continuous=True, bounded_prefill=True
+    ) == 5

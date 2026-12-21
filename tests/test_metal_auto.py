@@ -409,3 +409,46 @@ def test_cli_automatic_retry_preserves_deadline_and_is_bounded(monkeypatch):
         flow.dispatch(args, parser.parse_args([]), None)
     assert len({d for d, _ in calls}) == 1
     assert [name for _, name in calls] == [None, "1", "2"]
+
+
+def test_predictive_lite_yields_early_and_waits_for_two_quiet_readings(tmp_path, monkeypatch):
+    session = measured(tmp_path, monkeypatch)
+    session.client.predictive = True
+    session.stage = "candidate"
+    session.receipt["ssd"] = {"architecture": "deepseek2"}
+    rates = iter([950, 975, 0, 850, 0, 0])
+    # Two monitoring ticks, four cooldown ticks, then stop the watcher.
+    ticks = iter([False] * 6 + [True])
+    monkeypatch.setattr(session.stop, "wait", lambda sec: next(ticks))
+    monkeypatch.setattr(metal, "mac_resource_snapshot",
+                        lambda **_: NS(free_percent=32, swapout_pages_per_second=next(rates)))
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": "fair"})
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (0, 0, 0))
+    signals = []
+    session.client._process = NS(poll=lambda: None, send_signal=signals.append)
+    session._watch()
+    assert session.receipt["pacing"][0]["resumed"]
+    assert len(session.receipt["pressure"]) == 2 and not list(rates)
+    assert signals == [metal.signal.SIGSTOP, metal.signal.SIGCONT]
+    session.receipt["pacing"] *= 4
+    assert not session._cool(session.client._process, early=True)
+    assert len(signals) == 2
+
+
+def test_predictive_lite_hard_stop_precedes_pacing(tmp_path, monkeypatch):
+    session = measured(tmp_path, monkeypatch)
+    session.client.predictive = True
+    session.stage = "candidate"
+    session.receipt["ssd"] = {"architecture": "deepseek2"}
+    monkeypatch.setattr(session.stop, "wait", lambda sec: False)
+    monkeypatch.setattr(metal, "mac_resource_snapshot",
+                        lambda **_: NS(free_percent=33, swapout_pages_per_second=890))
+    heat = iter(["nominal", "serious"])
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": next(heat)})
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (0, 0, 0))
+    signals = []
+    session.client._process = NS(poll=lambda: None, kill=lambda: signals.append("kill"),
+                                 send_signal=signals.append)
+    session._watch()
+    assert "pacing" not in session.receipt
+    assert signals == ["kill"]
