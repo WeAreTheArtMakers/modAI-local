@@ -31,6 +31,12 @@ The governor held and resumed 30 times. The direct and classification calls acco
 
 A separate clean clone accepted the exported patch and ran all three tests again. Its test file retained SHA-256 `e16beb82f4bec6e9c76c78c6b1a98bb98230072c2aca988efbb4fc6ab881c676`. A separate packing simulation checked quantities 0 through 150, box sizes 11 through 41 and six price pairs. No box size in that sweep occurred in the fixture. All 4,681 box counts, 4,681 unused-slot counts and 28,086 prices matched. These finite checks cover nonnegative units and positive sizes. They make no claim about invalid inputs.
 
+## Replay and model contribution
+
+One attempt paused under high host load before starting a model. After the bounded wait fix, a fresh process waited 5.01 seconds before checkout. The Neural Memory Engine suppressed the identical direct request, and the writer used 125 tokens instead of 243. The previous negative coding probe had expired and failed again. Readiness took 355.130 seconds and synthesis took 74.614 seconds. The second completed run took 441.559 seconds, including 138.585 seconds of governor waits. Both patches had SHA-256 `09523d0632af19a7f93ed3d49e51df5f24c02dc8f9b3d2bcb73c20f021af43a0` and passed the same independent sweep. Load varied between runs.
+
+After delivery we replayed the expression search on the CPU without inference, as a control. Using the same fixed order for all three functions, all 120 permutations of the five operators found a solution. Eight distinct source bundles emerged. All eight passed the independent sweep. The default order found the same bundle in 33,206 candidate pairs, compared with 94,460 for the recorded Qwen ranks. The examples were sufficient for this particular task. These measurements give no evidence that Qwen improved search speed or correctness here.
+
 ## Repeat the run
 
 Build the [trusted lab](../../scripts/compact/README.md) separately. Set `CORE` and `RUN` to its absolute control and private run directories. The installer excludes model weights and the native engine. Review the fixture before authorizing project commands. Isolation preserves the source checkout but project commands still run with your permissions. Use a fresh directory containing only the downloaded fixture archive.

@@ -227,3 +227,16 @@ def test_protected_project_replay_and_scoped_prevention(tmp_path, monkeypatch):
     state = json.loads(sorted(runs.glob("*/state.json"))[-1].read_bytes())
     assert state["status"] == "paused" and "--resume" not in state["final"]
     assert not state.get("patch")
+
+
+def test_candidate_requires_every_authorized_module(tmp_path, monkeypatch):
+    protected = baseline(tmp_path)
+    harness = SimpleNamespace(workspace=tmp_path, coding_tools=SimpleNamespace(protected=protected),
+                              compact_targets=["step.py", "total.py"], compact_create="step.py",
+                              session=SimpleNamespace(pending=lambda: False, aborted=False),
+                              allow_project_commands=True, deadline=None)
+    monkeypatch.setattr(compact_search, "isolated_copy", lambda *args: tmp_path)
+    for source in [SOURCE, {"step.py": SOURCE}, {"step.py": SOURCE, "other.py": SOURCE}]:
+        with pytest.raises(InferencePaused, match="Incomplete"):
+            compact_search.evaluate(harness, source)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["test_values.py"]

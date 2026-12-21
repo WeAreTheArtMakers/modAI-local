@@ -54,9 +54,17 @@ def evaluate(harness, source):
     with tempfile.TemporaryDirectory(prefix="modai-candidate-") as tmp:
         directory = Path(tmp).resolve()
         root = isolated_copy(harness.workspace, directory, {})
-        files = source if isinstance(source, dict) else {harness.compact_create: source}
-        if set(files) != set(getattr(harness, "compact_targets", None) or [harness.compact_create]):
-            raise InferencePaused("Incomplete Compact candidate")
+        targets = getattr(harness, "compact_targets", None)
+        if isinstance(source, dict):
+            if (not isinstance(targets, list) or not 2 <= len(targets) <= 5
+                    or targets[0] != harness.compact_create or len(targets) != len(source)
+                    or set(source) != set(targets) or any(not name.endswith(".py") for name in targets)):
+                raise InferencePaused("Incomplete Compact candidate")
+            files = source
+        else:
+            if isinstance(targets, list) and targets != [harness.compact_create]:
+                raise InferencePaused("Incomplete Compact candidate")
+            files = {harness.compact_create: source}
         path = root / harness.compact_create
 
         def intact():
