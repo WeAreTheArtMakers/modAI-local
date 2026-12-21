@@ -44,6 +44,12 @@ def test_responsive_site_generates_cli_arguments_and_has_timed_chapters(lang):
         if lang == "tr":
             assert track.get_attribute("kind") == "subtitles"
             assert page.eval_on_selector("#film", "v => v.textTracks[0].mode") == "showing"
+        assert page.locator("#ssd-film source").get_attribute("src") == "ssd-en.mp4"
+        assert page.locator("#ssd-film track[default]").get_attribute("srclang") == lang
+        assert page.locator("#ssd-film track").count() == 2
+        assert page.eval_on_selector("#ssd-film", "v => Array.from(v.textTracks).filter(t => t.mode === 'showing').map(t => t.language)") == [lang]
+        assert (site / f"ssd-{lang}.vtt").read_text().count("-->") == 25
+        assert (site / "ssd-en.mp4").read_bytes()[4:8] == b"ftyp"
         assert page.locator("#phone-film source").get_attribute("src") == "mobile-en.mp4"
         assert page.locator("#repair-film source").get_attribute("src") == "repair-en.mp4"
         assert (site / "repair-en.mp4").read_bytes()[4:8] == b"ftyp"
@@ -74,7 +80,7 @@ def test_responsive_site_generates_cli_arguments_and_has_timed_chapters(lang):
                 page.click('nav a[href="#komut"]')
                 assert not page.is_visible("nav")
         page.set_viewport_size(dict(width=1440, height=850))
-        for anchor in ("#video", "#repair"):
+        for anchor in ("#video", "#repair", "#ssd"):
             page.eval_on_selector(anchor, "s => s.scrollIntoView()")
             page.wait_for_function("anchor => document.querySelector('.language').hash === anchor", arg=anchor)
             page.click(".language")

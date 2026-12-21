@@ -95,14 +95,18 @@ const phoneFilm = $('#phone-film');
 if (tr && phoneFilm.textTracks.length) phoneFilm.textTracks[0].mode = 'showing';
 const repairFilm = $('#repair-film');
 if (tr && repairFilm.textTracks.length) repairFilm.textTracks[0].mode = 'showing';
-const films = [film, phoneFilm, repairFilm];
+const ssdFilm = $('#ssd-film');
+for (const track of ssdFilm.textTracks) {
+  track.mode = track.language === (tr ? 'tr' : 'en') ? 'showing' : 'disabled';
+}
+const films = [film, phoneFilm, repairFilm, ssdFilm];
 for (const current of films) current.addEventListener('play', () => {
   for (const player of films) if (player !== current) player.pause();
 });
 const language = $('.language');
 const alternate = language.href;
 function updateLanguageLink() {
-  const section = ['mobile','repair','video','komut','kurulum'].find(id => {
+  const section = ['mobile','repair','video','ssd','komut','kurulum'].find(id => {
     const box = document.getElementById(id).getBoundingClientRect();
     return box.top < innerHeight / 2 && box.bottom > 90;
   });
@@ -111,7 +115,7 @@ function updateLanguageLink() {
 addEventListener('scroll', updateLanguageLink, {passive:true});
 updateLanguageLink();
 // Carry the playhead to the other language once. Never start audio on navigation.
-for (const [hash, player] of [['#video', film], ['#mobile', phoneFilm], ['#repair', repairFilm]]) {
+for (const [hash, player] of [['#video', film], ['#mobile', phoneFilm], ['#repair', repairFilm], ['#ssd', ssdFilm]]) {
   const positionKey = 'modai.guide.' + hash;
   language.addEventListener('click', () => {
     try {

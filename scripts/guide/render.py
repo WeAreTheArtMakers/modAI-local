@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 folder = Path(__file__).resolve().parent
 build = Path(sys.argv[1]).resolve()
 site = folder.parents[1] / "site"
+ssd = "--ssd" in sys.argv
 mobile = "--mobile" in sys.argv
 repair = "--repair" in sys.argv
 data = json.loads((build / "timeline.json").read_text())
@@ -21,7 +22,7 @@ files = []
 with sync_playwright() as library:
     browser = library.chromium.launch()
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto((folder / ("repair.html" if repair else "mobile.html" if mobile else "scene.html")).as_uri())
+    page.goto((folder / ("ssd.html" if ssd else "repair.html" if repair else "mobile.html" if mobile else "scene.html")).as_uri())
     if repair:
         from repair import scenes
         page.evaluate("data => {window.session = data}", scenes(Path(sys.argv[sys.argv.index("--repair")+1]).resolve()))
@@ -107,7 +108,11 @@ subprocess.run(
     cwd=build,
     check=True,
 )
-if repair:
+if ssd:
+    shutil.copyfile(frames / "0-10.jpg", site / "ssd-cover.jpg")
+    for src, dest in (("modai-en.mp4", "ssd-en.mp4"), ("en.vtt", "ssd-en.vtt"), ("tr.vtt", "ssd-tr.vtt")):
+        shutil.copyfile(build / src, site / dest)
+elif repair:
     shutil.copyfile(frames / "0-10.jpg", site / "repair-cover.jpg")
     for src, dest in (("modai-en.mp4", "repair-en.mp4"), ("en.vtt", "repair-en.vtt"), ("tr.vtt", "repair-tr.vtt")):
         shutil.copyfile(build / src, site / dest)

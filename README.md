@@ -32,6 +32,24 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.29 · Adaptive Solver and verified function memory
+
+[Watch the 2:13 SSD field guide](https://wearetheartmakers.github.io/modAI-local/#ssd) · [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.29.0) · [Results and limitations](docs/experiments/adaptive-solver.md)
+
+[![Inside MODAI on a 16 GB Mac. English audio with English and Turkish captions.](site/ssd-cover.jpg)](https://wearetheartmakers.github.io/modAI-local/#ssd)
+
+Try the actual Compact toolkit task **without downloading a model**. Unzip the [starter kit](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.29.0/solver-replay.zip) in a new folder, inspect its tests, and commit the files to a local Git repository. From that folder run
+
+```bash
+modai --auto-mode --mode solo --low-memory --no-internet --allow-write \
+  --trust-project-commands --compact-functions --adaptive-solver cpu --compact-learn \
+  "Complete the disk planner. Count storage blocks, reserve simultaneous copies and report remaining space."
+```
+
+Use trusted projects only. The command runs project tests with your permissions. It exports a patch for review. With the [optional Metal lab](scripts/compact/README.md), `--adaptive-solver auto` tries verified functions and CPU search before loading Qwen. `model` requests inference. Each route checks the result in a clean copy.
+
+On one 16 GiB M1 Pro, the Qwen-assisted run took 557.59 seconds. A CPU repeat took 5.21 seconds. Auto with verified expressions took 5.15 seconds. The task was narrow enough for CPU search alone. All three missing modules came from protected integer examples and bounded expression search. Each exported patch passed 4,758 additional boundary checks. The model's advisory Python challenge failed. Read the [experiment](docs/experiments/adaptive-solver.md) before interpreting the timings.
+
 ## MODAI 6.28 · Build several Python modules from protected examples
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.28.0) · [Run the experiment](docs/experiments/dynamic-functions.md) · [Tests only](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.28.0/functions-replay.zip)
@@ -1499,6 +1517,22 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.29 · Adaptive Solver ve doğrulanmış işlev belleği
+
+[Türkçe altyazılı SSD videosu](https://wearetheartmakers.github.io/modAI-local/tr.html#ssd) · [macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.29.0) · [Deney raporu](docs/experiments/adaptive-solver.md)
+
+[Başlangıç projesini](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.29.0/solver-replay.zip) yeni klasörde açın, testleri inceleyin ve dosyaları yerel Git deposuna kaydedin. Aşağıdaki komut bu klasörde model indirmeden çalışır. Yalnızca güvendiğiniz projelerde test çalıştırma izni verin.
+
+```bash
+modai --auto-mode --mode solo --low-memory --no-internet --allow-write \
+  --trust-project-commands --compact-functions --adaptive-solver cpu --compact-learn \
+  "Disk planlayıcısının eksik işlevlerini tamamla. Blok sayısını, kopyalar için gereken ve kalan alanı hesapla."
+```
+
+Çözücü, ilk adayın yanlış sonuç verdiği örnekleri aramaya ekler. Neural Memory Engine daha önce teslim edilen işlevleri güncel testlere göre tekrar denetler. [Metal deney ortamında](scripts/compact/README.md) `auto` önce işlemciyle çözmeyi dener. `model` seçeneği Qwen'i çalıştırır. Her iki yol da yamayı temiz bir kopyada sınar.
+
+16 GiB M1 Pro'da Qwen destekli koşu 557,59 saniye, işlemciyle tekrar 5,21 saniye, bellekli otomatik seçim 5,15 saniye sürdü. Üç modüllü disk planlayıcı her koşuda 4.758 ek kontrolü geçti. Qwen ayrı Python ön değerlendirmesini geçemedi. Sonuçlar sınırlı tam sayı işlevlerine ait.
 
 ### MODAI 6.28 · Örneklerden birden çok Python modülü üretme
 

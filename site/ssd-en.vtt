@@ -1,0 +1,101 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.227
+Can a Mac with sixteen gigabytes of memory run a
+thirty-five billion parameter coding model?
+
+00:00:06.267 --> 00:00:11.110
+We tried it on an M1 Pro, with Qwen and a
+local copy of MODAI.
+
+00:00:11.150 --> 00:00:15.695
+Here's how we made room for the model, and how
+we decide when to leave it off.
+
+00:00:15.735 --> 00:00:21.919
+Start in your project folder. Type modai, choose a
+model, and describe the change you want.
+
+00:00:21.959 --> 00:00:27.058
+For this experiment we used a separate Metal
+build of the Strata Compact engine.
+
+00:00:27.098 --> 00:00:32.176
+Auto Mode works in a separate copy, so you can
+inspect the patch before applying it.
+
+00:00:32.216 --> 00:00:38.592
+The challenge is moving weights from storage into
+the memory shared by the CPU and GPU.
+
+00:00:38.632 --> 00:00:43.902
+Think of the model as a collection of
+specialists. Each step needs only some of them.
+
+00:00:43.942 --> 00:00:49.212
+The engine reads the selected blocks from the
+SSD and stages them for Metal.
+
+00:00:49.252 --> 00:00:53.882
+Frequently used blocks can stay in a small
+cache, cutting out repeat reads.
+
+00:00:53.922 --> 00:01:00.298
+The SSD is slower than memory. If the Mac starts
+swapping heavily, generation can stall.
+
+00:01:00.338 --> 00:01:06.184
+MODAI watches memory pressure, adjusts the
+workload, and waits for conditions to settle.
+
+00:01:06.224 --> 00:01:10.534
+A private checkpoint can save the model's
+working state between steps.
+
+00:01:10.574 --> 00:01:14.390
+We needed to know how much free space
+those checkpoints would take.
+
+00:01:14.430 --> 00:01:20.639
+We gave Auto Mode a command line interface and tests.
+Three calculation modules were missing.
+
+00:01:20.679 --> 00:01:25.394
+One tricky case is a file that spills just
+one byte into the next block.
+
+00:01:25.434 --> 00:01:29.872
+A first guess can pass simple examples and
+still miss that extra block.
+
+00:01:29.912 --> 00:01:35.971
+The solver adds the failing example and searches again.
+Then it checks all three functions together.
+
+00:01:36.011 --> 00:01:42.153
+In the model run, Qwen ranked operations. MODAI
+built the expressions and ran the tests.
+
+00:01:42.193 --> 00:01:45.905
+But this task was small enough to solve on
+the CPU alone.
+
+00:01:45.945 --> 00:01:50.255
+The Adaptive Solver can try that route
+before loading a large model.
+
+00:01:50.295 --> 00:01:57.315
+The Neural Memory Engine can also reuse verified functions,
+after checking them against the current examples.
+
+00:01:57.355 --> 00:02:02.515
+Every route ends with the same question. Does
+the patch pass in a clean copy?
+
+00:02:02.555 --> 00:02:07.505
+On this Mac, the disk planner passed. Larger
+coding tasks still need review.
+
+00:02:07.545 --> 00:02:12.931
+Download MODAI, inspect the example, and
+try it on your own hardware.

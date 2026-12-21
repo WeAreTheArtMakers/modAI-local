@@ -203,7 +203,7 @@ def infer(spec, solved, ranking, tick, stats):
     return None
 
 
-def build(specs, tick, records, *, ranks=None, draft=None):
+def build(specs, tick, records, *, ranks=None, draft=None, hints=None, recipes=None):
     """Generate new modules from checked ASTs. No raw model statement reaches a file."""
     functions = {}
     if draft is not None:
@@ -223,7 +223,11 @@ def build(specs, tick, records, *, ranks=None, draft=None):
         stats = dict(examples=len(spec.examples))
         records.append(stats)
         if draft is None:
-            expr = infer(spec, solved, ranks[index], tick, stats)
+            if hints is not None:
+                from .adaptive_solver import refine
+                expr = refine(spec, solved, ranks[index], tick, stats, hints)
+            else:
+                expr = infer(spec, solved, ranks[index], tick, stats)
             if expr is None:
                 raise ValueError("No bounded solution")
         else:
@@ -237,6 +241,9 @@ def build(specs, tick, records, *, ranks=None, draft=None):
         source += f"def {spec.signature}:\n    return {ast.unparse(expr)}\n"
         compile(source, spec.path, "exec")
         stats.update(dependencies=len(headers), checked=True)
+        if recipes is not None:
+            from .adaptive_solver import key, encode
+            recipes[key(spec)] = encode(expr)
         solved[spec] = expr
         sources[spec.path] = source
     return sources

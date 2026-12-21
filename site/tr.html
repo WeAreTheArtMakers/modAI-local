@@ -14,7 +14,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css?v=562">
-<script src="app.js?v=560" defer></script>
+<script src="app.js?v=629" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">İçeriğe geç</a>
@@ -36,7 +36,7 @@
 <div><div class="kicker"><i></i> LOCAL CODING &amp; AGENT HARNESS</div>
 <h1>Sen uyu.<br><em>Kod ilerlesin.</em></h1>
 <p class="lead">Kendi modelinle terminalden görev ver. MODAI projeni ayrı bir kopyada düzenler, testleri çalıştırır ve sabah incelemen için sonuçları kaydeder.</p>
-<div class="actions"><a class="btn" href="#kurulum">Kuruluma başla <b>→</b></a><a class="watch" href="#video"><span>▶</span> Nasıl çalışır?</a></div>
+<div class="actions"><a class="btn" href="#kurulum">Kuruluma başla <b>→</b></a><a class="watch" href="#ssd"><span>▶</span> Nasıl çalışır?</a></div>
 <small>Yerelde üyelik yok &nbsp; / &nbsp; API anahtarı isteğe bağlı</small></div>
 <div class="terminal" aria-label="Örnek terminal oturumu">
 <div class="title"><span class="lights">● ● ●</span>modai &nbsp;—&nbsp; ~/shop <span>zsh</span></div>
@@ -77,8 +77,22 @@
 <p id="modeHint"></p><div class="snippet"><pre id="command"></pre><button type="button" data-copy="command">Kopyala</button></div>
 <small>Komut tarayıcıda oluşturulur. Veri gönderilmez.</small></form>
 </section>
+<section class="wrap" id="ssd">
+<div class="kicker">MODAI 6.29 / METAL DENEYİ</div>
+<h2>16 GB Mac’te 35B model</h2>
+<p class="video-info">02:13 &nbsp; / &nbsp; İngilizce ses · Türkçe ve İngilizce altyazı</p>
+<div class="cinema"><video id="ssd-film" preload="metadata" playsinline controls poster="ssd-cover.jpg" aria-label="16 GB Mac’te 35B model">
+<source src="ssd-en.mp4" type="video/mp4">
+<track kind="captions" src="ssd-en.vtt" srclang="en" label="English">
+<track kind="subtitles" src="ssd-tr.vtt" srclang="tr" label="Türkçe" default>
+</video>
+<div><div class="kicker">QWEN4 / APPLE M1 PRO</div><p>Strata Compact deneyinde model ağırlıklarının SSD’den nasıl okunduğunu, bellek baskısının etkisini ve disk planlayıcının yeni bir model çağrısına gerek kalmadan nasıl doğrulandığını izleyin.</p>
+<a class="inline" href="https://github.com/WeAreTheArtMakers/modAI-local/blob/main/docs/experiments/adaptive-solver.md">Deney raporu ↗</a>
+<p><a class="inline" href="ssd-en.mp4" download>Videoyu indir ↓</a></p>
+<a class="inline" href="ssd-en.vtt" download>English CC ↓</a> &nbsp; <a class="inline" href="ssd-tr.vtt" download>Türkçe CC ↓</a></div></div>
+</section>
 <section class="wrap" id="video">
-<a class="inline" href="#repair">6.11 yeniliği · Yerel onarımı izle ↓</a>
+<a class="inline" href="#ssd">6.29 · 16 GB Mac’te 35B model ↑</a>
 <div class="kicker">03 / VİDEO REHBER</div>
 <h2>Kurulumdan ilk yamaya.</h2>
 <p class="video-info">02:08 &nbsp; / &nbsp; İngilizce ses · Türkçe altyazı</p>
