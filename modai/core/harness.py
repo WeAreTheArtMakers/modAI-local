@@ -1619,7 +1619,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
 
                 if getattr(self, "ssd_insert_target", None):
                     action = "File creation" if self.compact_prompt else "Insertion"
-                    if (not _batch_has_mutation or set(self.coding_tools.mutated_paths) != {self.ssd_insert_target}
+                    targets = getattr(self, "compact_targets", None) or [self.ssd_insert_target]
+                    if (not _batch_has_mutation or set(self.coding_tools.mutated_paths) != set(targets)
                             or self.session.pending() or self.session.aborted):
                         return self._result("needs_attention", f"{action} did not complete.", report, turns)
                     if getattr(self, "release_for_tests", None):

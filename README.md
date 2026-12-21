@@ -32,6 +32,14 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.28 · Build several Python modules from protected examples
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.28.0) · [Run the experiment](docs/experiments/dynamic-functions.md) · [Tests only](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.28.0/functions-replay.zip)
+
+The optional Qwen4 Compact Metal lab now accepts `--compact-functions --compact-grammar --compact-candidates 2`. Start with a trusted Git repository that contains pytest examples for two to five missing Python modules. MODAI requests a direct implementation first. If that fails, Qwen ranks arithmetic operations and MODAI searches for small expressions that fit the examples. Each function must compile and match its examples before another function can call it. MODAI checks the entire patch again in a clean checkout.
+
+On a 16 GiB M1 Pro, the first offline Auto Mode run delivered a three-module parcel quote library in **391.98 seconds**. The advisory Python challenge failed and the direct response was rejected at the first decision. Qwen supplied three operation choices. MODAI synthesized the source. The patch passed all 36 assertions and **37,448 additional checks** in a separate copy. This lab supports a bounded set of integer functions. General multi-file development and Swift synthesis remain outside this experiment.
+
 ## MODAI 6.27 · Faster model preparation for local coding
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.27.0) · [Measurements and commands](docs/experiments/readiness-memory.md) · [Test-only projects](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.27.0/cli-replay.zip) · [Optional Metal setup](scripts/compact/README.md#neural-memory-engine-readiness)
@@ -1491,6 +1499,14 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.28 · Örneklerden birden çok Python modülü üretme
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.28.0) · [Deney ve komutlar](docs/experiments/dynamic-functions.md) · [Yalnızca kabul testleri](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.28.0/functions-replay.zip)
+
+İsteğe bağlı Qwen4 Compact Metal ortamında `--compact-functions --compact-grammar --compact-candidates 2` ile başlayın. Testler, oluşturulacak 2–5 Python modülünü ve beklenen davranışı tanımlar. MODAI önce modelden doğrudan kod ister. Bu deneme başarısız olursa Qwen işlemleri sıralar, MODAI örnekleri karşılayan kısa ifadeleri arar. Bir işlev ancak derleme ve örnek kontrollerinden sonra diğer işlevlerde kullanılabilir. Yamanın tamamı temiz bir Git kopyasında yeniden sınanır.
+
+16 GiB M1 Pro'daki ilk çevrimdışı Auto Mode koşusu üç modüllü kargo ücretlendirme kütüphanesini **391,98 saniyede** teslim etti. Qwen ön değerlendirmedeki Python görevini geçemedi. Doğrudan kod denemesi ilk adımda reddedildi. Modelin üç işlem tercihiyle MODAI'nin oluşturduğu kod 36 kabul koşulunu ve ayrı bir kopyadaki **37.448 ek kontrolü** geçti. Bu deney küçük tam sayı fonksiyonlarıyla sınırlı. Genel amaçlı çok dosyalı uygulamalar ve Swift bu deneyin kapsamı dışında.
 
 ### MODAI 6.27 · Neural Memory Engine ile daha kısa model hazırlığı
 

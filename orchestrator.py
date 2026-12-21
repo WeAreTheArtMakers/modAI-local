@@ -1933,19 +1933,26 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if state.get("auto_mode"):
                 from modai.orchestration.telemetry import host_overload
                 reason = host_overload()
-                if reason and self.resume_automatically and (state.get("ssd_request") or state.get("planner_request")):
+                compact = bool(getattr(self, "strata_lab", None))
+                if reason and (compact or self.resume_automatically and (
+                        state.get("ssd_request") or state.get("planner_request"))):
                     from modai.orchestration.continuity import wait_for_host
                     def report_wait(seconds, why):
                         state["host_wait"] = dict(seconds=seconds, reason=why)
                         self.event("score", f"SSD · before checkout · {seconds:.0f}s · {why}")
                         self._save_state(run_dir, state)
-                    reason = wait_for_host(reason, self.deadline, host_overload, report_wait)
+                    wait_limit = min(started + 300, self.deadline) if compact else self.deadline
+                    reason = wait_for_host(reason, wait_limit, host_overload, report_wait)
                     state["host_wait"] = dict(seconds=round(time.monotonic() - started, 2), reason=reason)
                 if reason:
-                    state.update(status="paused", phase="paused", final=reason + self.t(
+                    hint = self.t(
+                        " · Yük düşünce aynı Compact komutunu yeniden çalıştırın.",
+                        " · When load falls, rerun the original Compact command.",
+                    ) if compact else self.t(
                         f" · Yük düşünce aynı ayarlarla --resume {run_dir.name} kullanın.",
                         f" · When load falls, use --resume {run_dir.name} with the same options.",
-                    ))
+                    )
+                    state.update(status="paused", phase="paused", final=reason + hint)
                     self._last_harness_status = "paused"
                     return state["final"]
             if state.get("isolated"):
@@ -1993,7 +2000,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 state["memory_care"] = archive.maintain()
                 # The new-file Compact writer cannot consume an existing-defect
                 # trace. Keep protected tests for candidates and clean delivery.
-                if (not getattr(self, "compact_create", None) and self.settings.trust_project_commands
+                if (not getattr(self, "strata_lab", None) and not getattr(self, "compact_create", None)
+                        and self.settings.trust_project_commands
                         and not state.get("parent_job")
                         and "discovery" not in state and not (state.get("probes") or {}).get("audit_line")
                         and any(n.endswith(".py") for n in state.get("test_baseline", {}))):
@@ -2332,17 +2340,24 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
     def _compact_attempt(self, run_dir, state, resume):
         from modai.core.compact_create import fresh
         from modai.models.compact import CompactEngine, MODEL
+        specs = None
+        target = self.compact_create
+        if getattr(self, "compact_functions", False):
+            from modai.core.function_synthesis import discover
+            specs = discover(get_workspace(), state.get("test_baseline"))
+            target = specs[0].path
+            state["compact_targets"] = [spec.path for spec in specs]
         if (resume or not isinstance(self.client, StrataClient) or self.settings.model != MODEL
                 or not all(state.get(k) for k in ("isolated", "write_allowed", "auto_mode", "offline",
                                                   "low_memory", "no_project_memory", "protect_tests"))
                 or state.get("mode") != "solo" or state.get("cloud_allowed")
                 or not self.settings.trust_project_commands or not state.get("test_baseline")
-                or not fresh(get_workspace(), self.compact_create)):
+                or not fresh(get_workspace(), target)):
             raise ValueError("Compact creation needs a fresh protected solo project with tests and no target file")
         engine = CompactEngine(self.strata_lab, state.setdefault("memory_governor", {}))
         engine.governor.progress = lambda count: self.event(
             "score", f"Compact · memory hold {count} · waiting for two quiet samples")
-        state["compact_create"] = self.compact_create
+        state["compact_create"] = target
         state["inference_readiness"] = {"status": "paused", "phase": "admission"}
         self.client.compact = engine
         try:
@@ -2354,7 +2369,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 from modai.core.neural_memory import ReadinessMemory
                 engine.readiness_memory = ReadinessMemory(run_dir.parent.parent / "compact-readiness",
                                                           getattr(self, "compact_refresh", False))
-            engine.language = Path(self.compact_create).suffix
+            engine.language = Path(target).suffix
             engine.adaptive_ssd = bool(getattr(self, "compact_ssd", False))
             if getattr(self, "compact_grammar", False):
                 from modai.models.grammar import Guide
@@ -2364,12 +2379,13 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                                         "adaptive_ssd": engine.adaptive_ssd}
             if getattr(self, "compact_candidates", None):
                 from modai.core.compact_search import CandidateSearch
-                for option in ("repair", "synthesize"):
+                for option in ("repair", "synthesize", "functions"):
                     if getattr(self, "compact_" + option, False):
                         state["compact_options"][option] = True
                         engine.scope[option] = True
                 engine.search = CandidateSearch(engine, state, run_dir, self.compact_candidates,
                                                 self.compact_learn, lambda: self._save_state(run_dir, state))
+                engine.search.functions = specs
                 engine.search.handoff = getattr(self, "compact_handoff", None)
                 engine.search.orchestra = getattr(self, "compact_orchestra", False)
             self._save_state(run_dir, state)
@@ -2709,7 +2725,8 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             harness.release_for_tests = release_for_tests
         if state.get("compact_create") and getattr(self.client, "compact", None) is not None:
             harness.compact_create = state["compact_create"]
-            harness.coding_tools.only_paths = {harness.compact_create}
+            harness.compact_targets = state.get("compact_targets") or [harness.compact_create]
+            harness.coding_tools.only_paths = set(harness.compact_targets)
             harness.release_for_tests = self.client.compact.close
             if getattr(self, "compact_candidates", None):
                 harness.compact_search = self.client.compact.search
@@ -5757,6 +5774,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--compact-candidates", type=int, help="Try 1–3 independently tested Compact proposals")
     parser.add_argument("--compact-refresh", action="store_true", help="Remeasure the advisory Compact coding probe and refresh its local evidence")
     parser.add_argument("--compact-learn", action="store_true", help="Remember scoped checksums and trial outcomes without storing code")
+    parser.add_argument("--compact-functions", action="store_true",
+                        help="Build 2–5 new Python modules from protected integer examples in Compact Auto Mode")
     parser.add_argument("--compact-create", metavar="FILE", help="Generate one new source file under protected tests")
     parser.add_argument("--compact-checkpoint", metavar="DIR", help="Save and resume a private Compact Metal image outside the project")
     parser.add_argument("--compact-restart-after", type=int, metavar="N", help="Restart the private writer after 1–8 tokens and verify its SSD image")
@@ -5881,7 +5900,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
-        if args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
+        if args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
                 args.compact_quality, args.compact_candidates, args.compact_handoff, args.compact_orchestra)):
             from modai.core.compact_create import validate
@@ -6354,6 +6373,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.recover_tools = not args.no_recover_tools
         orchestrator.low_memory = args.low_memory
         orchestrator.strata_lab = args.strata_lab
+        orchestrator.compact_functions = args.compact_functions
         orchestrator.compact_create = args.compact_create
         orchestrator.compact_checkpoint = args.compact_checkpoint
         orchestrator.compact_restart_after = args.compact_restart_after

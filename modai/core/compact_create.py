@@ -9,6 +9,12 @@ from modai.quality.project import project_instructions
 
 
 def validate(args):
+    functions = getattr(args, "compact_functions", False)
+    if functions and (args.compact_create is not None or not args.compact_grammar
+            or args.compact_candidates not in (1, 2) or args.compact_handoff is not None
+            or getattr(args, "compact_orchestra", None) is not None or getattr(args, "compact_repair", False)
+            or getattr(args, "compact_synthesize", False)):
+        raise ValueError("Use --compact-functions alone with --compact-grammar and --compact-candidates 1 or 2")
     if getattr(args, "compact_refresh", False) and (not args.compact_learn or args.compact_quality != "report"
             or args.compact_handoff is not None or getattr(args, "compact_orchestra", None) is not None):
         raise ValueError("Use --compact-refresh with --compact-learn --compact-quality report and a solo writer")
@@ -42,8 +48,8 @@ def validate(args):
         raise ValueError("Use --compact-checkpoint with an absolute private directory")
     if args.compact_restart_after is not None and (not args.compact_checkpoint or not 1 <= args.compact_restart_after <= 8):
         raise ValueError("Use --compact-restart-after 1..8 with --compact-checkpoint DIR")
-    if not (args.strata_lab and Path(args.strata_lab).is_absolute() and args.compact_create
-            and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}\.(applescript|swift|py)", args.compact_create)
+    if not (args.strata_lab and Path(args.strata_lab).is_absolute() and (functions or args.compact_create
+            and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}\.(applescript|swift|py)", args.compact_create))
             and args.task and args.model == MODEL and args.mode == "solo" and args.auto_mode
             and args.no_project_memory and args.low_memory and args.no_internet
             and args.trust_project_commands and args.allow_write and args.resume is None
@@ -69,7 +75,8 @@ def fresh(workspace, name):
 
 def request(harness, schemas):
     name = harness.compact_create
-    if (not fresh(harness.workspace, name) or project_instructions(harness.workspace)
+    targets = getattr(harness, "compact_targets", None) or [name]
+    if (not all(fresh(harness.workspace, path) for path in targets) or project_instructions(harness.workspace)
             or harness.coding_tools.mutated_paths or harness.session.pending() or harness.session.aborted
             or getattr(harness, "current_rules", None)
             or not any(s["function"]["name"] == "write" for s in schemas)):

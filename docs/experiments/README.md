@@ -1,5 +1,7 @@
 # MODAI Local · 12–21 Aralık 2026 deney raporu
 
+[6.28.0 · Dinamik fonksiyon sentezi, erken hata önleme ve üç modüllü Python deneyi](dynamic-functions.md)
+
 [6.27.0 · Neural Memory Engine ile model hazırlığı ve Python/Swift deneyleri](readiness-memory.md)
 
 [6.26.0 · Derleyici destekli onarım, işlem seçimi ve doğrulanmış proje belleği](compiler-synthesis.md)
