@@ -1,6 +1,12 @@
-# Qwen4 readiness memory and ranked CLI operations · MODAI 6.27 Metal lab
+# Qwen4 dynamic functions and readiness memory · MODAI 6.28 Metal lab
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one text-only slot with optional constrained greedy decoding and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
+
+## Python function projects
+
+Use `--compact-functions --compact-grammar --compact-candidates 2` instead of `--compact-create FILE` for two to five new Python modules. This requires a private checkpoint directory, explicit permission to run trusted project tests and an isolated solo task. Only protected, named integer examples supply function contracts. A single candidate requests operation rankings directly. Two candidates enable the raw function attempt first. With `--compact-learn`, an identical rejected header can avoid another prefill. Resource and verification checks always run.
+
+See [commands, limits and the parcel quote experiment](../../docs/experiments/dynamic-functions.md). The native worker is unchanged from 6.27. Compact tasks now allow up to five minutes for initial host load to drop within the original time budget. If that expires, rerun the same command.
 
 ## Neural Memory Engine readiness
 
@@ -93,7 +99,7 @@ Check `passed` and `rebuild_compared` separately. The default audit checks pinne
 
 ## Independent inference checks
 
-Use the fresh 6.27 build, its matching control Python with NumPy and GGUF, and immutable model files. Run the conversion audit first. Keep the Mac idle. The CPU comparison can read another 540 MB of output weights after the Metal probe exits. The temporary activation file is restricted to this diagnostic. Normal Auto Mode does not create it.
+Use the fresh 6.28 build, its matching control Python with NumPy and GGUF, and immutable model files. Run the conversion audit first. Keep the Mac idle. The CPU comparison can read another 540 MB of output weights after the Metal probe exits. The temporary activation file is restricted to this diagnostic. Normal Auto Mode does not create it.
 
 ```bash
 export MODAI_STRATA_CONTROL="$CORE"
@@ -172,7 +178,7 @@ With `--compact-learn --compact-grammar`, the primary detects short cycles, task
 
 ## Private Auto Mode with Adaptive Memory Governor
 
-Use the **6.27** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
+Use the **6.28** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
 
 Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Start with only the committed tests.
 

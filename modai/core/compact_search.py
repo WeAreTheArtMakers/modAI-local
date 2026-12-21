@@ -1,7 +1,6 @@
 """Bounded Compact candidates. Only independently checked source reaches the normal write tool."""
 from __future__ import annotations
 
-import ast
 from collections import Counter
 import hashlib
 from pathlib import Path
@@ -55,6 +54,17 @@ def evaluate(harness, source):
     with tempfile.TemporaryDirectory(prefix="modai-candidate-") as tmp:
         directory = Path(tmp).resolve()
         root = isolated_copy(harness.workspace, directory, {})
+        targets = getattr(harness, "compact_targets", None)
+        if isinstance(source, dict):
+            if (not isinstance(targets, list) or not 2 <= len(targets) <= 5
+                    or targets[0] != harness.compact_create or len(targets) != len(source)
+                    or set(source) != set(targets) or any(not name.endswith(".py") for name in targets)):
+                raise InferencePaused("Incomplete Compact candidate")
+            files = source
+        else:
+            if isinstance(targets, list) and targets != [harness.compact_create]:
+                raise InferencePaused("Incomplete Compact candidate")
+            files = {harness.compact_create: source}
         path = root / harness.compact_create
 
         def intact():
@@ -62,16 +72,19 @@ def evaluate(harness, source):
                 raise InferencePaused("Candidate changed protected inputs")
 
         intact()
-        if path.exists() or path.is_symlink() or path.parent != root:
+        if any(p.exists() or p.is_symlink() or p.parent != root or p.name != name
+               for name in files for p in [root / name]):
             raise InferencePaused("Candidate requires a new source file")
         tools = CodingTools(root, harness.coding_tools.policy, directory / "logs",
                             privacy_profile=harness.privacy_profile)
         tools.protected = protected
-        tools.only_paths = {path.name}
-        tools.write(path.name, source)
+        tools.only_paths = set(files)
+        for name, body in files.items():
+            tools.write(name, body)
         if path.suffix == ".py":
             try:
-                ast.parse(source)
+                for name, body in files.items():
+                    compile(body, name, "exec", dont_inherit=True)
             except SyntaxError as exc:
                 if exc.lineno:
                     harness.compact_diagnostic = {"line": exc.lineno, "kind": category(exc.msg)}
@@ -100,11 +113,13 @@ def evaluate(harness, source):
         verifier = ProjectVerifier(root, harness.task, tools.bash, privacy_profile=harness.privacy_profile,
                                    full_suite=True)
         verifier.pytest_deadline = harness.deadline
-        report = verifier.verify([path.name])
+        report = verifier.verify(list(files))
         intact()
-        if (path.is_symlink() or not path.is_file() or path.stat().st_size != len(source.encode())
-                or path.read_bytes() != source.encode()):
-            raise InferencePaused("Candidate source changed during testing")
+        for name, body in files.items():
+            path = root / name
+            if (path.is_symlink() or not path.is_file() or path.stat().st_size != len(body.encode())
+                    or path.read_bytes() != body.encode()):
+                raise InferencePaused("Candidate source changed during testing")
         suites = [c for c in report.checks if c.name == "pytest"]
         if len(suites) != 1 or suites[0].details.get("exit_code") not in (0, 1):
             raise InferencePaused("Candidate requires a complete pytest run")
@@ -117,6 +132,7 @@ def evaluate(harness, source):
 class CandidateSearch:
     orchestra = False
     skip_primary = False
+    functions = None
 
     def __init__(self, engine, state, run_dir, count, learn, persist):
         self.engine, self.persist = engine, persist
@@ -128,6 +144,9 @@ class CandidateSearch:
         if self.repair or self.synthesize:
             plan.update(repair=self.repair, synthesize=self.synthesize, search=4)
         self.run_dir = run_dir
+        if options.get("functions"):
+            from .compact_functions import VERSION
+            engine.scope["functions"] = plan["functions"] = VERSION
         if self.synthesize:
             from modai.models.operation_guide import VERSION
             engine.scope["operations"] = plan["operations"] = VERSION
@@ -166,6 +185,9 @@ class CandidateSearch:
 
     def choose(self, harness, original, limit):
         engine = self.engine
+        if self.functions:
+            from .compact_functions import choose
+            return choose(self, harness, limit)
         if self.skip_primary and self.orchestra and self.handoff and self.exhausted:
             from .compact_handoff import run
             return run(self, harness, original, limit)

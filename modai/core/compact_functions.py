@@ -1,0 +1,120 @@
+"""Opt-in, offline multi-module Compact generation with an independent check before delivery."""
+import hashlib
+import json
+from pathlib import Path
+import time
+import uuid
+
+from modai.models.base import ToolCall
+from modai.models.execution import Progress
+from modai.models.operation_guide import OperationGuide, VERSION as GUIDE_VERSION
+from modai.orchestration.scheduler import InferencePaused
+from . import function_synthesis as synth
+from .compact_create import fresh
+from .compact_search import check_deadline, evaluate
+
+
+VERSION = hashlib.sha256(Path(__file__).read_bytes() + Path(synth.__file__).read_bytes()
+                         + GUIDE_VERSION.encode()).hexdigest()
+
+
+class FunctionProgress(Progress):
+    """Reject impossible raw function headers before the first expensive checkpoint."""
+    def __init__(self, task, traces, specs):
+        super().__init__(task, ".py", traces)
+        self.headers = tuple("def" + s.name + "(" for s in specs)
+
+    def observe(self, token, text):
+        if not super().observe(token, text):
+            compact = "".join(text.split())
+            if not any(h.startswith(compact) or compact.startswith(h) for h in self.headers):
+                self.stop = "format"
+        return self.stop
+
+
+def choose(search, harness, limit):
+    specs = search.functions
+    engine = search.engine
+    targets = [s.path for s in specs]
+    if (limit < len(specs) or harness.compact_targets != targets
+            or synth.discover(harness.workspace, harness.coding_tools.protected) != specs):
+        raise InferencePaused("Changed Compact function contract or insufficient budget")
+    signatures = "\n".join(s.signature for s in specs)
+    menus = [tuple(synth.OPS)] * len(specs)
+    prompts = {"direct": f"{harness.task}\nPython. Only raw def statements. Each body is one return "
+                         f"expression using + - * // % or earlier functions. No imports.\n{signatures}",
+               "functions": f"{harness.task}\n{signatures}\nSelect the outer operation for each function in order. "
+                            "A add, B subtract, C multiply, D floor divide, E remainder. One letter each."}
+    calls = 0
+    for strategy in (["direct", "functions"] if len(search.plan) == 2 else ["functions"]):
+        check_deadline(harness)
+        direct = strategy == "direct"
+        budget = limit if direct else len(specs)
+        prompt = prompts[strategy]
+        key = hashlib.sha256(f"{strategy}/{budget}/{prompt}".encode()).hexdigest()
+        trial = dict(strategy=strategy, prompt_sha256=key, result="format", seconds=0)
+        if direct and key in search.declined:
+            trial.update(result="duplicate", previous=search.declined[key])
+            search.history["trials"].append(trial)
+            search.persist()
+            engine.event("score", "Compact · skipped an identical rejected function prompt")
+            continue
+        slot, previous = engine.store.path, engine.guide
+        guide = previous if direct else OperationGuide(previous, menus)
+        progress = FunctionProgress(harness.task, search.traces, specs) if direct else None
+        engine.event("score", f"Compact · {strategy} · {len(specs)} functions")
+        start = time.monotonic()
+        engine.guide, engine.candidate, engine.candidate_error = guide, "direct" if direct else "synthesis", None
+        engine.store.path = slot.with_name(f"{strategy}-{key[:16]}.bin")
+        if direct:
+            previous.progress = progress
+        try:
+            if calls:
+                harness._model_calls += 1
+            calls += 1
+            reply = harness.runtime.generate([dict(role="user", content=prompt)], [], max_output_tokens=budget,
+                                             stream_override=False, think_override=False)
+        finally:
+            previous.progress = None
+            engine.guide, engine.candidate, engine.store.path = previous, None, slot
+        check_deadline(harness)
+        if (reply.stop_reason != "stop" or reply.truncated or reply.thinking or reply.tool_calls or
+                reply.error_code and not (engine.candidate_error and reply.error_code == "EMPTY_VISIBLE_MODEL_RESPONSE")):
+            raise InferencePaused("Incomplete Compact function response")
+        trial.update(result=engine.candidate_error or "format", tokens=reply.usage.output_tokens)
+        if progress and progress.stop:
+            trial.update(result=progress.stop, rejected_at=len(progress.ids))
+            if progress.signature:
+                trial["signature"] = progress.signature
+        elif not engine.candidate_error and reply.content.strip() and (direct or guide.confirmed):
+            if not direct:
+                trial.update(proposal=guide.choices, ranks=guide.ranks)
+            records = trial["functions"] = []
+            try:
+                files = synth.build(specs, lambda: check_deadline(harness), records,
+                                    ranks=None if direct else guide.ranks, draft=reply.content if direct else None)
+            except (ValueError, SyntaxError, RecursionError, ArithmeticError):
+                trial["result"] = "format" if direct else "unsolved"
+            else:
+                digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+                trial["digest"] = digest
+                if digest in search.rejected:
+                    trial["result"] = "duplicate"
+                else:
+                    trial["result"], trial["failed_tests"] = evaluate(harness, files)
+                    if trial["result"] != "passed":
+                        search.rejected.add(digest)
+        trial["seconds"] = round(time.monotonic() - start, 3)
+        search.history["trials"].append(trial)
+        search.persist()
+        engine.event("score", f"Compact · {strategy} · {trial['result']}")
+        check_deadline(harness)
+        if trial["result"] == "passed":
+            if not all(fresh(harness.workspace, path) for path in targets):
+                raise InferencePaused("A function target changed before delivery")
+            reply.content = ""
+            reply.tool_calls = [ToolCall(uuid.uuid4().hex, "write", dict(path=path, content=files[path]))
+                                for path in targets]
+            return reply
+        harness._record_usage(reply)
+    return None
