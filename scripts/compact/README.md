@@ -127,7 +127,7 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-625-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-635-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 export MODAI_STRATA_PORT=18089
 python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 64

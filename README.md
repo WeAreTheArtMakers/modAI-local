@@ -58,6 +58,8 @@ modai lab repair --library --learn --require-model --allow-write --trust-project
 Adaptive Expert Residency shares staging slots across layers and shrinks the working set under pressure. Persistent Inference Session can restore the public readiness prompt, then checks a new live reply. `modai lab batch --help` explains optional in-process reuse. Verified Program Synthesis rechecks small integer helper recipes against current examples and tests. All three features are experimental. SSD streaming still requires RAM and may pause during paging.
 
 
+**Measured on one 16 GiB M1 Pro.** The downloaded two-shard Qwen4 35B responded to a short check via llama.cpp in 47.9 seconds including admission and startup. The separate Strata experiment passed 10/10 independent repairs. CPU-only search produced the same ten patch hashes. Compared with the 6.34 recordings, sampled worker reads fell 15.0% and median time fell 6.5%, while total time rose 23.5%. See [measurements and limitations](docs/experiments/model-library.md#observed-results). For these small reproducible defects, start with `modai lab repair --allow-write --trust-project-commands` in a trusted project.
+
 ## MODAI 6.34 · Choose when to start a model
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.34.0) · [Ten-project benchmark](scripts/lab/benchmark634/README.md) · [Measurement guide](docs/experiments/router-benchmark.md) · [Results JSON](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.34.0/results.json)
@@ -1671,6 +1673,8 @@ modai lab repair --library --learn --require-model --allow-write --trust-project
 
 İşlem yalıtılmış kopyada yürür. Yama dışa aktarılır. `--require-model` olmadan yönlendirici basit hataları işlemcide çözebilir. SSD kullanımı RAM ihtiyacını azaltabilir. Yüksek takas altında süre sınırı aşılabilir. Kesintisiz çalışma garantisi yoktur.
 
+
+**16 GiB M1 Pro ölçümü.** Downloads’taki iki parçalı Qwen4 35B, llama.cpp üzerinden kısa kontrolü yükleme dahil 47,9 saniyede tamamladı. Ayrı Strata deneyinde 10/10 depo bağımsız doğrulamadan geçti. İşlemci kontrolü aynı 10 yamayı üretti. 6.34 kayıtlarına göre örneklenen okuma %15,0 ve ortanca süre %6,5 azaldı. Toplam süre %23,5 arttı. Bu tür küçük hatalarda güvendiğiniz bir depoda önce `modai lab repair --allow-write --trust-project-commands` deneyin. [Deney ayrıntıları](docs/experiments/model-library.md#observed-results)
 
 ### MODAI 6.34 · Modeli gerektiğinde çalıştırın
 

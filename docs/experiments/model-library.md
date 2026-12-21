@@ -13,7 +13,7 @@ Type `/model` in `modai --shell`. Pick the GGUF by its short name or choose **Mo
 
 ## Two distinct local runtimes
 
-On the test Mac, the two downloaded GGUF shards totaled 23,396,782,368 bytes. The N-gram span was 11,520,258,048 bytes. A native `llama-fit-params` estimate for 2,048 tokens and a 128 MiB expert cache reported 2,048 MiB for Metal including context and compute. The host estimate includes file-backed weights. Only the fit check ran for this GGUF. The shell picker was opened and the model selected from two different checkouts.
+On the test Mac, the two downloaded GGUF shards totaled 23,396,782,368 bytes. The N-gram span was 11,520,258,048 bytes. A native `llama-fit-params` estimate for 2,048 tokens and a 128 MiB expert cache reported 2,048 MiB for Metal including context and compute. The host estimate includes file-backed weights. An additional single live check using MODAI’s local llama.cpp client returned a complete `OK` reply to `Reply only OK` in 47.924 seconds including preflight, 11.671 seconds of server startup and shutdown. The worker reported Metal offload of 42 layers and direct I/O. This short response does not measure sustained generation or code quality. The shell picker was opened and the model selected from two different checkouts.
 
 The repair experiment uses a separately converted Qwen4 35B Strata Compact v3 pack on the internal SSD. The pack was already installed. Its Metal worker has a different format and a constrained ranking interface. It cannot be substituted for a general chat backend. No weights or third-party executable are included in MODAI releases.
 
@@ -26,6 +26,23 @@ Use the [same ten case specifications and independent acceptance tests](../../sc
 The harness diagnoses the protected pytest failures. A live Qwen ranking orders edit families. MODAI derives the concrete Python edits, runs focused checks and a combined suite, then verifies the exported patch in a fresh copy. Independent tests are withheld from generation. Count a case only if a fresh baseline reproduced the failures, the project suite and holdout passed and the exported patch digest matched. Distinguish CPU repairs, paused trials and live rankings. Four cases replay historical changes and six use injected defects. Three use full snapshots, seven use selected subsets. These are short repairs, not a measure of arbitrary project generation.
 
 Hardware for the reference run was a 16 GiB M1 Pro, internal SSD, 2,048 tokens, a 64 MiB dense cache ceiling and a 900-second inference limit per case. The [6.34 run](router-benchmark.md) recorded 197.554 GiB of sampled child reads and 1,871.426 seconds across ten live rankings. For a partial run compare **only matching completed cases**. Application-level routed byte counts, OS process read counters, system-wide swap and wall time are separate metrics. System activity, cache warmth and thermal conditions vary across runs.
+
+## Observed results
+
+Both ten-case runs used the same revisions, fixed task, test scopes and independently sealed holdouts. The Qwen4 35B Compact v3 ranking route passed all 1,103 project checks and 228 independent checks across the ten cases. Nine new processes successfully restored the fixed prefill. The initial development timeout is recorded separately. The release data includes one complete run per case per version.
+
+| Metric | 6.34 | 6.35 |
+| --- | ---: | ---: |
+| Sampled child reads, GiB | 197.55 | 167.90 |
+| Total seconds | 1,871.43 | 2,311.69 |
+| Median seconds | 210.99 | 197.32 |
+| Memory wait, seconds | 535.25 | 852.26 |
+| Peak sampled worker RSS, MiB | 738.31 | 710.77 |
+| Expert cache hits | 2,966 | 409 |
+
+Under pressure the active slot limit allowed fewer expert hits. The reduction in total reads coincided with nine skipped public prefills. This comparison cannot isolate the effect of either change. Other applications remained active and some local tests overlapped the runs. The RSS figure excludes other processes and is not a measure of whole-device RAM use.
+
+The CPU-only control took 181.56 seconds across ten projects and produced byte-identical patches in all ten. Five of the model’s fifteen family preferences matched the accepted edits. The experiment verifies the complete repair pipeline. It does not establish an advantage for the model on these cases.
 
 ## What changed
 
