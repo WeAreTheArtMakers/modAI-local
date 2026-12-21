@@ -224,3 +224,19 @@ def test_extrema_avoid_redundant_sets_only_with_ranked_permission(op):
     assert list(compact_program.plans(guide, explicit, Counter(), cli=True))[1][2] == "unique"
     del guide.ranks[2]["keep"]
     assert all(row[2] != "keep" for row in compact_program.plans(guide, wanted, Counter(), cli=True))
+
+
+def test_unavailable_apple_compiler_has_distinct_environment(monkeypatch):
+    original = Path.stat
+    def absent(path, *args, **kwargs):
+        if path == Path("/usr/bin/osacompile"):
+            raise FileNotFoundError(str(path))
+        return original(path, *args, **kwargs)
+    def present(path, *args, **kwargs):
+        if path == Path("/usr/bin/osacompile"):
+            return original(Path(sys.executable))
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "stat", absent)
+    missing = environment("example", ".applescript")
+    monkeypatch.setattr(Path, "stat", present)
+    assert missing != environment("example", ".applescript")

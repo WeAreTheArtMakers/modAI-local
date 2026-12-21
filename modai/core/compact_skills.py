@@ -21,9 +21,14 @@ def environment(project_key, language=".applescript"):
     compiler = {".applescript": "/usr/bin/osacompile", ".swift": shutil.which("swiftc"),
                 ".py": sys.executable}[language]
     if compiler:
-        path = Path(compiler).resolve()
-        info = path.stat()
-        compiler = (str(path), info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        # History inspection can run on hosts without the target toolchain.
+        # A missing compiler must never match a measured compiler identity.
+        try:
+            path = Path(compiler).resolve()
+            info = path.stat()
+            compiler = (str(path), info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        except (FileNotFoundError, PermissionError):
+            compiler = None
     files = ["compact_program.py"] + ([] if language == ".applescript" else ["compact_cli.py"])
     lowering = [sha(Path(__file__).with_name(name).read_bytes()) for name in files]
     return sha(json.dumps([project_key, platform.system(), platform.release(), platform.machine(),
