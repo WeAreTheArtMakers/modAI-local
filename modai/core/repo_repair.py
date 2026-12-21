@@ -44,6 +44,7 @@ class Option:
     family: str
     edits: tuple
     linked: tuple = ()
+    program: dict | None = None
 
     @property
     def key(self):
@@ -111,7 +112,7 @@ def derive(name, source, executed, error):
                 yield Option(name, family, (change,))
 
 
-def discover(root, state, deadline):
+def discover(root, state, deadline, history=None):
     protected = state["test_baseline"]
     require(protected and integrity(root, protected).verdict == "PASS", "Protected inputs changed")
     tracked = set(git(root, "ls-files", "-z").decode().split("\0"))
@@ -151,7 +152,7 @@ def discover(root, state, deadline):
             if time.monotonic() >= deadline:
                 raise InferencePaused("Repository synthesis deadline reached")
 
-        options = {item.key: item for item in adaptive_edits.helpers(root, node, errors[node], tracked, tick)
+        options = {item.key: item for item in adaptive_edits.helpers(root, node, errors[node], tracked, tick, history)
                    if not any(o.path in protected for o in (item, *item.linked))}
         guarded = False
         for name in sorted(locations, key=lambda n: -max(locations[n].values()))[:12]:
@@ -298,6 +299,8 @@ def choose(search, harness):
                                        lines=[e[0] for e in item.edits], reused=key in good,
                                        result="passed" if passed else "failed"))
         if passed:
+            if item.program:
+                memory.setdefault("programs", []).append(dict(item.program, id=key))
             trial["reused"] += int(key in good)
             memory["choices"].append(dict(family=item.family, model=family,
                                           prior_votes=votes.get(spec.shape, {}).get(item.family, 0)))
@@ -324,6 +327,7 @@ def choose(search, harness):
         if search.solver == "auto":
             search.load_writer()
         reply, order = rank(search, harness)
+        search.engine.rank_completed = True
         harness.release_for_tests()
     else:
         harness._model_calls -= 1

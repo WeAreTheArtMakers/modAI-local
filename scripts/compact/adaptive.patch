@@ -453,7 +453,7 @@
 +        if (base != current+NEXP_SX || base < 0 || (size_t)base+NEXP_SX > routed_.size())
 +            throw std::runtime_error("unexpected Compact layer order");
 +        flush(i);
-+        const int unique = expert_cache_.plan(base/NEXP_SX, ids, rows*TOPK);
++        const int unique = expert_cache_.plan(base/NEXP_SX, ids, rows*TOPK, [&](int id){ return routed_[base+id].size; }, pace.dense_budget()/stride_);
 +        for (int p=0; p<unique; ++p) {
 +            check_stream_stop();
 +            const auto entry = expert_cache_.next();

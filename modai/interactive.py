@@ -417,7 +417,17 @@ def switch_model(agent, ui, dashboard, name):
     if claude_active(agent):  # back from Claude: the next answers come from this computer again
         agent.cloud_coder = False
         ui.event("hint", tx("Claude kapandı · yanıtlar yeniden bu bilgisayardan", "Claude off · answers come from this computer again"))
+    from .models.llamacpp import PREFIX as CPP
+    if name.startswith(CPP):
+        from .models import library, storage
+        raw = name[len(CPP):]
+        if not raw.lower().endswith(".gguf") and "/" not in raw:
+            raw = storage.model_path(raw)
+        name = CPP + str(library.pin(raw))
     agent.select_model(name)
+    if getattr(getattr(agent, "client", None), "library_ssd", False) is True:
+        ui.event("hint", tx("SSD · 2048 bağlam · yükleme öncesi bellek denetimi",
+                            "SSD · 2048 context · memory check before load"))
     agent.settings.auto_model = False
     agent.explicit_model = True
     name = agent.settings.model
@@ -588,6 +598,8 @@ def answer_window(agent):
     """Tokens one answer may use: num_ctx, or the smaller context LM Studio loaded the model with."""
     settings = agent.settings
     window = settings.context_size
+    if getattr(getattr(agent, "client", None), "library_ssd", False) is True:
+        window = min(window, 2048)
     if settings.model.startswith(PREFIX) and not getattr(settings, "dynamic_load", False):
         loaded = loaded_context(agent)
         if loaded:

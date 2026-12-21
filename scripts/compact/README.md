@@ -1,3 +1,27 @@
+# Adaptive Expert Residency · MODAI 6.35 Metal lab
+
+Build the pinned sources below with the 6.35 headers, patch and solo protocol together. Keep your previous installation separate. The worker needs a trusted, user-owned lab, its own private checkpoint area, and an immutable Compact v3 model. The default is adaptive. To reproduce fixed two-way placement export `MODAI_COMPACT_WAYS=2` before registering and running the worker.
+
+```bash
+modai storage compact "$RUN"
+modai storage scan
+modai lab repair --library --learn --require-model --allow-write --trust-project-commands
+```
+
+`--library` checks the registered worker and assigns a private checkpoint directory. Alternatively pass explicit `--strata-lab` and `--checkpoint` paths for a controlled run. Re-register after reviewing changes to the worker, model or resource files. The trust flag authorizes execution of project tests with the privileges of the current user.
+
+For up to ten trusted checkouts compatible with the same Python environment, start one foreground batch.
+
+```bash
+modai lab batch --library --learn --require-model --allow-write --trust-project-commands \
+  --project "/path/to/first" --project "/path/to/second"
+```
+
+Each checkout gets a new task and checkpoint. An uninterrupted ranking in normal conditions may park the worker after a confirmed reset. Its anonymous transfer file is truncated. A changed configuration, pressure, a 60-second idle timeout or batch exit releases the slot. There is no background listener. The process may restart between tasks. `memory_governor.worker_reused` reports live process reuse. `memory_governor.session.mode` separately reports public prefix reuse across cold starts. Only the fixed readiness prefix can be cached in `readiness-v1.bin`. The model must still answer and rank live. Remove that file while the lab is idle to force a fresh prefill.
+
+See [the 6.35 protocol](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.35.0/docs/experiments/model-library.md) for the reference test, scope and limits.
+
+
 # Self-Optimizing Weight Streaming · MODAI 6.34 Metal lab
 
 Rebuild the worker from this version of the kit. Use the new `modai lab repair` preset or the full Compact command with `--compact-ssd`. The setting `MODAI_DENSE_CACHE_MIB` limits dense cache space, not the total process footprint. The 16 GiB pilot uses 64 MiB. Keep the worker and model storage available throughout the run.

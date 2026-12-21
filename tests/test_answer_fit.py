@@ -290,6 +290,7 @@ def test_the_picker_marks_the_suggested_model_on_its_name(monkeypatch):
     orchestrator.command_shell(agent, orchestrator.TerminalUI(color=False), return_to_menu=True, opening="")
     assert shown == [("lmstudio:qwen2.5-coder-1.5b-instruct", "aktif"),
                      ("lmstudio:qwen/qwen3.5-9b  ← önerilen", "önerilen · sohbet için · ≈6,0 GB · bellek sınırda"),
+                     ("Model kitaplığı", "Ara · Downloads · harici disk ekle"),
                      ("claude", "bulut · Claude Code oturumun · önce onay ister")]  # last: cloud, asks first
 
 

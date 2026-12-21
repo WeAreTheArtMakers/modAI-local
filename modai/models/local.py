@@ -20,7 +20,11 @@ def ollama_client(settings: Settings, timeout: float):
 def local_client(settings: Settings, model: str, *, timeout: float | None = None):
     timeout = settings.model_timeout_seconds if timeout is None else timeout
     if model.startswith(CPP_PREFIX):
-        return LlamaCppClient(model, timeout, settings.context_size)
+        from pathlib import Path
+        from .library import ssd_candidate
+        client = LlamaCppClient(model, timeout, settings.context_size)
+        client.library_ssd = ssd_candidate(Path(model[len(CPP_PREFIX):]))
+        return client
     if model.startswith(MAG_PREFIX):
         return MagnitudeClient(model, timeout)
     if model.startswith(StrataClient.prefix):

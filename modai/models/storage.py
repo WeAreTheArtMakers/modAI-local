@@ -106,12 +106,17 @@ def registered_roots():
         return []
 
 
+def _normalize(text):
+    return re.sub(r"[ _-]+", "", text.casefold())
+
+
 def model_path(query):
     """Resolve one registered model without contacting providers or selecting a fuzzy winner."""
-    from .llamacpp import PREFIX, scan_folders
+    from .library import inventory
+    from .llamacpp import PREFIX
 
-    matches = sorted({name.removeprefix(PREFIX) for name in scan_folders(registered_roots())
-                      if query.casefold() in Path(name).name.casefold()})
+    matches = sorted({name.removeprefix(PREFIX) for name, *_ in inventory()
+                      if _normalize(query) in _normalize(Path(name).name)})
     if not matches:
         raise ValueError("No matching model. Check modai storage and connect the registered disk.")
     if len(matches) > 1:
@@ -204,8 +209,47 @@ def main(argv):
     copy = actions.add_parser("copy", help="Copy and verify a GGUF set under DEST/MODAI/Models")
     copy.add_argument("first", type=Path)
     copy.add_argument("dest", type=Path)
+    from . import library
+    scan = actions.add_parser("scan", help="Show complete GGUF groups and unavailable references")
+    scan.add_argument("folder", nargs="?", type=Path, help="Also inspect a folder without registering it")
+    scan.add_argument("--home", action="store_true", help="Include a bounded search under your home")
+    for verb, doc in (("pin", "Keep a GGUF reference without copying weights"),
+                      ("forget", "Remove a saved reference only"),
+                      ("compact", "Register a trusted Strata Compact lab for lab repair --library")):
+        actions.add_parser(verb, help=doc).add_argument("file", type=Path)
     args = parser.parse_args(argv)
     try:
+        if args.action == "scan":
+            extra = [Path.home()] if args.home else []
+            if args.folder:
+                folder = args.folder.expanduser().resolve()
+                if not folder.is_dir() or folder == Path(folder.anchor):
+                    raise ValueError("Choose an existing model folder")
+                extra.append(folder)
+            rows = library.inventory(extra=extra)
+            for row in rows:
+                print(f"{row[0]} · {library.detail(row)}")
+            data = library.read()
+            for ref in data["recent"]:
+                if "llamacpp:" + ref["path"] not in {r[0] for r in rows}:
+                    print(f"offline or changed · {ref['path']}")
+            for folder, status, volume in libraries():
+                if status != "ready":
+                    print(f"{status} · {folder}")
+            if data.get("compact"):
+                print(f"Qwen4 35B · Strata Compact v3 · lab repair --library · {library.compact_path()}")
+            return 0
+        if args.action == "pin":
+            print(library.pin(args.file, confirm=True))
+            return 0
+        if args.action == "forget":
+            library.forget(args.file)
+            print("Reference removed · files kept")
+            return 0
+        if args.action == "compact":
+            library.register_compact(args.file)
+            print("Qwen4 35B · modai lab repair --library --allow-write --trust-project-commands")
+            return 0
         if args.action == "path":
             print(model_path(args.name))
             return 0

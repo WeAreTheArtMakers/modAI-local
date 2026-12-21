@@ -33,7 +33,7 @@ def codec(control, pack, data):
     return json.loads(result.stdout)
 
 
-def ready(pipe, deadline, *, ranked=False):
+def ready(pipe, deadline, *, ranked=False, features=None):
     marker = b"READY 2048 ranked1" if ranked else b"READY 2048 stop"
     # The pinned probe writes its PLE, session and vocabulary banners to stdout.
     # A partial banner must not block the startup timer.
@@ -44,6 +44,8 @@ def ready(pipe, deadline, *, ranked=False):
         data += part
         if data.endswith((b"READY 2048 stop\n", b"READY 2048 ranked1\n")):
             rows = data.splitlines()
+            if features is not None and b"window_probe: prefix-v1" in rows[:-1]:
+                features.add("prefix-v1")
             return rows[-1] == marker and all(
                 row.startswith(b"window_probe: ") for row in rows[:-1])
     return False
@@ -115,6 +117,8 @@ class CompactEngine:
         self.lab = Path(lab)
         self.record = record
         self.governor = MemoryGovernor(record)
+        from .compact_session import current
+        self.batch = current.get()
         self.process = None
         self.paused = threading.Event()
         self.active = threading.Event()
@@ -188,6 +192,12 @@ class CompactEngine:
         if self.store:
             inherited = (self.store.transfer.fileno(),)
             env["MODAI_IMAGE_FD"] = str(inherited[0])
+        if self.batch and self.store and self.adaptive_ssd:
+            from .window_store import identity
+            self.pool_key = (self.lab, identity(self, "batch", [], 0), cap, chunk, self.hot_blocks,
+                             env.get("MODAI_WEIGHT_STREAM"))
+            if self.batch.take(self):
+                return
         with log_path.open("ab") as log:
             if self.stopped.is_set():
                 raise InferencePaused("Compact startup cancelled")
@@ -195,7 +205,9 @@ class CompactEngine:
                 [self.binary, "--serve", self.weights, "--modai-solo", "--ple", self.ple],
                 cwd=self.stage, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
                 start_new_session=True, pass_fds=inherited)
-        if not ready(p.stdout, min(deadline, time.monotonic() + 45), ranked=bool(self.guide or self.adaptive_ssd or self.repair_ranked)):
+        self.features = set()
+        if not ready(p.stdout, min(deadline, time.monotonic() + 45), features=self.features,
+                     ranked=bool(self.guide or self.adaptive_ssd or self.repair_ranked)):
             raise InferencePaused("Compact engine failed to become ready")
 
     def abort(self):
@@ -205,6 +217,8 @@ class CompactEngine:
             process.kill()
 
     def close(self):
+        if getattr(self, "batch", None) and hasattr(self, "pool_key"):
+            self.batch.park(self)
         self.stopped.set()
         try:
             self._reap()
@@ -265,6 +279,11 @@ class CompactEngine:
             raise InferencePaused("Compact generation cancelled before submission")
         if self.store and self.writer:
             result, metrics = self._durable(ids, limit)
+        elif (self.store and "prefix-v1" in getattr(self, "features", ())
+              and getattr(self, "quality", None) == "adaptive"
+              and getattr(self, "residency", {}).get("learn") and not self.candidate
+              and messages[0]["content"] == "Reply only OK" and limit == 6):
+            result, metrics = self._probe_session(ids, limit)
         else:
             result, metrics = self._segment("GEN", ids, limit)
         text = prefix + codec(self.control, self.pack, {"ids": result}) if result else ""
@@ -277,6 +296,33 @@ class CompactEngine:
         self.record.setdefault("generations", []).append(metrics)
         return text, {"prompt_tokens": len(ids), "completion_tokens": metrics.get("output_tokens", len(result) + 1)}
 
+    def _probe_session(self, ids, limit):
+        """Only the fixed public prefill survives process exit. Never save a response."""
+        from .window_store import identity
+        key = identity(self, "public-readiness-v1", ids, limit)
+        store, original = self.store, self.store.path
+        store.path = self.lab / "readiness-v1.bin"
+        record = self.record["session"] = {"prefix_cells": len(ids)-1, "mode": "cold"}
+        try:
+            try:
+                marker, digest = store.load(key, 2)
+            except (InferencePaused, OSError):
+                marker = None
+                record["mode"] = "rebuild"
+            if marker == [ids[-1]]:
+                self._restore(len(ids)-1, digest)
+                record["mode"] = "warm"
+                return self._segment("PROBE", ids, limit)
+            pair = self._segment("SEED", ids, limit)
+            if pair[0] and codec(self.control, self.pack, {"ids": pair[0]}).strip().upper() in {"OK", "OK."}:
+                try:
+                    record["stored_bytes"] = store.save(key, [ids[-1]])
+                except (InferencePaused, OSError):
+                    record["mode"] = "uncached"
+            return pair
+        finally:
+            store.path = original
+
     def _segment(self, verb, ids, limit):
         if self.stopped.is_set():
             raise InferencePaused("Compact generation cancelled")
@@ -286,7 +332,7 @@ class CompactEngine:
         self.send(f"{verb} {limit} " + mode + ",".join(map(str, ids)))
         self.active.set()
         try:
-            return receive(self.process.stdout, len(ids), limit, self.paused, allow_save=verb != "GEN",
+            return receive(self.process.stdout, len(ids), limit, self.paused, allow_save=verb in ("NEXT", "SAVE"),
                            quality_probe=self.quality_probe, guide=guide, send=self.send)
         finally:
             self.active.clear()
