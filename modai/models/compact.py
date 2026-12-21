@@ -256,6 +256,8 @@ class CompactEngine:
         else:
             result, metrics = self._segment("GEN", ids, limit)
         text = prefix + codec(self.control, self.pack, {"ids": result}) if result else ""
+        if self.quality_probe:
+            metrics["visible"] = bool(text.strip())
         self.candidate_error = metrics.get("rejected")
         if self.candidate and self.guide:
             metrics["grammar"] = self.guide.stats()

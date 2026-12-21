@@ -4,11 +4,13 @@ from __future__ import annotations
 from collections import Counter
 import hashlib
 import itertools
+from pathlib import Path
 import re
 import time
 
 from modai.models.operation_guide import OperationGuide
 from modai.orchestration.scheduler import InferencePaused
+from . import compact_cli
 from .compact_create import project
 from .compact_search import check_deadline, evaluate
 
@@ -19,8 +21,10 @@ STAGES = ("input", "unit", "reduce", "output")
 MAX_CHECKS = 6
 
 
-def render(choices):
+def render(choices, language=".applescript"):
     """Lower only a closed, typed sequence of local text operations."""
+    if language != ".applescript":
+        return compact_cli.render(choices, language)
     if len(choices) != len(MENUS) or any(op not in menu for op, menu in zip(choices, MENUS)):
         raise ValueError("Unknown text operation")
     origin, unit, reduction, sink = choices
@@ -37,9 +41,9 @@ def render(choices):
     return "\n".join(lines) + "\n"
 
 
-def proposal(task):
+def proposal(task, stages=STAGES, menus=MENUS):
     rows = [stage + ": " + " ".join(f"{chr(65+i)}={name}" for i, name in enumerate(menu))
-            for stage, menu in zip(STAGES, MENUS)]
+            for stage, menu in zip(stages, menus)]
     return [dict(role="user", content=task + "\nChoose one letter per row. Reply with four letters.\n" + "\n".join(rows))]
 
 
@@ -57,7 +61,7 @@ def requirements(task):
     return wanted
 
 
-def plans(guide, wanted, prior):
+def plans(guide, wanted, prior, *, cli=False):
     """Measure the actual proposal first. Then change only ranked operations."""
     first = tuple(guide.choices)
     yield first
@@ -67,7 +71,12 @@ def plans(guide, wanted, prior):
         edits = sum(a != b for a, b in zip(first, ops))
         support = sum(prior[i, op] for i, op in enumerate(ops))
         cost = sum(row[op] or 0 for row, op in zip(guide.ranks, ops))
-        return misses, edits, -support, cost
+        # Sorting or building a set before an extremum cannot improve the
+        # numeric result. Prefer a ranked identity transform when the task
+        # leaves the transform open. Always test the model proposal first.
+        extra = (cli and not wanted[2] and ops[3] in {"minimum", "maximum"}
+                 and "keep" in guide.ranks[2] and ops[2] != "keep")
+        return misses, extra, edits, -support, cost
 
     for ops in sorted(itertools.product(*guide.ranks), key=key):
         if ops != first and not key(ops)[0]:
@@ -76,14 +85,16 @@ def plans(guide, wanted, prior):
 
 def check_program(search, harness, guide, trial, reply):
     from .compact_skills import verified_skills, environment
-    wanted = requirements(harness.task)
-    scope = trial["environment"] = environment(search.history["project_key"])
-    prior = verified_skills(search.run_dir, scope) if search.history["learn"] else Counter()
+    language = Path(harness.compact_create).suffix
+    wanted = requirements(harness.task) if language == ".applescript" else compact_cli.requirements(harness.task)
+    scope = trial["environment"] = environment(search.history["project_key"], language)
+    prior = verified_skills(search.run_dir, scope, language) if search.history["learn"] else Counter()
     trial["verified_examples"] = sum(prior.values()) // len(MENUS)
     rows = trial["checks"] = []
-    for choices in itertools.islice(plans(guide, wanted, prior), MAX_CHECKS):
+    candidates = plans(guide, wanted, prior, cli=language in {".py", ".swift"})
+    for choices in itertools.islice(candidates, MAX_CHECKS):
         check_deadline(harness)
-        source = render(choices)
+        source = render(choices, language)
         digest = hashlib.sha256(source.encode()).hexdigest()
         row = dict(operations=list(choices), digest=digest)
         rows.append(row)
@@ -107,11 +118,14 @@ def check_program(search, harness, guide, trial, reply):
 
 def synthesize(search, harness, index, limit):
     engine = search.engine
-    if limit < len(MENUS):
+    stages, menus = STAGES, MENUS
+    if Path(harness.compact_create).suffix in (".py", ".swift"):
+        stages, menus = compact_cli.STAGES, compact_cli.MENUS
+    if limit < len(menus):
         raise InferencePaused("Insufficient operation budget")
     previous, slot = engine.guide, engine.store.path
-    guide = OperationGuide(previous, MENUS)
-    prompt = proposal(harness.task)
+    guide = OperationGuide(previous, menus)
+    prompt = proposal(harness.task, stages, menus)
     key = hashlib.sha256(prompt[0]["content"].encode()).hexdigest()
     engine.event("score", "Compact · ranking text operations")
     start = time.monotonic()
@@ -120,7 +134,7 @@ def synthesize(search, harness, index, limit):
     try:
         if index:
             harness._model_calls += 1
-        reply = harness.runtime.generate(prompt, [], max_output_tokens=len(MENUS),
+        reply = harness.runtime.generate(prompt, [], max_output_tokens=len(menus),
                                          stream_override=False, think_override=False)
     finally:
         engine.guide, engine.candidate, engine.store.path = previous, None, slot
