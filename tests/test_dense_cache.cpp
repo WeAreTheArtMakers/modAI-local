@@ -98,6 +98,13 @@ int main() {
     };
     sample(); sample(); assert(!b.bytes);
     sample(); assert(b.bytes == 64*MiB);
+    Budget forecast = b;
+    forecast.observe(15,0,total,false);
+    assert(forecast.falling && forecast.bytes==48*MiB);
+    forecast.observe(16,0,total,false);
+    assert(!forecast.falling && forecast.bytes==48*MiB);
+    forecast.observe(18,64,total,false);
+    assert(!forecast.bytes && forecast.previous==-1);
     for (int i=0;i<100;i++) sample();
     assert(b.bytes>512*MiB && b.bytes <= total/16 && b.bytes<=total/200*8);
     sample(14); assert(b.bytes<=total/200*2);

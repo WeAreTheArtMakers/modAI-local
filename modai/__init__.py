@@ -1,3 +1,3 @@
 """MODAI persistent local coding harness."""
 
-__version__ = "6.35.0"
+__version__ = "6.36.0"

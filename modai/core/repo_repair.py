@@ -308,18 +308,13 @@ def choose(search, harness):
         search.persist()
         return passed
 
-    tested = set()
+    tested = {}
     if decision["route"] == "probe":
-        spec = specs[0]
-        options = ordered(spec, None)
-        for item in options:
-            before = time.monotonic()
-            passed = attempt(spec, item, None)
-            tested.add(item.key)
-            intelligence_router.after_probe(decision, passed, len(options)-len(tested),
-                                            time.monotonic()-before, budget, harness.deadline)
-            if decision["route"] != "probe":
-                break
+        from .small_ranker import advise
+        tested = intelligence_router.probe(
+            specs, decision, ordered, attempt, budget, harness.deadline,
+            (lambda spec, families: advise(search, harness, decision, spec, families))
+            if getattr(search, "small_gguf", None) else None)
     if search.solver == "auto":
         search.engine.event("score", f"Adaptive Intelligence Router · {decision['route']} · {decision['reason']}")
     search.persist()
@@ -335,8 +330,9 @@ def choose(search, harness):
         if search.inference:
             budget.update(route=decision["route"])
     for spec, family in zip(specs[len(selected):], order[len(selected):]):
-        options = [o for o in ordered(spec, family) if o.key not in tested]
-        for item in options[:8-len(tested)]:
+        rejected = tested.get(spec.node, set())
+        options = [o for o in ordered(spec, family) if o.key not in rejected]
+        for item in options[:8-len(rejected)]:
             if attempt(spec, item, family):
                 break
         else:

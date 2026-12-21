@@ -19,9 +19,11 @@ AUTO = ("Downloads", "Models", ".lmstudio/models", ".cache/lm-studio/models",
 
 
 def ssd_candidate(path):
-    """Inspect only plausible split MoE weights. Defer the runtime fit until load."""
+    """Confirm known MoE layouts using metadata. Defer the runtime fit until load."""
     from .gguf_info import inspect_model
-    if sys.platform != "darwin" or not SHARD.fullmatch(path.name):
+    # This runs on the selected file only. A user can rename a single-file
+    # model during a move without changing its eligibility for SSD mode.
+    if sys.platform != "darwin":
         return False
     try:
         if path.is_file() and path.stat().st_size >= 1 << 30:
@@ -109,7 +111,7 @@ def check(path, *, confirm=False):
                 raise ValueError("Different disk. Reconnect the registered volume.")
 
 
-def pin(path, *, confirm=False):
+def _validated(path, *, confirm=False):
     from .llamacpp import identifier
     path = parts(Path(path).expanduser().resolve())[0]
     check(path, confirm=confirm)
@@ -117,12 +119,82 @@ def pin(path, *, confirm=False):
     if len(parts(path)) > 1:
         from .gguf_info import inspect_model
         inspect_model(path)
-    item = reference(path)
+    return reference(path)
+
+
+def pin(path, *, confirm=False):
+    item = _validated(path, confirm=confirm)
 
     def update(data):
-        data["recent"] = [item] + [r for r in data["recent"] if r["path"] != str(path)][:63]
+        data["recent"] = [item] + [r for r in data["recent"] if r["path"] != item["path"]][:63]
     change(update)
-    return path
+    return Path(item["path"])
+
+
+def _same_files(row, candidate):
+    return (row.get("files") == candidate["files"] and row.get("volume") == candidate["volume"]
+            and row["path"] != candidate["path"])
+
+
+def _remounted(row, mounts):
+    """Only check the saved relative path on a matching mounted volume."""
+    old = Path(row["path"])
+    volume = row.get("volume")
+    if volume and old.parts[:2] == ("/", "Volumes") and len(old.parts) > 3:
+        for mount, uuid in mounts:
+            if uuid == volume:
+                yield mount.joinpath(*old.parts[3:])
+
+
+def mounted_volumes():
+    from .storage import _volume
+    if sys.platform != "darwin":
+        return
+    for mount in Path("/Volumes").iterdir():
+        try:
+            if not mount.is_symlink() and mount.is_dir():
+                yield mount, _volume(mount)["uuid"]
+        except (ValueError, OSError):
+            continue
+
+
+def relocations(rows, saved):
+    """Offer matches only. A scan must never rebind a saved path."""
+    from .llamacpp import PREFIX
+    available = {Path(r[0][len(PREFIX):]) for r in rows}
+    missing = [r for r in saved if Path(r["path"]) not in available and not Path(r["path"]).exists()]
+    if not missing:
+        return []
+    mounts = list(mounted_volumes()) if any(r.get("volume") for r in missing) else []
+    targets = available | {p for r in missing for p in _remounted(r, mounts)}
+    matches = []
+    for path in sorted(targets):
+        try:
+            if not path.is_file() or path.resolve() != path:
+                continue
+            item = reference(path)
+            for row in missing:
+                if _same_files(row, item):
+                    matches.append((row["path"], str(path)))
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return matches
+
+
+def reconnect(old, new):
+    """Explicit, atomic relink. Recheck every part even after a picker suggestion."""
+    key = str(Path(old).expanduser().absolute())
+    item = _validated(new)
+
+    def update(data):
+        rows = data["recent"]
+        previous = next((r for r in rows if r["path"] == key), None)
+        if (not previous or Path(key).exists() or not _same_files(previous, item)
+                or reference(Path(item["path"])) != item):
+            raise ValueError("Expected a missing saved model and the same files on the original volume")
+        data["recent"] = [item] + [r for r in rows if r["path"] not in (key, item["path"])]
+    change(update)
+    return Path(item["path"])
 
 
 def forget(path):
@@ -142,7 +214,7 @@ def roots():
     return list(dict.fromkeys(paths))
 
 
-def walk(directories, *, limit=4096, depth=9):
+def walk(directories, *, limit=4096, depth=9, skipped=None):
     """Breadth first. Bound the work per root, skip links, hidden trees and app bundles."""
     from collections import deque
     from .llamacpp import identifier
@@ -169,7 +241,11 @@ def walk(directories, *, limit=4096, depth=9):
                               and not (e.name.lower() == "compact.gguf" and folder.name == "compact")):
                             try:
                                 yield identifier(e.path, check_library=False)
-                            except (OSError, RuntimeError, ValueError):
+                            except (OSError, RuntimeError, ValueError) as exc:
+                                if (skipped is not None and len(skipped) < 32 and str(e.path).isprintable()
+                                        and str(exc).startswith("Select the main language model")
+                                        and not (folder / "metal/compact/Compact.gguf").is_file()):
+                                    skipped[folder] = skipped.get(folder, 0) + 1
                                 continue
             except OSError:
                 continue
@@ -201,7 +277,7 @@ def indexed():
             continue
 
 
-def inventory(selected="", *, extra=()):
+def inventory(selected="", *, extra=(), skipped=None):
     from .llamacpp import PREFIX, identifier
     try:
         saved = [r["path"] for r in read()["recent"]]
@@ -210,7 +286,7 @@ def inventory(selected="", *, extra=()):
     priority = list(saved)
     if selected.startswith(PREFIX):
         priority.insert(0, selected[len(PREFIX):])
-    discovered = sorted(set(walk([*extra, *roots()])) | {PREFIX+p for p in indexed()})
+    discovered = sorted(set(walk([*extra, *roots()], skipped=skipped)) | {PREFIX+p for p in indexed()})
     seen, rows = set(), []
     for name in [*priority, *discovered]:
         try:

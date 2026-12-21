@@ -32,6 +32,25 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.36 · Development preview
+
+[Research, test scope and measurements](docs/experiments/deepseek-memory.md) · [Türkçe kullanım](#636-geliştirme-sürümü)
+
+**Check a model before loading it.** `modai storage scan` identifies folders with companion files but no usable base. `modai storage inspect FILE` reads the GGUF index and reports routed weights, other weights and token tables. A multi-part GGUF can keep its expert geometry in the first shard alone. A recognized layout still needs a compatible runtime and sufficient working memory.
+
+**Reconnect without copying.** Use `modai storage scan "/Volumes/My SSD/Models"` or Models → Model library. When a saved path disappears, MODAI can suggest the same files in a new location. Confirm the suggestion with `modai storage reconnect OLD NEW`. Matching requires all parts and the same stored file identities, sizes, timestamps and volume UUID where available. For a copy to another disk, explicitly verify and pin the new file. A relink updates the model reference only. Re-register a moved folder separately.
+
+**Run fewer model calls.** In a trusted Git checkout with failing Python tests and a registered Compact lab, try the following commands. The second one allows an optional local GGUF of at most 3 GiB to suggest a repair family. Only test results can accept a change.
+
+```bash
+modai lab repair --library --allow-write --trust-project-commands
+modai lab repair --library --small-gguf "/path/to/small.gguf" --allow-write --trust-project-commands
+```
+
+On ten fixed cases the automatic route produced the same ten patches as the previous forced Qwen4 ranking run. The deterministic search required zero model calls. The result measures test-driven repairs, not model coding ability. The Compact governor also reduces cache growth as the reclaimable margin shrinks. Rebuild the [native worker](scripts/compact/README.md) to use the new C++ policy. The published 6.35 installer predates these changes.
+
+**DeepSeek on a 16 GiB M1 Pro.** Coder V2 Lite Q2_K opened with direct SSD reads in three trials. Paging interrupted all three before a complete program reached acceptance tests. The revised startup check reserves space for cold expert reads. Run `modai --ssd-plan FILE --num-ctx 1024 --expert-cache-mib 128` to see the estimate. V4.1 Flash was inspected from its file headers only.
+
 ## MODAI 6.35 · Find local models from any project
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.35.0) · [Test protocol](docs/experiments/model-library.md) · [Measurement data](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.35.0/results.json)
@@ -1648,6 +1667,22 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.36 geliştirme sürümü
+
+**Dosya adından önce içeriğe bakın.** Yama, görüntü bileşeni ve yardımcı tahmin dosyaları tek başına sohbet modeli olarak kullanılamaz. `modai storage scan` bu klasörleri bildirir. `modai storage inspect` model yüklemeden ağırlık dağılımını hesaplar. `--ssd-plan` ayrıca kurulu llama.cpp araçlarını denetler.
+
+```bash
+MODEL="$(modai storage path 'DeepSeek-Coder-V2-Lite-Instruct-Q2_K')" &&
+modai storage inspect "$MODEL" &&
+modai --ssd-plan "$MODEL" --num-ctx 1024 --expert-cache-mib 128
+```
+
+**16 GiB M1 Pro ölçümü.** DeepSeek Coder V2 Lite Q2_K üç denemede de SSD üzerinden açıldı. Takas yükü yüzünden üçü de tam program üretilmeden durdu. Başlangıç kontrolü artık ilk komutu işlerken erişilebilecek uzman ağırlıkları için de pay ayırıyor. V4.1 Flash için yalnızca dosya başlıkları incelendi. [Ölçümler ve deney koşulları](docs/experiments/deepseek-memory.md)
+
+**Taşınan dosyaları bağlayın.** Aynı diskte konum değiştiyse yeni klasörü tarayın. Kitaplıkta önerilen yolu onaylayın veya `modai storage reconnect "ESKİ_YOL" "YENİ_YOL"` çalıştırın. Başka diske kopyaladıysanız yeni dosyayı doğrulayıp `modai storage pin "YENİ_YOL"` ile kaydedin.
+
+**Güvendiğiniz Python depolarında** tek veya birden çok hata için `modai lab repair --library --allow-write --trust-project-commands` önce düşük maliyetli düzenlemeleri sınayabilir. Büyük model sıralamasını zorlamak için `--require-model` kullanın. Bu yol kayıtlı Strata Compact laboratuvarı gerektirir. [DeepSeek ile deney ve sınırlar](docs/experiments/deepseek-memory.md)
 
 ### MODAI 6.35 · Yeni klasörde de aynı model kitaplığı
 

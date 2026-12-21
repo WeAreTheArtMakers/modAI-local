@@ -69,7 +69,7 @@ class InferenceBudget:
     def admit(self, deadline):
         now = time.monotonic()
         limit = self.record["limit_s"]
-        self.end = deadline if limit is None else min(deadline, now + limit)
+        self.end = deadline if limit is None else min(deadline, now + limit - self.record.get("small_elapsed_s", 0))
         if limit is not None and self.record["forecast_s"] > self.end - now:
             self.record.update(route="blocked", reason="forecast")
             raise InferencePaused("Model exceeds --inference-budget. Try --adaptive-solver cpu or raise the limit.")

@@ -24,17 +24,16 @@ def plan(solver, specs, warm, budget, deadline):
     forecast = budget.get("forecast_s", 0)
     if forecast > min(remaining, limit if limit is not None else remaining):
         return result("cpu", "forecast_over_budget")
-    # For one localized defect, try the highest-priority candidate first.
-    # Avoid spending an entire model pass to permute one family.
-    if len(specs) == 1:
-        families = {candidate.family for candidate in specs[0].options}
-        if len(families) == 1:
-            return result("cpu", "single_family")
-        return result("probe", "bounded_local_search", 2 if forecast >= 60 else 1)
-    return result("model", "multiple_failures")
+    # A model can only reorder families. A second failure by itself does
+    # not make those hints more valuable than a cheap, isolated test.
+    if all(len({o.family for o in spec.options}) == 1 for spec in specs):
+        return result("cpu", "single_family")
+    if len(specs) > 1 and forecast < 60:
+        return result("model", "low_ranking_cost")
+    return result("probe", "bounded_local_search", 2 if forecast >= 60 else 1)
 
 
-def after_probe(record, passed, remaining, elapsed, budget, deadline):
+def after_probe(record, passed, remaining, elapsed, budget, deadline, *, local_count=None):
     record["tested"] += 1
     record["spent_s"] = round(record["spent_s"] + elapsed, 4)
     if passed:
@@ -43,8 +42,46 @@ def after_probe(record, passed, remaining, elapsed, budget, deadline):
         record.update(route="cpu", reason="exhausted")
     elif deadline is not None and budget["forecast_s"] > deadline - time.monotonic():
         record.update(route="cpu", reason="forecast_over_budget")
-    elif record["tested"] >= record["probes"] or record["spent_s"] >= 0.1 * budget["forecast_s"]:
+    elif ((local_count if local_count is not None else record["tested"]) >= record["probes"]
+          or record["spent_s"] >= 0.1 * budget["forecast_s"]):
         record.update(route="model", reason="local_candidates_rejected")
+
+
+def probe(specs, record, ordered, attempt, budget, deadline, hint=None):
+    """Retain a verified prefix and per-test failures across escalation."""
+    tried = {s.node: set() for s in specs}
+    for i, spec in enumerate(specs):
+        options = ordered(spec, None)
+        seen = tried[spec.node]
+        for item in options[:record["probes"]]:
+            start = time.monotonic()
+            passed = attempt(spec, item, None)
+            seen.add(item.key)
+            after_probe(record, passed, len(options)-len(seen), time.monotonic()-start,
+                        budget, deadline, local_count=len(seen))
+            if record["route"] != "probe":
+                break
+        if not passed and record["route"] == "model" and hint and "small" not in record:
+            remaining = [o for o in options if o.key not in seen]
+            families = sorted({o.family for o in remaining})
+            if len(families) > 1:
+                family = hint(spec, families)
+                if family in families:
+                    candidate = next(o for o in remaining if o.family == family)
+                    seen.add(candidate.key)
+                    passed = attempt(spec, candidate, family)
+                    record["small"]["focused_pass"] = passed
+                    if passed:
+                        record.update(route="cpu", reason="small_hint_verified")
+        if not passed:
+            return tried
+        record["solved"] = i + 1
+        if i + 1 < len(specs):
+            if record["spent_s"] >= .1 * budget["forecast_s"] or record.get("small", {}).get("status") == "paused":
+                record.update(route="cpu", reason="local_time_cap")
+                return tried
+            record["route"] = "probe"
+    return tried
 
 
 def candidates(options, family, evidence, selected):

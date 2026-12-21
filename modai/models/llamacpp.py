@@ -46,7 +46,7 @@ def identifier(value: str, *, check_library=True) -> str:
     part = re.search(r"-(\d+)-of-(\d+)\.gguf$", path.name, re.I)
     if part and (int(part[1]) != 1 or int(part[2]) < 1):
         raise ValueError("Select the first GGUF shard (00001-of-...)")
-    if re.search(r"(?:^|[-_.])(mmproj|mtp|projector|patch|engram|ple)(?:[-_.]|$)", path.name, re.I):
+    if re.search(r"(?:^|[-_.])(mmproj|mtp|projector|patch|engram|ple|dspark)(?:[-_.]|$)", path.name, re.I):
         raise ValueError(
             "Select the main language model, not a projector, patch, engram or draft GGUF"
         )
@@ -101,6 +101,7 @@ class LlamaCppClient(ChatCompletions):
         self.library_ssd = False
         self._library_load = False
         self.ssd_profile = False
+        self.ssd_architecture = "qwen4exp"
         self.ssd_eco = False
         self.ssd_lookup = False
         self.predictive = False
@@ -222,7 +223,12 @@ class LlamaCppClient(ChatCompletions):
                 "on" if think else "off",
             ]
             if self.metal_profile:
-                if self.ssd_profile and self.ssd_eco:
+                if self.ssd_profile and self.ssd_architecture == "deepseek2":
+                    from modai.models.gguf_info import LITE_UBATCH
+                    # Six of 64 experts per row. Limit simultaneous cold routes.
+                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
+                                "--ubatch-size", str(LITE_UBATCH), "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
+                elif self.ssd_profile and self.ssd_eco:
                     # A wide prefill can touch hundreds of distinct experts per layer.
                     cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
                                 "--ubatch-size", "1", "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
@@ -232,7 +238,7 @@ class LlamaCppClient(ChatCompletions):
                 cmd.extend(["--no-warmup", "--no-repack", "--verbosity", "4"])
                 if self.ssd_profile:
                     from modai.models.gguf_info import ssd_flags
-                    cmd.extend(ssd_flags(self.expert_cache_mib))
+                    cmd.extend(ssd_flags(self.expert_cache_mib, self.ssd_architecture))
                     if self.ssd_lookup:
                         cmd.extend(["--spec-type", "ngram-simple", "--spec-draft-n-max", "2",
                                     "--spec-ngram-simple-size-m", "2"])

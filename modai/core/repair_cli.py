@@ -14,6 +14,7 @@ def arguments(argv):
                         help="Trust this repository's test code with your user privileges")
     parser.add_argument("--strata-lab", type=Path, help="Trusted Compact Metal lab for local ranking")
     parser.add_argument("--library", action="store_true", help="Use the explicitly registered Compact lab")
+    parser.add_argument("--small-gguf", type=Path, help="Try one local GGUF up to 3 GiB before Compact")
     parser.add_argument("--checkpoint", type=Path, help="Private worker checkpoint directory outside the project")
     parser.add_argument("--ssd-read-budget-gib", type=int, help="CPU if predicted worker reads exceed this many GiB")
     parser.add_argument("--inference-budget", type=int, help="Maximum seconds for ranking, zero for CPU")
@@ -22,6 +23,8 @@ def arguments(argv):
     parser.add_argument("--share-repair-strategies", action="store_true")
     parser.add_argument("task", nargs="?", default=DEFAULT_TASK)
     args = parser.parse_args(argv)
+    if args.small_gguf and (not (args.strata_lab or args.library) or args.require_model):
+        parser.error("--small-gguf needs automatic routing and a trusted Compact lab")
     if args.library:
         from modai.models.library import compact_path
         if args.strata_lab:
@@ -40,6 +43,8 @@ def arguments(argv):
             parser.error("Enable --learn for cross-project preferences")
         result.append("--share-repair-strategies")
     result.append("--compact-learn" if args.learn else "--no-project-memory")
+    if args.small_gguf:
+        result += ["--small-gguf", str(args.small_gguf.expanduser().resolve())]
     if args.ssd_read_budget_gib is not None:
         if not args.strata_lab or args.require_model or not 0 <= args.ssd_read_budget_gib <= 65536:
             parser.error("--ssd-read-budget-gib 0..65536 requires automatic routing with a local lab")

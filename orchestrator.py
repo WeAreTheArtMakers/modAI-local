@@ -2432,6 +2432,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 budget = engine.search.inference = InferenceBudget(
                     engine.search, state["task"], self.resource_probe(), getattr(self, "inference_budget", None))
                 row = budget.record
+                engine.search.small_gguf = getattr(self, "small_gguf", None)
                 read_limit = getattr(self, "ssd_read_budget_gib", None)
                 if read_limit is not None:
                     row["read_limit_bytes"] = read_limit << 30
@@ -5899,6 +5900,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Discover existing Python regressions in protected pytest tests and search for minimal edits")
     parser.add_argument("--ssd-read-budget-gib", type=int, metavar="GIB",
                         help="Use CPU when forecast model reads exceed GIB in automatic repository repair")
+    parser.add_argument("--small-gguf", metavar="FILE",
+                        help="One optional small local family ranking before Compact repository repair")
     parser.add_argument("--inference-budget", type=int, metavar="SECONDS",
                         help="Gate and bound live Compact adaptive ranking. CPU verification stays independent.")
     parser.add_argument("--adaptive-solver", choices=("auto", "cpu", "model"),
@@ -6038,6 +6041,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
+        if args.small_gguf is not None:
+            if not (args.repair_repo and args.adaptive_solver == "auto" and args.compact_ssd):
+                raise ValueError("--small-gguf requires automatic Compact SSD repository repair")
+            from modai.core.small_ranker import validate_small
+            args.small_gguf = validate_small(args.small_gguf)
         if args.ssd_read_budget_gib is not None and not (
                 args.repair_repo and args.adaptive_solver == "auto" and args.compact_ssd
                 and 0 <= args.ssd_read_budget_gib <= 65536):
@@ -6518,6 +6526,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.inference_budget = args.inference_budget
         orchestrator.ssd_read_budget_gib = args.ssd_read_budget_gib
         orchestrator.adaptive_solver = args.adaptive_solver
+        orchestrator.small_gguf = args.small_gguf
         orchestrator.compact_functions = args.compact_functions
         orchestrator.repair_repo = args.repair_repo
         orchestrator.share_repair_strategies = args.share_repair_strategies

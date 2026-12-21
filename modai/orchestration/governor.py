@@ -34,6 +34,8 @@ class MemoryGovernor:
         self.record = record
         self.probe = probe
         self.progress = None
+        self.previous = None
+        self.warning = 0
         record.update(samples=0, holds=0, resumes=0, wait_seconds=0, peak_swap_pages_s=0)
 
     def observe(self, snap):
@@ -42,6 +44,23 @@ class MemoryGovernor:
         r["samples"] += 1
         r["min_free_percent"] = min(r.get("min_free_percent", 100), snap.free_percent)
         r["peak_swap_pages_s"] = max(r["peak_swap_pages_s"], snap.swapout_pages_per_second)
+        # Forecast only one observation ahead. Warnings reduce the initial
+        # allocation, never mask a real stop or reset the wall clock.
+        now = time.monotonic()
+        if self.previous and now - self.previous[0] <= 10:
+            _, free, swap = self.previous
+            delta = free - snap.free_percent
+            rate = snap.swapout_pages_per_second
+            if mode != "wait" and ((delta >= 3 and snap.free_percent - delta < 30)
+                                   or (rate > swap and 2 * rate - swap >= 64)):
+                self.warning = 3
+                r["early_backoffs"] = r.get("early_backoffs", 0) + 1
+        else:
+            self.warning = 0
+        self.previous = now, snap.free_percent, snap.swapout_pages_per_second
+        if mode == "normal" and self.warning:
+            self.warning -= 1
+            return "lean"
         return mode
 
     def settle(self, deadline, stop=None):

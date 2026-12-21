@@ -141,10 +141,13 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     ):
         client.close()
     client.expert_cache_mib = info["expert_cache_mib"]
+    client.ssd_architecture = info.get("architecture", "qwen4exp")
     client.metal_profile = client.ssd_profile = True
     # The Metal projection includes the expert cache. Reserve headroom for
     # host buffers and active N-gram pages, then monitor real memory pressure.
     required = (info["estimate"]["metal_mib"] + 1024) << 20
+    if "prefill_policy" in info:
+        required = max(required, info["prefill_policy"]["admission_mib"] << 20)
     if not client.expert_cache_mib:
         required = max(required, info["non_ngram_file_bytes"])
     return info, key, required
@@ -265,6 +268,7 @@ class ResidentGGUF:
                 report=lambda message: print(message, flush=True),
                 size=self.preflight_bytes,
                 continuous=self.client.ssd_profile,
+                eco=getattr(self.client, "ssd_architecture", "") == "deepseek2",
             )
         finally:
             self.receipt["wait_s"] = round(time.monotonic() - started, 3)

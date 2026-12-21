@@ -4,8 +4,10 @@ from pathlib import Path
 import re
 import struct
 
+LITE_UBATCH = 16
 
-def index(path, full_size=None, *, expert_spans=None):
+
+def index(path, full_size=None, *, expert_spans=None, first=None):
     stat = path.stat()
     size = full_size or stat.st_size
     with path.open("rb") as f:
@@ -80,7 +82,7 @@ def index(path, full_size=None, *, expert_spans=None):
     if tensors[0][0] != 0:
         raise ValueError("Unexpected first tensor offset")
     groups = {"shared": 0, "experts": 0, "ngram": 0}
-    arch = meta.get("general.architecture")
+    arch = meta.get("general.architecture", first["arch"] if first else None)
     if arch is not None and (not isinstance(arch, str) or not arch.isprintable()):
         raise ValueError("Invalid GGUF architecture")
 
@@ -92,14 +94,26 @@ def index(path, full_size=None, *, expert_spans=None):
 
     experts = number("expert_count")
     used = number("expert_used_count")
+    # Split GGUF writers normally only include geometry in shard zero.
+    # Never infer expert geometry from the name of a file or from another model.
+    if first:
+        if (arch != first["arch"] or experts not in (None, first["experts_per_layer"])
+                or used not in (None, first["active_per_layer"])):
+            raise ValueError("Conflicting GGUF expert metadata")
+        experts, used = first["experts_per_layer"], first["active_per_layer"]
+    if used and experts and used > experts:
+        raise ValueError("Invalid GGUF expert count")
     exp_tensors = 0
     per_layer = {}
+    lookup_rows = 0
     for i, (offset, name, shape, typ) in enumerate(tensors):
         end = tensors[i + 1][0] if i + 1 < n else size - start
         if not 0 <= offset < end <= size - start:
             raise ValueError("Invalid declared size or offsets")
         if name == "per_layer_token_embd.weight":
             group = "ngram"
+            if len(shape) == 2:
+                lookup_rows += shape[-1]
         elif "_exps." in name and experts and shape[-1] == experts:
             group = "experts"
             if expert_spans is not None:
@@ -129,6 +143,10 @@ def index(path, full_size=None, *, expert_spans=None):
         experts_per_layer=experts,
         active_per_layer=used,
         expert_tensors=exp_tensors,
+        expert_layers=per_layer,
+        block_count=number("block_count"),
+        draft_layers=number("nextn_predict_layers") or 0,
+        lookup_rows=lookup_rows,
         context=number("context_length"),
         ngram_order=number("ple.ngram_size"),
         byte_spans=groups,
@@ -153,7 +171,23 @@ def inspect_model(first, *, expert_spans=None):
     )
     if not all(p.is_file() for p in paths):
         raise ValueError("Incomplete GGUF shard set")
-    rows = [index(p, expert_spans=expert_spans) for p in paths]
+    return inspect_indexes(paths, expert_spans=expert_spans), paths
+
+
+def inspect_indexes(paths, *, full_sizes=None, expert_spans=None):
+    """Inspect ordered shards or isolated header captures. Never load a partial model."""
+    if not 1 <= len(paths) <= 128 or (full_sizes is not None and len(paths) != len(full_sizes)):
+        raise ValueError("Invalid GGUF shard count")
+    if full_sizes is not None and expert_spans is not None:
+        raise ValueError("Header captures cannot be used for I/O probes")
+    rows = []
+    for i, path in enumerate(paths):
+        size = None if full_sizes is None else full_sizes[i]
+        if full_sizes is not None and (
+            not isinstance(size, int) or isinstance(size, bool) or size < path.stat().st_size
+        ):
+            raise ValueError("Invalid declared GGUF size")
+        rows.append(index(path, size, expert_spans=expert_spans, first=rows[0] if rows else None))
     if not rows[0]["arch"]:
         raise ValueError("No GGUF architecture. Select base weights, not a patch.")
     n_tensors = sum(row["tensors"] for row in rows)
@@ -167,18 +201,47 @@ def inspect_model(first, *, expert_spans=None):
         ):
             raise ValueError("Inconsistent GGUF shard metadata")
     spans = {k: sum(row["byte_spans"][k] for row in rows) for k in ("ngram", "shared", "experts")}
+    arch = rows[0]["arch"]
+    count, used, layers = (rows[0][k] for k in ("experts_per_layer", "active_per_layer", "block_count"))
+    active = None
+    deepseek_lite = (arch == "deepseek2" and len(rows) == 1 and (layers, count, used) == (27, 64, 6)
+                     and rows[0]["expert_tensors"] == 78 and set(rows[0]["expert_layers"]) == set(range(1, 27)))
+    if (arch in {"deepseek41", "qwen4exp"} or deepseek_lite) and count and used and layers:
+        stop = layers - rows[0]["draft_layers"]
+        if not 0 < stop <= 4096:
+            raise ValueError("Invalid GGUF block count")
+        expected = range(int(deepseek_lite), stop)
+        present = {i for row in rows for i in row["expert_layers"]}
+        if present.issuperset(expected):
+            active = sum(row["expert_layers"].get(i, 0) for row in rows for i in expected) * used // count
     return dict(
         architecture=rows[0]["arch"],
+        index_only=any(row["index_only"] for row in rows),
+        lookup_rows=sum(row["lookup_rows"] for row in rows),
+        expert_tensors=sum(row["expert_tensors"] for row in rows),
         shards=len(paths),
         model_bytes=sum(r["size"] for r in rows),
         tensor_bytes=spans,
         ngram_order=rows[0]["ngram_order"],
-        expert_bytes_per_token_no_cache=rows[0]["estimated_expert_bytes_per_token_no_cache_no_mtp"],
+        expert_bytes_per_token_no_cache=active,
         context_declared=rows[0]["context"],
         expert_count=rows[0]["experts_per_layer"],
         experts_used=rows[0]["active_per_layer"],
-        supports_ssd=bool(rows[0]["arch"] == "qwen4exp" and spans["ngram"] and spans["experts"]),
-    ), paths
+        supports_ssd=bool(full_sizes is None and (deepseek_lite or
+                          (arch == "qwen4exp" and spans["ngram"] and spans["experts"]))),
+    )
+
+
+def lite_admission(info):
+    """Plan for a cold microbatch as well as Metal allocations on shared memory."""
+    import math
+
+    # Approximate unique routes if each token chose independently. This is
+    # an admission margin, not an assertion about physical residency or I/O.
+    missed = 1 - info["experts_used"] / info["expert_count"]
+    cold = math.ceil(info["tensor_bytes"]["experts"] * (1 - missed**LITE_UBATCH) / (1 << 20))
+    return dict(ubatch=LITE_UBATCH, cold_experts_mib=cold,
+                admission_mib=info["estimate"]["metal_mib"] + 1024 + cold)
 
 
 def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_cap=None):
@@ -222,14 +285,17 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
     info["expert_cache_mib"] = cache_mib
     error = None
     if not available:
-        error = (
-            "SSD mode needs a complete qwen4exp model with N-gram weights and a compatible llama-server."
-        )
+        error = "SSD mode needs supported Qwen4 or DeepSeek V2 Lite weights and a compatible llama-server."
+    elif info["architecture"] == "deepseek2" and not cache_mib:
+        error = "DeepSeek V2 Lite needs a bounded --moe-cache-mib expert cache."
     elif cache_mib and not info["runtime_flags"]["--moe-cache-mib"]:
         error = "The selected llama-server lacks --moe-cache-mib."
     else:
         try:
-            info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib)
+            extra = ("deepseek2",) if info["architecture"] == "deepseek2" else ()
+            info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
+            if info["architecture"] == "deepseek2":
+                info["prefill_policy"] = lite_admission(info)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             error = str(exc)[:250]
     if error:
@@ -241,13 +307,13 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
     return info
 
 
-SSD_FLAGS = (
+MMAP_FLAGS = (
     "--load-mode",
     "mmap",
     "--lazy-mode",
     "on",
-    "-ot",
-    "per_layer_token_embd=CPU",
+)
+ATTENTION_FLAGS = (
     "--flash-attn",
     "on",
     "--cache-type-k",
@@ -255,12 +321,15 @@ SSD_FLAGS = (
     "--cache-type-v",
     "q8_0",
 )
+SSD_FLAGS = (*MMAP_FLAGS, "-ot", "per_layer_token_embd=CPU", *ATTENTION_FLAGS)
 
 
-def ssd_flags(cache_mib):
+def ssd_flags(cache_mib, architecture="qwen4exp"):
+    # DeepSeek V2 Lite has no PLE table. Verify Q8 attention support with the fit tool.
+    flags = (*MMAP_FLAGS, *ATTENTION_FLAGS) if architecture == "deepseek2" else SSD_FLAGS
     if cache_mib:
         return (
-            *SSD_FLAGS,
+            *flags,
             "--cpu-moe",
             "--moe-cache-mib",
             str(cache_mib),
@@ -271,10 +340,10 @@ def ssd_flags(cache_mib):
             "-ngl",
             "all",
         )
-    return SSD_FLAGS
+    return flags
 
 
-def fit_estimate(server, first, context, cache_mib):
+def fit_estimate(server, first, context, cache_mib, architecture="qwen4exp"):
     """Test tokenizer compatibility with the server's own companion, without loading weights."""
     import subprocess
 
@@ -293,15 +362,15 @@ def fit_estimate(server, first, context, cache_mib):
         "-np",
         "1",
         "-b",
-        "192",
+        "32" if architecture == "deepseek2" else "192",
         "-ub",
-        "128",
+        str(LITE_UBATCH) if architecture == "deepseek2" else "128",
         "-t",
-        "2",
+        "1" if architecture == "deepseek2" else "2",
         "-tb",
-        "2",
+        "1" if architecture == "deepseek2" else "2",
         "--no-repack",
-        *ssd_flags(cache_mib),
+        *ssd_flags(cache_mib, architecture),
     ]
     result = subprocess.run(
         cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=45, text=True, errors="replace"
@@ -342,6 +411,6 @@ def ssd_settings(path, base_key, context=2048, cache_mib=None, *, cache_cap=None
             (str(shard.resolve()), stamp.st_size, stamp.st_ino, stamp.st_mtime_ns, stamp.st_ctime_ns)
         )
     key = hashlib.sha256(
-        json.dumps([base_key, ssd_flags(info["expert_cache_mib"]), signatures]).encode()
+        json.dumps([base_key, ssd_flags(info["expert_cache_mib"], info["architecture"]), signatures]).encode()
     ).hexdigest()
     return info, key
