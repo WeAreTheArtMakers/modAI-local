@@ -23,12 +23,13 @@ BUDGET = dict(forecast_s=100, limit_s=200, pressure=False)
     ("model", True, {}, 1, "model"),
     ("auto", True, {}, 2, "skills"),
     ("auto", False, {"estimate_read_bytes": 2, "read_limit_bytes": 1}, 2, "cpu"),
-    ("auto", False, {"estimate_read_bytes": 2, "read_limit_bytes": 2}, 2, "model"),
+    ("auto", False, {"estimate_read_bytes": 2, "read_limit_bytes": 2}, 2, "probe"),
     ("auto", False, {"pressure": True}, 2, "cpu"),
     ("auto", False, {"limit_s": 1}, 2, "cpu"),
     ("auto", False, {"limit_s": 0}, 2, "cpu"),
     ("auto", False, {}, 1, "probe"),
-    ("auto", False, {}, 2, "model"),
+    ("auto", False, {}, 2, "probe"),
+    ("auto", False, {"forecast_s": 20}, 2, "model"),
 ])
 def test_admission(mode, warm, changes, count, expected):
     result = router.plan(mode, [SPEC] * count, warm, BUDGET | changes, None)

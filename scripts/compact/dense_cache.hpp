@@ -36,11 +36,19 @@ inline size_t ceiling(const char* raw) {
 struct Budget {
     size_t bytes = 0;
     unsigned quiet = 0;
+    int previous = -1;
+    bool falling = false;
     void observe(int reclaim, double swap, uint64_t total, bool stale) {
+        falling = false;
         if (stale || !total || reclaim < 13 || reclaim > 100 || !(swap >= 0 && swap < 64)) {
             bytes = quiet = 0;
+            previous = -1;
             return;
         }
+        // A low reclaim margin predicted paging better than a percentage
+        // drop alone. Trim gradually, without blocking a cold start.
+        falling = reclaim <= 15 && previous >= reclaim && swap == 0;
+        previous = reclaim;
         // Reserve 12 percentage points of reclaimable memory. Use at most
         // half of the excess, never more than one sixteenth of managed RAM.
         const uint64_t room = (total / 200) * (reclaim - 12);
@@ -49,6 +57,9 @@ struct Budget {
         if (swap > 0 || reclaim < 14) {
             quiet = 0;
             bytes = bytes / (2 * block) * block;
+        } else if (falling && bytes > 16 * MiB) {
+            quiet = 0;
+            bytes = bytes * 3 / (4 * block) * block;
         } else if (++quiet == 3) {
             quiet = 0;
             bytes = std::min(cap, bytes + 64 * MiB);

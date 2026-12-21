@@ -58,8 +58,8 @@ def project(tmp_path, monkeypatch):
     return repo, runs
 
 
-@pytest.mark.parametrize("model", [False, True])
-def test_repair_from_no_names(tmp_path, monkeypatch, model):
+@pytest.mark.parametrize("mode", ["cpu", "auto", "model"])
+def test_repair_from_no_names(tmp_path, monkeypatch, mode):
     repo, runs = project(tmp_path, monkeypatch)
     engine = Mock(process=None, guide=None, governor=MemoryGovernor({}, snapshot), candidate=None, log_start=None)
     engine.scope = {}
@@ -80,7 +80,7 @@ def test_repair_from_no_names(tmp_path, monkeypatch, model):
     monkeypatch.setattr(grammar, "Guide", lambda *a: SimpleNamespace(version="1", token=[b"A", b"B"].__getitem__))
     monkeypatch.setattr(compact, "CompactEngine", lambda *a: engine)
     for expected in (0, 2):
-        args = [*BASE, *LAB, "--adaptive-solver", "auto"] if model else [*BASE, "--adaptive-solver", "cpu"]
+        args = [*BASE, *LAB, "--adaptive-solver", mode] if mode != "cpu" else [*BASE, "--adaptive-solver", "cpu"]
         assert orchestrator.main(["--workspace", str(repo), *args]) == 0
         state = json.loads(sorted(runs.glob("*/state.json"))[-1].read_bytes())
         assert state["delivery"]["verdict"] == "PASS"
@@ -89,8 +89,11 @@ def test_repair_from_no_names(tmp_path, monkeypatch, model):
         assert state["repo_repair"]["combined"]["passed"] == 2
         assert set(state["changed_paths"]) == {"limit.py", "formatting.py"}
         assert git(repo, "status", "--porcelain") == b""
-        assert engine.start.call_count == int(model)
-        if model and not expected:
+        assert engine.start.call_count == (1 + int(bool(expected)) if mode == "model" else 0)
+        if mode == "auto":
+            assert state["metrics"]["model_calls"] == 0
+            assert state["project_intelligence"]["router"]["route"] == ("skills" if expected else "cpu")
+        if mode == "model":
             assert state["inference_readiness"]["ranking_probe"]["status"] == "verified"
 
 

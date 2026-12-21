@@ -30,7 +30,8 @@ def pick(ui, screen):
     tx = ui.t
     extra, query = [], ""
     while True:
-        rows = library.inventory(extra=extra)
+        skipped = {}
+        rows = library.inventory(extra=extra, skipped=skipped)
         matches = [r for r in rows if storage._normalize(query) in storage._normalize(label(r[0]))]
         options = [(label(r[0]), library.detail(r, ui.language)) for r in matches]
         actions = [
@@ -40,12 +41,18 @@ def pick(ui, screen):
             (tx("Yeniden tara", "Refresh"), tx("Bağlı diskleri kontrol et", "Check mounted drives")),
         ]
         data = library.read()
+        moves = library.relocations(rows, data["recent"])
+        for old, new in moves:
+            actions.append((tx("Yeni yolu onayla", "Confirm new path") + " · " + Path(new).name,
+                            f"{old} → {new}"))
         if data.get("compact"):
             actions.append(("Qwen4 35B · Strata Compact v3", tx("SSD · proje onarımı", "SSD · repository repair")))
         unavailable = [f"{status} · {p}" for p, status, _ in storage.libraries() if status != "ready"]
         available = {r[0] for r in rows}
         unavailable += [tx("Yok veya değişti", "Missing or changed") + " · " + r["path"]
                         for r in data["recent"] if PREFIX + r["path"] not in available]
+        unavailable += [tx("Ana model eksik", "Check base weights") + " · " + folder.name
+                        for folder in skipped if not any(Path(m[len(PREFIX):]).parent == folder for m in available)]
         pos = screen.choose(tx("MODEL KİTAPLIĞI", "MODEL LIBRARY"), options + actions,
                             show_logo=False, footer=unavailable[:2] or [tx(
                                 "Enter seç · Esc geri · ağırlıklar kopyalanmaz",
@@ -80,7 +87,13 @@ def pick(ui, screen):
             extra, query = [Path.home()], ""
         elif action == 3:
             query = ""
-        elif action == 4:
+        elif 4 <= action < 4 + len(moves):
+            old, new = moves[action-4]
+            if screen.choose(tx("KONUMU GÜNCELLE", "UPDATE LOCATION"), [
+                (tx("Geri", "Back"), old), (tx("Konumu onayla", "Confirm path"), new)
+            ], show_logo=False) == 1:
+                return PREFIX + str(library.reconnect(old, new))
+        elif action == 4 + len(moves):
             lab = library.compact_path()
             screen.message("Qwen4 35B · Strata Compact v3", [
                 str(lab), tx("Güvendiğiniz bir Python deposunda terminalden çalıştırın.",

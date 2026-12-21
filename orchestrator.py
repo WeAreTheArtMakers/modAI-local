@@ -2432,6 +2432,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 budget = engine.search.inference = InferenceBudget(
                     engine.search, state["task"], self.resource_probe(), getattr(self, "inference_budget", None))
                 row = budget.record
+                engine.search.small_gguf = getattr(self, "small_gguf", None)
                 read_limit = getattr(self, "ssd_read_budget_gib", None)
                 if read_limit is not None:
                     row["read_limit_bytes"] = read_limit << 30
@@ -4495,6 +4496,7 @@ HELP_TR = """Komutlar:
   /compact [KOŞU_ID]       Oturum bağlamını güvenle sıkıştır
   /resume [KOŞU_ID]        Duraklatılmış göreve devam et
   /status                  Geçerli yapılandırma
+  /commit MESAJ            Hazırlanmış dosyaları MODAI ortak yazarıyla kaydet
   /clear                   Ekranı temizle
   /exit                    Çık
 """
@@ -4554,6 +4556,7 @@ HELP_EN = """Commands:
   /compact [RUN_ID]        Safely compact the session context
   /resume [RUN_ID]         Resume a paused task
   /status                  Current configuration
+  /commit MESSAGE          Commit staged files with MODAI as co-author
   /clear                   Clear screen
   /exit                    Quit
 """
@@ -5128,6 +5131,9 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
             return "menu" if return_to_menu else "exit"
         if command == "/help":
             print(help_text(orchestrator.settings.language))
+        elif command == "/commit":
+            from modai.core.contribution import main as contribution
+            contribution(["commit", "--message=" + value], get_workspace())
         elif command == "/ask":
             if value.strip():
                 interactive_request(orchestrator, ui, editor, value.strip(), ask=True)
@@ -5899,6 +5905,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Discover existing Python regressions in protected pytest tests and search for minimal edits")
     parser.add_argument("--ssd-read-budget-gib", type=int, metavar="GIB",
                         help="Use CPU when forecast model reads exceed GIB in automatic repository repair")
+    parser.add_argument("--small-gguf", metavar="FILE",
+                        help="One optional small local family ranking before Compact repository repair")
     parser.add_argument("--inference-budget", type=int, metavar="SECONDS",
                         help="Gate and bound live Compact adaptive ranking. CPU verification stays independent.")
     parser.add_argument("--adaptive-solver", choices=("auto", "cpu", "model"),
@@ -5983,6 +5991,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, *, on_run=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     command = argv[2:] if argv[:1] == ["--workspace"] else argv
+    if command[:1] in (["github"], ["commit"]):
+        from modai.core.contribution import main as contribution
+        return contribution(command[1:] if command[0] == "github" else command,
+                            argv[1] if argv[:1] == ["--workspace"] else Path.cwd())
     if command[:1] == ["storage"]:
         from modai.models.storage import main as storage
         return storage(command[1:])
@@ -6038,6 +6050,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
+        if args.small_gguf is not None:
+            if not (args.repair_repo and args.adaptive_solver == "auto" and args.compact_ssd):
+                raise ValueError("--small-gguf requires automatic Compact SSD repository repair")
+            from modai.core.small_ranker import validate_small
+            args.small_gguf = validate_small(args.small_gguf)
         if args.ssd_read_budget_gib is not None and not (
                 args.repair_repo and args.adaptive_solver == "auto" and args.compact_ssd
                 and 0 <= args.ssd_read_budget_gib <= 65536):
@@ -6050,7 +6067,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         planner_request = None
         if args.planner_seconds is not None and (not args.planner_gguf or not 30 <= args.planner_seconds <= 900):
             raise ValueError("Use --planner-seconds 30–900 with --planner-gguf")
-        if args.predictive_cache and not (args.ssd and args.auto_mode and args.task and not args.cli_contract
+        if args.predictive_cache and not (args.ssd and args.auto_mode and (args.task or args.cli_contract)
                                          and args.expert_cache_mib != 0):
             raise ValueError("Use --predictive-cache with --ssd --auto-mode and a nonzero expert cache")
         if args.planner_gguf is not None:
@@ -6518,6 +6535,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.inference_budget = args.inference_budget
         orchestrator.ssd_read_budget_gib = args.ssd_read_budget_gib
         orchestrator.adaptive_solver = args.adaptive_solver
+        orchestrator.small_gguf = args.small_gguf
         orchestrator.compact_functions = args.compact_functions
         orchestrator.repair_repo = args.repair_repo
         orchestrator.share_repair_strategies = args.share_repair_strategies

@@ -348,3 +348,180 @@ def test_metal_preflight_refuses_oversized_model(monkeypatch):
             size=200,
             probe=lambda **_: NS(total_bytes=150, free_percent=80, swapout_pages_per_second=0),
         )
+
+
+def test_cli_resume_rechecks_accepted_program_without_loading_weights(project, monkeypatch):
+    from modai.quality import delivery
+    args, runs = project
+    with monkeypatch.context() as m:
+        def interrupt(*a, **kw):
+            raise metal.InferencePaused("synthetic pressure after acceptance")
+        m.setattr(delivery, "replay", interrupt)
+        with pytest.raises(metal.InferencePaused):
+            flow.execute(args, runs, Trial(GOOD))
+    first = next(runs.glob("*/state.json"))
+    data = json.loads(first.read_text())
+    assert data["status"] == "paused" and data["checkpoint"]["stage"] == "accepted"
+    saved = first.read_bytes()
+    second = Trial()
+    assert flow.execute(args, runs, second, prior=first.parent.name) == 0
+    assert not second.prompts and not second.closed
+    assert first.read_bytes() == saved and receipts(runs)[-1]["resumed_from"] == first.parent.name
+    assert receipts(runs)[-1]["delivery"]["verdict"] == "PASS"
+    (first.parent / "accepted.py.txt").write_text(BAD)
+    with pytest.raises(ValueError, match="integrity"):
+        flow.execute(args, runs, Trial(), prior=first.parent.name)
+    assert len(list(runs.glob("*/changes.patch"))) == 1
+
+
+def test_cli_resume_lost_candidate_and_changed_base(project):
+    args, runs = project
+    class Interrupted(Trial):
+        def ask(self, *a):
+            raise metal.InferencePaused("memory pressure during generation")
+    with pytest.raises(metal.InferencePaused):
+        flow.execute(args, runs, Interrupted())
+    first = next(runs.glob("*/state.json")).parent
+    assert not (first / "accepted.py.txt").exists()
+    assert not (first / "changes.patch").exists()
+    assert flow.execute(args, runs, Trial(GOOD), prior=first.name) == 0
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org",
+                    "commit", "-q", "--allow-empty", "-m", "new base"], cwd=args.workspace, check=True)
+    with pytest.raises(ValueError, match="base commit"):
+        flow.execute(args, runs, Trial(), prior=first.name)
+
+
+def test_cli_automatic_retry_preserves_deadline_and_is_bounded(monkeypatch):
+    from orchestrator import build_parser
+    parser = build_parser()
+    args = parser.parse_args(("--metal --auto-mode --gguf m.gguf --allow-write --trust-project-commands "
+                              "--cli-contract c.json --no-internet --resume-automatically").split())
+    calls = []
+    monkeypatch.setattr(flow, "ResidentGGUF", lambda path, ctx, deadline, **k: NS(deadline=deadline))
+    def interrupt(args, runs, session, *, prior):
+        calls.append((session.deadline, prior))
+        exc = metal.InferencePaused("memory pressure")
+        exc.cli_run = str(len(calls))
+        raise exc
+    monkeypatch.setattr(flow, "execute", interrupt)
+    monkeypatch.setattr(flow.time, "sleep", lambda s: None)
+    with pytest.raises(metal.InferencePaused):
+        flow.dispatch(args, parser.parse_args([]), None)
+    assert len({d for d, _ in calls}) == 1
+    assert [name for _, name in calls] == [None, "1", "2"]
+
+
+def test_predictive_lite_yields_early_and_waits_for_two_quiet_readings(tmp_path, monkeypatch):
+    session = measured(tmp_path, monkeypatch)
+    session.client.predictive = True
+    session.stage = "candidate"
+    session.receipt["ssd"] = {"architecture": "deepseek2"}
+    rates = iter([950, 975, 0, 850, 0, 0])
+    # Two monitoring ticks, four cooldown ticks, then stop the watcher.
+    ticks = iter([False] * 6 + [True])
+    monkeypatch.setattr(session.stop, "wait", lambda sec: next(ticks))
+    monkeypatch.setattr(metal, "mac_resource_snapshot",
+                        lambda **_: NS(free_percent=32, swapout_pages_per_second=next(rates)))
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": "fair"})
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (0, 0, 0))
+    signals = []
+    session.client._process = NS(poll=lambda: None, send_signal=signals.append)
+    session._watch()
+    assert session.receipt["pacing"][0]["resumed"]
+    assert len(session.receipt["pressure"]) == 2 and not list(rates)
+    assert signals == [metal.signal.SIGSTOP, metal.signal.SIGCONT]
+    session.receipt["pacing"] *= 4
+    assert not session._cool(session.client._process, early=True)
+    assert len(signals) == 2
+
+
+def test_predictive_lite_hard_stop_precedes_pacing(tmp_path, monkeypatch):
+    session = measured(tmp_path, monkeypatch)
+    session.client.predictive = True
+    session.stage = "candidate"
+    session.receipt["ssd"] = {"architecture": "deepseek2"}
+    monkeypatch.setattr(session.stop, "wait", lambda sec: False)
+    monkeypatch.setattr(metal, "mac_resource_snapshot",
+                        lambda **_: NS(free_percent=33, swapout_pages_per_second=890))
+    heat = iter(["nominal", "serious"])
+    monkeypatch.setattr(metal, "sample", lambda _: {"thermal": next(heat)})
+    monkeypatch.setattr(metal.os, "getloadavg", lambda: (0, 0, 0))
+    signals = []
+    session.client._process = NS(poll=lambda: None, kill=lambda: signals.append("kill"),
+                                 send_signal=signals.append)
+    session._watch()
+    assert "pacing" not in session.receipt
+    assert signals == ["kill"]
+
+
+def test_argv_feedback_includes_several_failures_within_utf8_budget():
+    rows = [{"args": [s], "output": "bad", "exit": 2}
+            for s in ("ok", "☀" * 100, "first", "two", "three", "four", "five")]
+    spec = dict(ARGV, examples=rows)
+    prompt = cli.prompt(spec, ["example " + str(i) for i in range(2, 8)])
+    assert 'argv ["first"] -> stdout "bad", exit 2' in prompt
+    assert 'argv ["three"]' in prompt and 'argv ["four"]' in prompt
+    assert not any(s in prompt for s in ('"ok"', "☀", '"five"'))
+    assert len(b"".join(b"\n" + s.encode() for s in prompt.splitlines() if s.startswith("argv "))) <= 240
+    assert '["first"]' not in cli.prompt(spec, [])
+
+
+def test_repeated_program_changes_approach_without_changing_examples(project):
+    args, runs = project
+    first = Trial(BAD, BAD)
+    assert flow.execute(args, runs, first) == 1
+    trial = Trial(BAD, GOOD)
+    assert flow.execute(args, runs, trial) == 0
+    assert [row["status"] for row in receipts(runs)[-1]["attempts"]] == ["duplicate", "accepted"]
+    assert trial.prompts[0] != trial.prompts[1]
+    for text in trial.prompts:
+        assert 'argv ["abc"] -> stdout "ABC", exit 0' in text
+        assert BAD.strip() not in text
+
+
+def test_interrupted_retry_keeps_last_behavioral_checks(project):
+    args, runs = project
+    args.cycles = 3
+    trial = Trial(BAD, None, GOOD)
+    assert flow.execute(args, runs, trial) == 0
+    assert "complete Python syntax" in trial.prompts[2]
+    assert 'argv ["hi"] -> stdout "HI", exit 0' in trial.prompts[2]
+
+
+def test_boundary_guidance_uses_only_failing_contract_rows():
+    spec = dict(ARGV, examples=[dict(args=[], output="missing", exit=1),
+                                dict(args=["-10"], output="low", exit=3),
+                                dict(args=["-2"], output="OK", exit=0)])
+    assert cli.boundary_feedback(spec["examples"], ["example 3"]) == ""
+    direct = cli.prompt(spec, [])
+    assert "sys.stderr" not in direct
+    empty = cli.prompt(spec, ["example 1"], retry=1)
+    assert "empty argument list" in empty and "Negative integers" not in empty
+    numeric = cli.prompt(spec, ["example 2"], retry=2)
+    assert "Negative integers" in numeric and "empty argument list" not in numeric
+    assert "Never use sys.stderr" in numeric
+
+
+def test_local_import_needed_by_module_entry_point_replays_cleanly(project):
+    args, runs = project
+    text = ('"""description"""\nfrom __future__ import annotations\n'
+            'def main():\n    import sys\n    print(sys.argv[1].upper())\n'
+            'if __name__ == "__main__":\n    sys.exit(main())\n')
+    trial = Trial(text)
+    assert flow.execute(args, runs, trial) == 0
+    state, = receipts(runs)
+    attempt, = state["attempts"]
+    assert attempt["repair"]["module"] == "sys"
+    assert attempt["repair"]["source_sha256"] != attempt["sha256"]
+    assert state["delivery"]["cli_acceptance"]["passed"] == 2
+    assert "from __future__ import annotations\n+import sys" in Path(state["patch"]).read_text()
+
+
+@pytest.mark.parametrize("name, binding", [
+    ("custom_io", ""), ("sys", "sys = object()\n"), ("sys", "import sys\n"),
+    ("sys", "from module import *\n"), ("sys", "from os import path as sys\n"),
+])
+def test_import_repair_preserves_existing_bindings_and_project_imports(name, binding):
+    text = f"{binding}def main():\n    import {name}\nprint({name})\n"
+    row = {}
+    assert flow.restore_cli_import(text, row) == text and not row

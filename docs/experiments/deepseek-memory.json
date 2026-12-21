@@ -1,0 +1,616 @@
+{
+  "version": "6.36 development",
+  "host": "MacBook Pro M1 Pro, 16 GiB unified memory",
+  "flash_headers_only": {
+    "architecture": "deepseek41",
+    "index_only": true,
+    "lookup_rows": 768022850,
+    "expert_tensors": 120,
+    "shards": 6,
+    "model_bytes": 248780427264,
+    "tensor_bytes": {
+      "ngram": 110595293184,
+      "shared": 6530555904,
+      "experts": 131648716800
+    },
+    "ngram_order": 4,
+    "expert_bytes_per_token_no_cache": 2057011200,
+    "context_declared": 1048576,
+    "expert_count": 384,
+    "experts_used": 6,
+    "supports_ssd": false,
+    "revision": "4af51a45a574c17eff8f0565aa6d512eb5e05334",
+    "header_bytes": 11010048
+  },
+  "coder_v2_lite": {
+    "sha256": "5e2ac4b3477aa11ff460739ec326040ad07a3fc1c42da8e15b0465054879b5d3",
+    "backend": "llama.cpp b13513",
+    "trials": [
+      {
+        "elapsed_seconds": 57.503,
+        "status": "paused",
+        "phase": "generation",
+        "reason": "Metal paused under resource pressure during candidate",
+        "attempts": [],
+        "changed_paths": [],
+        "usage": {
+          "local_tokens": 106,
+          "cloud_tokens": 0
+        },
+        "wait_s": 7.514,
+        "server": {
+          "context": 1024,
+          "cpu_only": false,
+          "gpu_layers": "auto",
+          "warm_before_inference": false,
+          "startup_s": 9.279,
+          "metal_detected": true,
+          "layers_offloaded": 28,
+          "direct_io_confirmed": true,
+          "requested_cache_mib": 128,
+          "lookup_requested": false
+        },
+        "calls": [
+          {
+            "stage": "probe1",
+            "reused": false,
+            "complete": true,
+            "first_content_s": 3.423,
+            "seconds": 5.321,
+            "input": 46,
+            "output": 7
+          },
+          {
+            "stage": "probe2",
+            "reused": true,
+            "complete": true,
+            "first_content_s": 13.126,
+            "seconds": 15.458,
+            "input": 46,
+            "output": 7
+          },
+          {
+            "stage": "candidate",
+            "reused": true,
+            "complete": false,
+            "first_content_s": 4.106,
+            "seconds": 19.249
+          }
+        ],
+        "cooldowns": [
+          {
+            "stage": "probe2",
+            "resumed": true,
+            "seconds": 2.501
+          },
+          {
+            "stage": "candidate",
+            "resumed": true,
+            "seconds": 2.523
+          }
+        ],
+        "metal_mib": 997,
+        "max_swap_pages_s": 37156,
+        "pressure_samples": 14
+      },
+      {
+        "elapsed_seconds": 126.44,
+        "status": "paused",
+        "phase": "calibration",
+        "reason": "Metal paused under resource pressure during probe1",
+        "attempts": [],
+        "changed_paths": [],
+        "usage": {
+          "local_tokens": 0,
+          "cloud_tokens": 0
+        },
+        "wait_s": 84.414,
+        "server": {
+          "context": 1024,
+          "cpu_only": false,
+          "gpu_layers": "auto",
+          "warm_before_inference": false,
+          "startup_s": 7.524,
+          "metal_detected": true,
+          "layers_offloaded": 28,
+          "direct_io_confirmed": true,
+          "requested_cache_mib": 128,
+          "lookup_requested": false
+        },
+        "calls": [
+          {
+            "stage": "probe1",
+            "reused": false,
+            "complete": false,
+            "seconds": 33.554
+          }
+        ],
+        "cooldowns": [
+          {
+            "stage": "probe1",
+            "resumed": false,
+            "seconds": 25.615
+          }
+        ],
+        "metal_mib": 894,
+        "max_swap_pages_s": 20728,
+        "pressure_samples": 5
+      },
+      {
+        "elapsed_seconds": 170.046,
+        "status": "paused",
+        "phase": "generation",
+        "reason": "Metal paused under resource pressure during candidate",
+        "attempts": [],
+        "changed_paths": [],
+        "usage": {
+          "local_tokens": 106,
+          "cloud_tokens": 0
+        },
+        "wait_s": 52.464,
+        "server": {
+          "context": 1024,
+          "cpu_only": false,
+          "gpu_layers": "auto",
+          "warm_before_inference": false,
+          "startup_s": 7.416,
+          "metal_detected": true,
+          "layers_offloaded": 28,
+          "direct_io_confirmed": true,
+          "requested_cache_mib": 128,
+          "lookup_requested": false
+        },
+        "calls": [
+          {
+            "stage": "probe1",
+            "reused": false,
+            "complete": true,
+            "first_content_s": 35.892,
+            "seconds": 39.156,
+            "input": 46,
+            "output": 7
+          },
+          {
+            "stage": "probe2",
+            "reused": true,
+            "complete": true,
+            "first_content_s": 19.121,
+            "seconds": 22.569,
+            "input": 46,
+            "output": 7
+          },
+          {
+            "stage": "candidate",
+            "reused": true,
+            "complete": false,
+            "seconds": 47.923
+          }
+        ],
+        "cooldowns": [
+          {
+            "stage": "probe1",
+            "resumed": true,
+            "seconds": 2.33
+          },
+          {
+            "stage": "candidate",
+            "resumed": true,
+            "seconds": 4.655
+          }
+        ],
+        "metal_mib": 777,
+        "max_swap_pages_s": 18868,
+        "pressure_samples": 38
+      }
+    ],
+    "subsequent_policy": {
+      "ubatch": 16,
+      "cold_experts_mib": 4423,
+      "admission_mib": 6224
+    },
+    "gate_free_pct_and_swap_pages_s": {
+      "required_mib": 6224,
+      "samples": [
+        [
+          36,
+          0
+        ],
+        [
+          34,
+          0
+        ],
+        [
+          33,
+          2228
+        ],
+        [
+          33,
+          1612
+        ],
+        [
+          34,
+          0
+        ],
+        [
+          34,
+          0
+        ],
+        [
+          35,
+          0
+        ],
+        [
+          36,
+          0
+        ],
+        [
+          35,
+          0
+        ],
+        [
+          36,
+          0
+        ],
+        [
+          36,
+          0
+        ],
+        [
+          37,
+          0
+        ],
+        [
+          36,
+          0
+        ],
+        [
+          35,
+          0
+        ],
+        [
+          35,
+          0
+        ],
+        [
+          34,
+          0
+        ],
+        [
+          34,
+          0
+        ],
+        [
+          34,
+          0
+        ]
+      ],
+      "blocked": "No quiet window for Metal. No new model was started.",
+      "starts": 0
+    }
+  },
+  "disk_samples": {
+    "deepseek2": {
+      "spans": {
+        "architecture": "deepseek2",
+        "index_only": false,
+        "lookup_rows": 0,
+        "expert_tensors": 78,
+        "shards": 1,
+        "model_bytes": 6430464768,
+        "tensor_bytes": {
+          "ngram": 0,
+          "shared": 578560000,
+          "experts": 5847908352
+        },
+        "ngram_order": null,
+        "expert_bytes_per_token_no_cache": 548241408,
+        "context_declared": 163840,
+        "expert_count": 64,
+        "experts_used": 6,
+        "supports_ssd": true
+      },
+      "reads_per_batch": 16,
+      "block_bytes": 4096,
+      "depth": 2,
+      "median_p95_ms": 0.146,
+      "p95_ms": [
+        0.333,
+        0.152,
+        0.128,
+        0.132,
+        0.155,
+        0.146,
+        0.138
+      ]
+    },
+    "qwen4exp": {
+      "spans": {
+        "architecture": "qwen4exp",
+        "index_only": false,
+        "lookup_rows": 160003584,
+        "expert_tensors": 123,
+        "shards": 2,
+        "model_bytes": 23396782368,
+        "tensor_bytes": {
+          "ngram": 11520258048,
+          "shared": 2101177856,
+          "experts": 9764339712
+        },
+        "ngram_order": 3,
+        "expert_bytes_per_token_no_cache": 290979840,
+        "context_declared": 1048576,
+        "expert_count": 256,
+        "experts_used": 8,
+        "supports_ssd": true
+      },
+      "reads_per_batch": 16,
+      "block_bytes": 4096,
+      "depth": 2,
+      "median_p95_ms": 0.143,
+      "p95_ms": [
+        0.417,
+        0.172,
+        0.197,
+        0.143,
+        0.135,
+        0.128,
+        0.134
+      ]
+    }
+  },
+  "compact_policy_replay": {
+    "samples": 953,
+    "previous_zeros": 499,
+    "previous_mean_mib": 78.5519,
+    "naive_zeros": 526,
+    "final_zeros": 499,
+    "final_mean_mib": 71.4921,
+    "warnings": 57
+  },
+  "auto_repairs": {
+    "cases": [
+      {
+        "repo": "toolz",
+        "seconds": 12.009,
+        "model_calls": 0,
+        "project": 193,
+        "acceptance": 20,
+        "failures": 1,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 1.0727,
+          "tested": 1,
+          "solved": 1
+        },
+        "patch": "40be3eef9b410e4c22af3851b0a890554a66e5c8d4bc505b00c0c672fdd9304a",
+        "same_635": true,
+        "holdout": "f7fe90c7e5cdf18b964614fa843a6fefbb4c875ad231f2d80863fb56cf261d71",
+        "commit": "dd734b23671901e15c57ae0450ba9a6d8e0ed635"
+      },
+      {
+        "repo": "funcy",
+        "seconds": 7.703,
+        "model_calls": 0,
+        "project": 216,
+        "acceptance": 33,
+        "failures": 1,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 0.8303,
+          "tested": 1,
+          "solved": 1
+        },
+        "patch": "52c08ed34ba4b84b45dd50e408b01537afb53c1b53e36c5f70546744e262b281",
+        "same_635": true,
+        "holdout": "95384bcd76d86445c5480d88c1a73b10ab23b78cc5d35e2471f809cc01746a2d",
+        "commit": "870b24f45c646b5aa8ade399f1b7fdb8609c4f94"
+      },
+      {
+        "repo": "boltons",
+        "seconds": 21.336,
+        "model_calls": 0,
+        "project": 446,
+        "acceptance": 33,
+        "failures": 2,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 1.5653,
+          "tested": 2,
+          "solved": 2
+        },
+        "patch": "e9eea1294542d0c538aa9b9ff171e46c31e70e754a50402dcdd924cec8c923a5",
+        "same_635": true,
+        "holdout": "9581e35b4971302f742f3e1c104dcf815ed59808c29906b500057648ca325eba",
+        "commit": "6f6a7aabd2e29a50f8e3719ef97b3809ec27fd70"
+      },
+      {
+        "repo": "humanize",
+        "seconds": 9.755,
+        "model_calls": 0,
+        "project": 8,
+        "acceptance": 7,
+        "failures": 1,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 1.2455,
+          "tested": 1,
+          "solved": 1
+        },
+        "patch": "67afa03496bc17f8de5fd73648543adced6cf6a18237bb910b8286da969d3790",
+        "same_635": true,
+        "holdout": "0aac87c5d8e17e7159d56df4f689e302349028ad6ba6f6044f14260f8c6d8ffa",
+        "commit": "617e14224a1685eb3c151f85b365390513e67a6c"
+      },
+      {
+        "repo": "more",
+        "seconds": 115.803,
+        "model_calls": 0,
+        "project": 147,
+        "acceptance": 28,
+        "failures": 2,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 2.5529,
+          "tested": 2,
+          "solved": 2
+        },
+        "patch": "156cceec1574d941d54f5e73db9f9e2816c54b1ecf705e667e8800875f593257",
+        "same_635": true,
+        "holdout": "247201c2c84f30d7792b91546f1ebf251e7c06e9ae4e33c6e44d4d272d3d68f2",
+        "commit": "0bc5c2730ad4c84aa10d3cffed01451a5b7cd454"
+      },
+      {
+        "repo": "semver",
+        "seconds": 10.134,
+        "model_calls": 0,
+        "project": 56,
+        "acceptance": 15,
+        "failures": 3,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 3.3124,
+          "tested": 3,
+          "solved": 3
+        },
+        "patch": "3849dcd88de003117ee6c3369309c71d5fe6c39555be900254ffcec9002dee4a",
+        "same_635": true,
+        "holdout": "568d28433e272bed4018d55a6398ac0cb65f5f1b3624efadcdef670fa3b69d0b",
+        "commit": "b11c966ae8df3a3d3d265a495b9f138286bd5f59"
+      },
+      {
+        "repo": "jmespath",
+        "seconds": 8.995,
+        "model_calls": 0,
+        "project": 7,
+        "acceptance": 29,
+        "failures": 2,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 1.8198,
+          "tested": 2,
+          "solved": 2
+        },
+        "patch": "ab66fabf71958e9d73404706086af310976c61304dd956060db3cc17168a3f2f",
+        "same_635": true,
+        "holdout": "fc447460c4847c7756a2ace1271c05e37b883cb87ab6ba9f01c84cbdfbbef451",
+        "commit": "30cf85cdfc95a0296053c38377e8e95677f0797b"
+      },
+      {
+        "repo": "schedule",
+        "seconds": 8.217,
+        "model_calls": 0,
+        "project": 2,
+        "acceptance": 8,
+        "failures": 1,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 0.9992,
+          "tested": 1,
+          "solved": 1
+        },
+        "patch": "181feab1846d1ecce3cc6d8caf28623fc3c4f94c4e68fe458000e2a8891f67d0",
+        "same_635": true,
+        "holdout": "68802b191ebec278ecfb6277e0cb6f97c8e54b6b535c4ddd37b9a68b16beb109",
+        "commit": "9bb5fcc6f1e4075b5468be3fc3c01b09b6309899"
+      },
+      {
+        "repo": "colorama",
+        "seconds": 8.791,
+        "model_calls": 0,
+        "project": 26,
+        "acceptance": 25,
+        "failures": 1,
+        "route": {
+          "route": "cpu",
+          "reason": "single_family",
+          "probes": 0,
+          "spent_s": 0.0,
+          "tested": 0
+        },
+        "patch": "e2e7efc5b444387a9fada84359a27638c26269b1eec678928c754167dc92b644",
+        "same_635": true,
+        "holdout": "816e725af3c4232e0b7b941c8bf3b9f67958e85255f0e85947e850187d76684d",
+        "commit": "6c08aa626c139069505694455d271539bdb47d20"
+      },
+      {
+        "repo": "sorted",
+        "seconds": 7.548,
+        "model_calls": 0,
+        "project": 2,
+        "acceptance": 30,
+        "failures": 1,
+        "route": {
+          "route": "cpu",
+          "reason": "focused_test_passed",
+          "probes": 2,
+          "spent_s": 1.7122,
+          "tested": 2,
+          "solved": 1
+        },
+        "patch": "e7f0513b56394c468a5ef35ab7b1d8ef86d2dc83376d778052f01f70689a6d76",
+        "same_635": true,
+        "holdout": "2826cf155107fdea722692698b44887fa5c07a832ef415363b5b0ffb06ba3af3",
+        "commit": "9130b27f60e653d5e60e302b7bfa139be1b8a86d"
+      }
+    ],
+    "totals": {
+      "seconds": 210.291,
+      "project": 1103,
+      "acceptance": 228,
+      "failures": 15,
+      "model_calls": 0,
+      "same_635": 10,
+      "median_s": 9.375
+    }
+  },
+  "isolated_small_model": [
+    {
+      "small": {
+        "called": true,
+        "status": "paused",
+        "model": "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+        "guard": {
+          "sampled_peak_rss": 37814272,
+          "child_read_bytes": 14012416,
+          "sampled_peak_swap_pages_s": 6988,
+          "seconds": 3.322,
+          "samples": 1,
+          "peak_swap_pages_s": 6988,
+          "reason": "active swap pressure: 6988 pages/s during generation"
+        },
+        "seconds": 4.655
+      },
+      "route": "cpu",
+      "reason": "small_guard",
+      "answer": null,
+      "used": []
+    },
+    {
+      "small": {
+        "called": false,
+        "status": "pressure",
+        "seconds": 1.157
+      },
+      "route": "cpu",
+      "reason": "resource_pressure",
+      "answer": null,
+      "used": []
+    }
+  ]
+}

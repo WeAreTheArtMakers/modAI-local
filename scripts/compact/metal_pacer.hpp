@@ -79,8 +79,9 @@ public:
         if (sampled || available < 0) policy.observe(speed, available, swap);
         stable_io = sampled && available >= 16 && swap == 0 && dt <= 10
             && speed >= policy.rate;
-        prefill.observe(available, swap, speed);
         dense.observe(available, swap, managed, !sampled || dt > 10);
+        if (dense.falling) stable_io = false;
+        prefill.observe(dense.falling ? std::min(available, 12) : available, swap, speed);
         fprintf(stderr, "MODAI stream: rate=%d read=%.1f reclaim=%d swap=%.1f\n",
                 policy.rate, speed, available, swap);
         if (swap >= 64 || available < 10) {

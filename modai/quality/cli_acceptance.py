@@ -79,7 +79,20 @@ def load_contract(root, name):
     return spec
 
 
-def prompt(spec, hints):
+def boundary_feedback(examples, hints):
+    """Point out observable input boundaries, without inferring a rule from one example."""
+    failed = [r for i, r in enumerate(examples, 1) if f"example {i}" in hints and r["exit"]]
+    notes = []
+    if any(not r["args"] for r in failed):
+        notes.append("Explicitly reject an empty argument list.")
+    if any(re.fullmatch(r"-[0-9]+", arg) for r in failed for arg in r["args"]):
+        notes.append("Check each value against the stated range before computing. Negative integers parse successfully.")
+    if failed:
+        notes.append("Print errors to standard output. Never use sys.stderr.")
+    return " ".join(notes)
+
+
+def prompt(spec, hints, *, retry=0):
     name = spec["target"]
     if spec["kind"] == "argv":
         task = f"Write one Python file {name} using only the standard library. {spec['task']}"
@@ -101,12 +114,33 @@ def prompt(spec, hints):
         else:
             task += "\nPrevious checks failed. Correct: " + ", ".join(hints[:4])
         if spec["kind"] == "argv":
+            # Spend the same small feedback budget across distinct failing
+            # inputs. Avoid replaying the first failure on every recovery.
+            budget = 240
+            feedback = []
             for index, row in enumerate(spec["examples"], 1):
                 if f"example {index}" in hints:
-                    expected = json.dumps(row, ensure_ascii=False)
-                    if len(expected.encode()) <= 240:
-                        task += "\nExpected behavior: " + expected
+                    args = json.dumps(row["args"], ensure_ascii=False, separators=(",", ":"))
+                    output = json.dumps(row["output"], ensure_ascii=False)
+                    expected = f"\nargv {args} -> stdout {output}, exit {row['exit']}"
+                    size = len(expected.encode())
+                    if size <= budget:
+                        feedback.append(expected)
+                        budget -= size
+                    if len(feedback) == 4:
                         break
+            if feedback:
+                task += "\nRequired behavior, empty stderr:" + "".join(feedback)
+            if feedback and retry:
+                # A low-temperature decoder can repeat a rejected script byte
+                # for byte. Vary structure, never the externally checked task.
+                styles = (
+                    "Use a main function returning the numeric status. Exit with its return value.",
+                    "Use a short top-level script. Print to stdout and use sys.exit with an integer.",
+                    "Separate input validation from output. Avoid assertions and interactive helpers.",
+                )
+                task += "\nRewrite using a different approach. " + styles[(retry - 1) % len(styles)]
+                task += "\n" + boundary_feedback(spec["examples"], hints)
     if spec["kind"] == "file-digest":
         return task + "\nNo functions, no markdown, no assert, no explanations. Only code."
     return task + "\nNo markdown or explanations. Only the complete code."

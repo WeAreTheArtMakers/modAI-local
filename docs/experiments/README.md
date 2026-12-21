@@ -1,5 +1,9 @@
 # MODAI Local · 12–21 Aralık 2026 deney raporu
 
+[6.37 · DeepSeek, uzman erişimi ve oturum kurtarma](expert-learning.md)
+
+[6.36 geliştirme sürümü · DeepSeek, taşınabilir kitaplık ve onarım maliyeti](deepseek-memory.md)
+
 [6.35.0 · Model kitaplığı, uzman belleği ve canlı doğrulama](model-library.md)
 
 [6.34.0 · Adaptive Intelligence Router ve on depoda SSD destekli Auto Mode](router-benchmark.md)

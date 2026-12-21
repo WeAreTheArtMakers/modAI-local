@@ -1,0 +1,13 @@
+{
+ "kind":"argv", "target":"diskplan.py",
+ "task":"Read one or more command line arguments, each a nonnegative integer number of bytes. Print their sum as an integer, then a newline. If there are no arguments, any number is negative or conversion to int fails, print ERROR on stdout and exit with code 2. Never print prompts.",
+ "examples":[
+  {"args":["123","456"],"exit":0,"output":"579"},
+  {"args":["0"],"exit":0,"output":"0"},
+  {"args":["43180896256","41759543296","36203401216","10510667776","110595297280","6530621440"],"exit":0,"output":"248780427264"},
+  {"args":[],"exit":2,"output":"ERROR"},
+  {"args":["8","oops"],"exit":2,"output":"ERROR"},
+  {"args":["13","-1"],"exit":2,"output":"ERROR"},
+  {"args":["9","0","1"],"exit":0,"output":"10"}
+ ]
+}

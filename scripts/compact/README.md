@@ -1,6 +1,8 @@
-# Adaptive Expert Residency · MODAI 6.35 Metal lab
+# Adaptive Expert Residency · MODAI 6.36 Metal lab
 
-Build the pinned sources below with the 6.35 headers, patch and solo protocol together. Keep your previous installation separate. The worker needs a trusted, user-owned lab, its own private checkpoint area, and an immutable Compact v3 model. The default is adaptive. To reproduce fixed two-way placement export `MODAI_COMPACT_WAYS=2` before registering and running the worker.
+Build the pinned sources below with the 6.36 headers, patch and solo protocol together. Keep your previous installation separate. The worker needs a trusted, user-owned lab, its own private checkpoint area, and an immutable Compact v3 model. The default is adaptive. To reproduce fixed two-way placement export `MODAI_COMPACT_WAYS=2` before registering and running the worker.
+
+The governor monitors reclaimable memory between chunks. A low, non-rising margin can shorten the next prefill and trim spare capacity before a paging burst. The existing hard stops remain active. This kit targets Qwen4 Compact only. DeepSeek Coder V2 Lite uses the separate llama.cpp route.
 
 ```bash
 modai storage compact "$RUN"
@@ -127,7 +129,7 @@ cp "$LAB/solo.inc" engine/metal/probe/
 FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake -S engine/metal -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DMETAL_CPP_DIR="$METAL_CPP" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" \
-  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-635-q4 -DSTRATA_GEOMETRY=q4_lite
+  -DSTRATA_BUILD_ID=1503ce9 -DSTRATA_METAL_VERSION=modai-636-q4 -DSTRATA_GEOMETRY=q4_lite
 ninja -j 2 -C build window_probe
 export MODAI_STRATA_PORT=18089
 python3 "$LAB/prepare.py" "$RUN" "$MODEL" "$SRC/build/window_probe" "$RESOURCES" --port "$MODAI_STRATA_PORT" --dense-cache-mib 64

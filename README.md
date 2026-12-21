@@ -32,6 +32,52 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.37 · Recover a local coding task
+
+[macOS build](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.37.0) · [DeepSeek trial and limits](docs/experiments/expert-learning.md) · [Türkçe](#637--yerel-göreve-devam)
+
+**Recover an offline Python CLI job.** Add `--resume RUN_ID` to the original `--auto-mode --cli-contract` command. MODAI checks the project, base commit, model path and contract in a fresh isolated checkout. It discards interrupted model output. A saved program that passed acceptance is checked again before independent replay. `--resume-automatically` permits up to two resource-pressure retries within the same deadline. It does not install a background service.
+
+**Learn from a rejected program.** For argument-based CLI jobs, MODAI remembers failed checks across interrupted replies. It uses up to four failing examples, flags input and output mistakes, and asks for a different implementation when the same approach fails. A known rejected program is skipped before running the tests again. [Download the trial receipts](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/results.json).
+
+**Choose a local writer from project experience.** For equally successful writers with equal evidence, Auto Mode considers observed swap spikes, peak memory, reads and duration. Missing measurements do not count as zero. Explicit model choices still win.
+
+**Expert Access Learning** uses a separately built llama.cpp worker. It learns which experts tend to recur together, checks its guesses and can issue a bounded disk read hint. The native table lives only for that worker's lifetime. The local receipt retains aggregate counts. The [setup guide](docs/experiments/expert-learning.md) includes the build and full command. SSD inference still needs working RAM.
+
+[DiskPlan sample](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/diskplan.zip) · On a 16 GiB M1 Pro, a DeepSeek Coder V2 Lite response failed all seven examples because of an import scoped to a function. On replay MODAI added one missing module-level import. All 21 inputs passed. The [report](docs/experiments/expert-learning.md) separates generation, automated repair and verification.
+
+### Credit MODAI on GitHub
+
+Review and stage only the files you want to publish. These are three independent commands. Substitute your own remote, branch and repository. Open a pull request from a feature branch.
+
+```bash
+git diff --cached
+modai commit -m "Fix the import and add regression coverage"
+modai github push --remote origin
+modai github pr --repo OWNER/REPO --title "Fix the import" --body "Includes a regression test."
+```
+
+`/commit MESSAGE` in the interactive shell and `modai github commit -m MESSAGE` also commit staged files. Your Git identity remains the author. The commit includes a [MODAI Harness co-author](https://github.com/WeAreTheArtMakers/modAI-local/commit/6996b1627d85444244853e13b50f66f306c25f70). The explicit PR command uses your authenticated GitHub CLI to open a draft with a linked logo. No app installation, new credentials, hooks or global Git configuration are needed. Push and PR commands check the tip and never rewrite earlier commits. Ordinary Git commands remain unchanged. Run `modai github identity` to preview the credit.
+
+## Included from the 6.36 development preview
+
+[Research, test scope and measurements](docs/experiments/deepseek-memory.md) · [Türkçe kullanım](#636-geliştirme-sürümü)
+
+**Check a model before loading it.** `modai storage scan` identifies folders with companion files but no usable base. `modai storage inspect FILE` reads the GGUF index and reports routed weights, other weights and token tables. A multi-part GGUF can keep its expert geometry in the first shard alone. A recognized layout still needs a compatible runtime and sufficient working memory.
+
+**Reconnect without copying.** Use `modai storage scan "/Volumes/My SSD/Models"` or Models → Model library. When a saved path disappears, MODAI can suggest the same files in a new location. Confirm the suggestion with `modai storage reconnect OLD NEW`. Matching requires all parts and the same stored file identities, sizes, timestamps and volume UUID where available. For a copy to another disk, explicitly verify and pin the new file. A relink updates the model reference only. Re-register a moved folder separately.
+
+**Run fewer model calls.** In a trusted Git checkout with failing Python tests and a registered Compact lab, try the following commands. The second one allows an optional local GGUF of at most 3 GiB to suggest a repair family. Only test results can accept a change.
+
+```bash
+modai lab repair --library --allow-write --trust-project-commands
+modai lab repair --library --small-gguf "/path/to/small.gguf" --allow-write --trust-project-commands
+```
+
+On ten fixed cases the automatic route produced the same ten patches as the previous forced Qwen4 ranking run. The deterministic search required zero model calls. The result measures test-driven repairs, not model coding ability. The Compact governor also reduces cache growth as the reclaimable margin shrinks. Rebuild the [native worker](scripts/compact/README.md) to use the new C++ policy. The published 6.35 installer predates these changes.
+
+**DeepSeek on a 16 GiB M1 Pro.** Coder V2 Lite Q2_K opened with direct SSD reads in three trials. Paging interrupted all three before a complete program reached acceptance tests. The revised startup check reserves space for cold expert reads. Run `modai --ssd-plan FILE --num-ctx 1024 --expert-cache-mib 128` to see the estimate. V4.1 Flash was inspected from its file headers only.
+
 ## MODAI 6.35 · Find local models from any project
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.35.0) · [Test protocol](docs/experiments/model-library.md) · [Measurement data](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.35.0/results.json)
@@ -1648,6 +1694,36 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.37 · Yerel göreve devam
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.37.0) · [DeepSeek deneyi ve sınırlar](docs/experiments/expert-learning.md)
+
+Çevrimdışı Python komut satırı görevinde özgün komuta `--resume KOŞU_ID` ekleyin. MODAI temiz bir kopyada aynı proje sürümünü, model yolunu ve görev koşullarını denetler. Yarım kodu atar. Kabul testlerinden geçen bir dosya kaydedildiyse yeniden doğrular. `--resume-automatically` aynı zaman bütçesinde kaynak baskısından sonra en fazla iki ek denemeye izin verir.
+
+MODAI, kesilen yanıttan sonra önceki test hatalarını korur. Komut satırı programlarında en fazla dört başarısız örneği kullanır ve modele farklı bir uygulama yaklaşımı önerir. Daha önce reddedilen kodu tanıyıp aynı testleri tekrar çalıştırmaz. [Deneme kayıtlarını indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/results.json).
+
+Otomatik seçim, doğrulanmış başarı oranı ve kanıt miktarı eşit yerel modellerin takas, RAM, okuma ve süre ölçümlerini karşılaştırır. Uzman erişimlerini öğrenen SSD motoru ayrı derlenir. Normal kurulum için bu ek motor gerekmez.
+
+[DiskPlan örneği](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/diskplan.zip) · 16 GiB M1 Pro'da DeepSeek Coder V2 Lite'ın ürettiği program ilk yedi kontrolde başarısız oldu. Kayıtlı yanıtı tekrar işleyen MODAI, fonksiyon içindeki bir modülün dosya düzeyinde eksik olduğunu saptadı. Tek satırlık otomatik düzeltmeden sonra 21 girdinin tamamı geçti.
+
+GitHub'da katkı göstermek için önce dosyaları kendiniz seçip `git add` ile hazırlayın. `git diff --cached` ile denetleyin. `modai commit -m "Düzeltme ve test"` veya etkileşimli `/commit Düzeltme ve test` kendi Git kimliğinizi koruyarak MODAI Harness hesabını ortak yazar olarak ekler. `modai github push --remote origin` aynı adlı dala gönderir. `modai github pr --repo SAHİP/DEPO --title "Düzeltme"` oturum açılmış GitHub CLI ile logolu taslak PR oluşturur. Sıradan Git işlemleriniz değişmez.
+
+### 6.36 geliştirme sürümü
+
+**Dosya adından önce içeriğe bakın.** Yama, görüntü bileşeni ve yardımcı tahmin dosyaları tek başına sohbet modeli olarak kullanılamaz. `modai storage scan` bu klasörleri bildirir. `modai storage inspect` model yüklemeden ağırlık dağılımını hesaplar. `--ssd-plan` ayrıca kurulu llama.cpp araçlarını denetler.
+
+```bash
+MODEL="$(modai storage path 'DeepSeek-Coder-V2-Lite-Instruct-Q2_K')" &&
+modai storage inspect "$MODEL" &&
+modai --ssd-plan "$MODEL" --num-ctx 1024 --expert-cache-mib 128
+```
+
+**16 GiB M1 Pro ölçümü.** DeepSeek Coder V2 Lite Q2_K üç denemede de SSD üzerinden açıldı. Takas yükü yüzünden üçü de tam program üretilmeden durdu. Başlangıç kontrolü artık ilk komutu işlerken erişilebilecek uzman ağırlıkları için de pay ayırıyor. V4.1 Flash için yalnızca dosya başlıkları incelendi. [Ölçümler ve deney koşulları](docs/experiments/deepseek-memory.md)
+
+**Taşınan dosyaları bağlayın.** Aynı diskte konum değiştiyse yeni klasörü tarayın. Kitaplıkta önerilen yolu onaylayın veya `modai storage reconnect "ESKİ_YOL" "YENİ_YOL"` çalıştırın. Başka diske kopyaladıysanız yeni dosyayı doğrulayıp `modai storage pin "YENİ_YOL"` ile kaydedin.
+
+**Güvendiğiniz Python depolarında** tek veya birden çok hata için `modai lab repair --library --allow-write --trust-project-commands` önce düşük maliyetli düzenlemeleri sınayabilir. Büyük model sıralamasını zorlamak için `--require-model` kullanın. Bu yol kayıtlı Strata Compact laboratuvarı gerektirir. [DeepSeek ile deney ve sınırlar](docs/experiments/deepseek-memory.md)
 
 ### MODAI 6.35 · Yeni klasörde de aynı model kitaplığı
 

@@ -9,18 +9,34 @@ import xml.etree.ElementTree as ET
 from modai.delivery_lab import check_run, checksum, read, require
 
 
+def _counter(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def profile(row, require_model):
     require(row["auto_mode"] is True, "Expected an Auto Mode run")
     metrics, usage = row["metrics"], row["usage"]
     calls = metrics["model_calls"]
     generated = usage["output_tokens"]
-    require(type(calls) is int and calls >= 0 and type(generated) is int and generated >= 0,
+    require(_counter(calls) and _counter(generated),
             "Invalid usage counters")
     compact = row.get("compact_options", {})
     if not calls:
         require(not require_model and not generated, "Expected measured model work")
         role = "deterministic"
     elif compact.get("repo_repair"):
+        small = row.get("project_intelligence", {}).get("router", {}).get("small", {})
+        tokens = small.get("tokens", 0)
+        if small.get("called"):
+            require(_counter(tokens) and tokens <= 12 and tokens <= generated and 1 <= calls <= 2,
+                    "Invalid small ranking")
+            generated -= tokens
+        if small.get("called") and calls == 1:
+            require(not require_model and generated == 0, "Expected verified Compact ranking")
+            verified = small.get("focused_pass") is True and tokens and small.get("status") == "hint"
+            return dict(role="small_hint" if verified else "small_attempt", model_calls=calls,
+                        output_tokens=usage["output_tokens"],
+                        prompt_sha256=checksum(row["task"].encode("utf-8")))
         ranking = row["inference_readiness"]["ranking_probe"]
         size = len(row["repo_repair"]["failures"])
         require(1 <= size <= 5 and ranking["status"] == "verified"
@@ -30,7 +46,7 @@ def profile(row, require_model):
     else:
         require(generated > 0, "No generated output")
         role = "model_assisted"
-    return dict(role=role, model_calls=calls, output_tokens=generated,
+    return dict(role=role, model_calls=calls, output_tokens=usage["output_tokens"],
                 prompt_sha256=checksum(row["task"].encode("utf-8")))
 
 
