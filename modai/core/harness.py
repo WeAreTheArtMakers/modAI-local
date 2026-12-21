@@ -1084,7 +1084,9 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
                 if turns == 1 and not steering_items and not _repair_mode:
                     self.compact_prompt = request(self, _active_schemas)
                 if not self.compact_prompt:
-                    return self._result("needs_attention", "Cannot safely create the requested file.", report, turns)
+                    reason = ("Repository repair blocked before editing." if getattr(self, "repair_repo", False)
+                              else "Cannot safely create the requested file.")
+                    return self._result("needs_attention", reason, report, turns)
             elif (turns == 1 and not steering_items and not _repair_mode
                     and getattr(self, "ssd_focused", False)):
                 from .ssd_edit import insertion, prompt as insertion_prompt
@@ -1619,6 +1621,8 @@ class CodingHarness(SkillPhase, BootstrapPhase, VerificationPhase, ModelPhase):
 
                 if getattr(self, "ssd_insert_target", None):
                     action = "File creation" if self.compact_prompt else "Insertion"
+                    if getattr(self, "repair_repo", False):
+                        action = "Repository repair"
                     targets = getattr(self, "compact_targets", None) or [self.ssd_insert_target]
                     if (not _batch_has_mutation or set(self.coding_tools.mutated_paths) != set(targets)
                             or self.session.pending() or self.session.aborted):

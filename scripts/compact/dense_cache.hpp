@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
+#include <string>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -138,7 +140,32 @@ public:
         }
     }
     size_t reserved() const { return pages.size() * block; }
-    void plan(bool enabled) { adaptive = enabled; }
+    // Hints only change admission. Never issue a read at an offset from
+    // history. A request must come from the current, checked engine graph.
+    size_t seed(const char* raw) {
+        if (!adaptive || epoch || !cap || !raw || std::strlen(raw) > 2048) return 0;
+        std::map<Key, size_t> prior;
+        while (*raw && prior.size() < std::min(cap, size_t(64))) {
+            unsigned long long off = 0, n = 0;
+            int used = 0;
+            if (std::sscanf(raw, "%12llu:%8llu,%n", &off, &n, &used) != 2 || !used
+                    || off >= (1ULL << 40) || n < MiB || n > block
+                    || !prior.emplace(Key{off, n}, prior.size()).second) return 0;
+            raw += used;
+        }
+        for (const auto& row : prior) {
+            priority.emplace(row);
+            seen.emplace(row.first, 0);
+        }
+        return prior.size();
+    }
+    void plan(bool enabled) {
+        adaptive = enabled;
+        if (adaptive && std::getenv("MODAI_RESIDENCY")) {
+            const auto count = seed(std::getenv("MODAI_DENSE_HINTS"));
+            std::fprintf(stderr, "MODAI residency: seeded=%zu\n", count);
+        }
+    }
     bool anticipate(size_t off, size_t bytes) const {
         Key key{off, bytes};
         return adaptive && limit && !pages.count(key) && seen.count(key);
@@ -154,6 +181,14 @@ public:
             });
             priority.clear();
             for (size_t i=0; i<ranking.size(); ++i) priority[ranking[i].second] = i;
+            if (std::getenv("MODAI_RESIDENCY")) {
+                std::string hints;
+                for (size_t i=0; i<std::min({ranking.size(), cap, size_t(64)}); ++i) {
+                    const auto& key = ranking[i].second;
+                    hints += std::to_string(key.first) + ":" + std::to_string(key.second) + ",";
+                }
+                std::fprintf(stderr, "MODAI residency: hot=%s\n", hints.c_str());
+            }
             uses.clear();
         }
         ++epoch;

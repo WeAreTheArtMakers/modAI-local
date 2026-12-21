@@ -1,5 +1,7 @@
 # MODAI Local · 12–21 Aralık 2026 deney raporu
 
+[6.32.0 · Boltons üzerinde otonom hata keşfi, proje belleği ve SSD öncelikleri](repository-repair.md)
+
 [6.31.0 · Çıkarım bütçesi, beceri grafiği ve bağımsız NDJSON deneyi](inference-budget.md)
 
 [6.30.0 · Göreve göre model hazırlığı, doğrulanmış beceriler ve JSON oturum raporu](verified-skills.md)

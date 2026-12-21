@@ -11,6 +11,11 @@ from modai.quality.project import project_instructions
 def validate(args):
     functions = getattr(args, "compact_functions", False)
     solver = getattr(args, "adaptive_solver", None)
+    if getattr(args, "repair_repo", False):
+        if (functions or not solver or getattr(args, "compact_contracts", None) is not None
+                or solver != "cpu" and args.compact_quality != "adaptive"):
+            raise ValueError("--repair-repo requires --adaptive-solver cpu or an adaptive ranking solver alone")
+        functions = True
     if solver and not functions:
         raise ValueError("--adaptive-solver requires --compact-functions")
     contracts = getattr(args, "compact_contracts", None)
@@ -102,11 +107,15 @@ def fresh(workspace, name):
 def request(harness, schemas):
     name = harness.compact_create
     targets = getattr(harness, "compact_targets", None) or [name]
-    if (not all(fresh(harness.workspace, path) for path in targets) or project_instructions(harness.workspace)
+    repair = getattr(harness, "repair_repo", False)
+    if ((not repair and not all(fresh(harness.workspace, path) for path in targets))
+            or project_instructions(harness.workspace)
             or harness.coding_tools.mutated_paths or harness.session.pending() or harness.session.aborted
             or getattr(harness, "current_rules", None)
-            or not any(s["function"]["name"] == "write" for s in schemas)):
+            or not any(s["function"]["name"] == ("edit" if repair else "write") for s in schemas)):
         return None
+    if repair:
+        return [{"role": "user", "content": harness.task}]
     return [{"role": "user", "content": f"{harness.task}\nOnly raw source for {name}. No markdown."}]
 
 

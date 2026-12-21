@@ -28,6 +28,28 @@ int main() {
     for (const char* raw : {"", "3", "-4", " 4", "+4", "8.0", "2049", "2052", "10240", "4x"}) {
         try { ceiling(raw); assert(false); } catch (const std::invalid_argument&) {}
     }
+    // A previous run can rank a page but cannot provide bytes or initiate reads.
+    Cache<ModelPage> warm;
+    Stats ws;
+    warm.configure(block);
+    warm.plan(true);
+    assert(!warm.seed("0:999,") && !warm.seed("invalid"));
+    assert(warm.seed("4096:4194304,")==1);
+    warm.begin();
+    warm.resize(block,ws);
+    std::vector<unsigned char> dst(block);
+    int fresh=0;
+    auto load=[&](size_t off,size_t n,void* output) {
+        assert(off==4096 && n==block);
+        std::memset(output,++fresh,n);
+    };
+    assert(!fresh && !warm.reserved());
+    warm.fetch(4096,block,dst.data(),load,ws);
+    warm.fetch(4096,block,dst.data(),load,ws);
+    assert(fresh==1 && ws.hits==1 && dst.back()==1);
+    warm.resize(0,ws);
+    warm.fetch(4096,block,dst.data(),load,ws);
+    assert(fresh==2 && !warm.reserved() && dst.back()==2);
     Budget b;
     const auto total = uint64_t(16)<<30;
     auto sample=[&](int percent=20, double swap=0, bool stale=false) {

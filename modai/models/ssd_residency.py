@@ -1,0 +1,55 @@
+"""Carry only bounded admission priorities between matching verified Compact workers."""
+import re
+
+from modai.core.repair_evidence import verified
+
+
+def valid(raw):
+    if not isinstance(raw, str) or len(raw) > 2048 or not re.fullmatch(r"(?:[0-9]{1,12}:[0-9]{7},){1,64}", raw):
+        return False
+    keys = raw[:-1].split(",")
+    return len(set(keys)) == len(keys) and all(1 << 20 <= int(k.split(":")[1]) <= 4 << 20 for k in keys)
+
+
+def prepare(search):
+    engine = search.engine
+    engine.hot_blocks = ""
+    engine.residency = search.state["ssd_residency"] = dict(status="idle", learn=search.history["learn"])
+    for row in verified(search):
+        try:
+            hints = row["ssd_residency"]["hot_blocks"]
+            if row["compact_experience"]["project_key"] == search.history["project_key"] and valid(hints):
+                engine.hot_blocks = hints
+                break
+        except (TypeError, KeyError):
+            continue
+
+
+def finish(engine):
+    if not isinstance(getattr(engine, "log_start", None), int):
+        return
+    record = engine.residency
+    record.update(status="unavailable")
+    try:
+        path = engine.lab / "native.log"
+        if path.is_symlink() or not path.is_file():
+            return
+        with path.open("rb") as f:
+            end = f.seek(0, 2)
+            if end - engine.log_start > 2 << 20:
+                return
+            f.seek(engine.log_start)
+            text = f.read(2 << 20).decode("ascii", "replace")
+        seeded = re.findall(r"^MODAI residency: seeded=(\d{1,2})$", text, re.M)
+        if len(seeded) != 1:
+            return
+        record.update(status="observed", seeded=int(seeded[0]))
+        for layer in ("dense", "compact"):
+            rows = re.findall(rf"^MODAI {layer}: .*?\bhits=([0-9]{{1,18}}) saved=([0-9]{{1,18}})", text, re.M)
+            record[layer] = dict(samples=len(rows), hits=sum(int(h) for h, _ in rows),
+                                 saved_bytes=sum(int(b) for _, b in rows))
+        hot = re.findall(r"^MODAI residency: hot=([0-9:,]+)$", text, re.M)
+        if record["learn"] and hot and valid(hot[-1]):
+            record.update(hot_blocks=hot[-1])
+    except (ValueError, OSError):
+        pass
