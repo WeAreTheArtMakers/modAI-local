@@ -78,9 +78,14 @@ class ModelPhase:
                             self._record_usage(response)
                         note = "Incomplete or blocked file creation. No write applied."
                         if search:
-                            rejected = ", ".join(t["strategy"] + " (" + t["result"] + ")"
-                                                 for t in search.history["trials"])
-                            note += f" Candidate outcomes were {rejected}. Try a different prompt or writer."
+                            outcomes = [t["strategy"] + " (" + t["result"] + ")" for t in search.history["trials"]]
+                            handoff = search.state.get("compact_handoff", {})
+                            outcomes.extend("GGUF (" + t["result"] + ")" for t in handoff.get("drafts", []))
+                            if handoff and not handoff.get("drafts"):
+                                outcomes.append("GGUF (" + handoff["status"] + ")")
+                            if outcomes:
+                                note += " Candidate outcomes were " + ", ".join(outcomes) + "."
+                            note += " Try a different prompt or writer."
                         return None, report, self._result("needs_attention", note, report, turns)
                     self.ssd_insert_target = self.compact_create
                     return response, report, None

@@ -32,6 +32,23 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.25 · Verify inference and stop repeated drafts
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.25.0) · [Experiment and limits](docs/experiments/independent-inference.md) · [Build the optional Metal lab](scripts/compact/README.md#independent-inference-checks) · [QuickCount tests](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.25.0/quickcount-replay.zip)
+
+Update an existing installation with `modai --update`. The standard package keeps existing providers and excludes the experimental Metal engine and model weights.
+
+**Neural Memory Engine** can stop short loops and task echoes during guided Qwen4 decoding. It remembers failed fingerprints and can rank strategies using verified deliveries for the same project revision, language, tests and writer. **Adaptive Model Orchestra** can release the large model before a separately calibrated local GGUF drafts a solution. This requires explicit opt-in with `--compact-orchestra /absolute/path/to/writer.gguf`. See the [offline workflow](scripts/compact/README.md#sequential-local-writers) for required flags.
+
+With the separate 6.25 kit and trusted control package, check the CPU and Metal output projections.
+
+```bash
+export MODAI_STRATA_CONTROL="$CORE"
+modai --strata-lab "$RUN" --compact-independent --compact-ssd --no-internet
+```
+
+**Measured on a 16 GiB M1 Pro.** The CPU matched all three winning tokens across 744,960 scores. This checks the output layer only. Qwen4 needed 57 ranked decisions to reject three loops versus 227 in the last 6.24 run. Neither Qwen4 alone nor the sequential writer delivered a verified QuickCount app. Keep this lab supervised.
+
 ## MODAI 6.24 · Check a Compact model before coding
 
 [macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.24.0) · [Model checks and QuickCount results](docs/experiments/conversion-integrity.md) · [Build the Metal lab](scripts/compact/README.md#model-conversion-integrity) · [Test-only project](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.24.0/quickcount-replay.zip)
@@ -1450,6 +1467,16 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.25 · Çıkarım denetimi ve sıralı yerel modeller
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.25.0) · [Ölçümler](docs/experiments/independent-inference.md) · [Metal laboratuvarı](scripts/compact/README.md#independent-inference-checks)
+
+Güncellemek için `modai --update` çalıştır. Ayrı kurulan 6.25 Metal laboratuvarında `--compact-independent` çıkış katmanını CPU’da yeniden hesaplar. Tam model karşılaştırması için uyumlu ikinci bir motorun ölçümleri gerekir.
+
+**Neural Memory Engine** görev metninin kopyalanmasını ve tekrarlanan üretimleri erken durdurur. **Adaptive Model Orchestra** açık izinle büyük modeli kapatıp kalibrasyonu doğrulanmış küçük bir GGUF modelini kullanabilir. [Sıralı kullanım rehberi](scripts/compact/README.md#sequential-local-writers) gerekli seçenekleri açıklar.
+
+16 GiB M1 Pro deneyinde Qwen4 üç tekrarı 227 yerine 57 adımda tespit etti. Aynı görevde büyük modelin gereksiz yüklemesi atlanınca iki reddedilen taslağın tekrar kontrolü 249,29 saniyeden 12,15 saniyeye indi. QuickCount için kabul testlerini geçen uygulama üretilemedi. Bu deneysel yolu gözetim altında kullan.
 
 ### MODAI 6.24 · Kodlamadan önce model dönüşümünü doğrula
 

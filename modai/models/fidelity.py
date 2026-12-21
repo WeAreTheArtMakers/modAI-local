@@ -19,7 +19,7 @@ from modai.orchestration.scheduler import InferencePaused
 VOCAB = 248320
 
 
-def dump(engine, binary, prompts, directory, timeout=420):
+def dump(engine, binary, prompts, directory, timeout=420, *, capture=False):
     """Use the upstream probe protocol. A reference process cannot acknowledge PAUSE."""
     directory = Path(directory)
     directory.mkdir(mode=0o700)
@@ -41,8 +41,17 @@ def dump(engine, binary, prompts, directory, timeout=420):
         env["MODAI_SSD_PLAN"] = "1"
     cmd = [binary, engine.weights, "0", "--ple", engine.ple, "--requests", requests, "--logits-out", output]
     with (directory / "engine.log").open("wb") as log:
-        child = subprocess.Popen(cmd, cwd=binary.parent, env=env, stdin=subprocess.DEVNULL,
-                                 stdout=log, stderr=log, start_new_session=True)
+        capture_fd = None
+        try:
+            if capture:
+                capture_fd = os.open(directory / "head.bin", os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600)
+                cmd.extend(["--modai-head-fd", str(capture_fd)])
+            child = subprocess.Popen(cmd, cwd=binary.parent, env=env, stdin=subprocess.DEVNULL,
+                                     stdout=log, stderr=log, start_new_session=True,
+                                     pass_fds=() if capture_fd is None else (capture_fd,))
+        finally:
+            if capture_fd is not None:
+                os.close(capture_fd)
         try:
             hot = 0
             while child.poll() is None:
@@ -171,8 +180,19 @@ def replay(engine, message=CHALLENGE, limit=8, timeout=600):
         client.http.close()
 
 
+def fixed_inputs(engine):
+    from modai.models.compact import codec
+    messages = ["Reply only OK", CHALLENGE,
+                "Create a macOS AppleScript app. Ask for text in a dialog, then show only its word count "
+                "in a second dialog. Use built-ins. At most four lines.\nOnly raw source for "
+                "QuickCount.applescript. No markdown."]
+    prompts = [codec(engine.control, engine.pack, {"messages": [{"role": "user", "content": m}]})
+               for m in messages]
+    return prompts
+
+
 def run_diagnostic(lab, reference=None, *, adaptive_ssd=False):
-    from modai.models.compact import CompactEngine, codec
+    from modai.models.compact import CompactEngine
     if not Path(lab).is_absolute():
         raise ValueError("Use an absolute path to a trusted lab")
     engine = CompactEngine(lab, {})
@@ -185,12 +205,7 @@ def run_diagnostic(lab, reference=None, *, adaptive_ssd=False):
     if (not reference.is_absolute() or not reference.is_file() or reference.is_symlink()
             or reference.samefile(engine.binary) or digest(reference) == digest(engine.binary)):
         raise ValueError("Use a distinct, trusted reference window_probe")
-    messages = ["Reply only OK", CHALLENGE,
-                "Create a macOS AppleScript app. Ask for text in a dialog, then show only its word count "
-                "in a second dialog. Use built-ins. At most four lines.\nOnly raw source for "
-                "QuickCount.applescript. No markdown."]
-    prompts = [codec(engine.control, engine.pack, {"messages": [{"role": "user", "content": m}]})
-               for m in messages]
+    prompts = fixed_inputs(engine)
     with tempfile.TemporaryDirectory(prefix="modai-parity-") as tmp:
         a, b = Path(tmp) / "reference", Path(tmp) / "candidate"
         def fingerprint():

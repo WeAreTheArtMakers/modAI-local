@@ -8,6 +8,8 @@ from __future__ import annotations
 import hashlib
 import re
 
+from modai.models.execution import STOPS
+
 from .conflicts import VERSIONED
 
 ENGINE = "Neural Memory Engine"
@@ -141,7 +143,7 @@ def promote(source, run_dir, state, profile):
 
 
 # No failure, even a perfect match, can waive a test or grant write permission.
-COMPACT_FAILURES = frozenset({"syntax", "tests", "format", "repetition", "duplicate", "limit", "grammar"})
+COMPACT_FAILURES = STOPS | frozenset({"syntax", "tests", "format", "repetition", "duplicate", "limit", "grammar"})
 
 
 def compact_scope(state, engine_key):
@@ -151,7 +153,7 @@ def compact_scope(state, engine_key):
     return hashlib.sha256(json.dumps([engine_key, scope], sort_keys=True).encode()).hexdigest()
 
 
-def compact_history(runs, current, scope, declined=None):
+def compact_history(runs, current, scope, declined=None, traces=None, project_key=None, prior=None, routes=None, lessons=None):
     """Return only bounded structured feedback, never advice or code from another run."""
     import json
     from collections import Counter
@@ -163,8 +165,44 @@ def compact_history(runs, current, scope, declined=None):
                 continue
             state = json.loads(path.read_bytes())
             evidence = state.get("compact_experience")
-            if not evidence or evidence["scope"] != scope or evidence["learn"] is not True:
+            if not evidence or evidence["learn"] is not True:
                 continue
+            if evidence["scope"] != scope:
+                if (prior is not None and project_key and evidence.get("project_key") == project_key
+                        and state.get("status") == "completed" and state.get("patch")
+                        and state.get("delivery", {}).get("verdict") == "PASS"
+                        and not state.get("compact_writer")):
+                    wins = {row["strategy"] for row in evidence["trials"][:3]
+                            if row["result"] == "passed" and row["strategy"] in ("direct", "concise", "feedback")}
+                    if len(wins) == 1:
+                        prior[wins.pop()] += 1
+                continue
+            if lessons is not None:
+                for draft in state.get("compact_handoff", {}).get("drafts", [])[:2]:
+                    result, digest = draft.get("result"), draft.get("digest")
+                    if (result in ("syntax", "tests") and isinstance(digest, str)
+                            and re.fullmatch("[0-9a-f]{64}", digest)):
+                        rejected.add(digest)
+                        if len(lessons) < 6:
+                            names = [n for n in draft.get("failed_tests", [])[:3]
+                                     if isinstance(n, str) and re.fullmatch("test_[a-zA-Z0-9_]{1,64}", n)]
+                            lessons.append((result, names))
+            if routes is not None and not routes:
+                # Only an identical, fully measured, unsuccessful plan may
+                # save a reload. A completed delivery always takes precedence.
+                probe = state.get("inference_readiness", {})
+                quality = probe.get("code_quality", {})
+                attempts = evidence.get("trials")
+                if state.get("status") == "completed" and not state.get("compact_writer"):
+                    routes.add("delivered")
+                elif (state.get("status") == "needs_attention" and not state.get("patch")
+                      and not state.get("changed_paths") and probe.get("status") == "ready"
+                      and quality.get("mode") == "report" and quality.get("passed") is False
+                      and isinstance(attempts, list) and len(attempts) == 3
+                      and {r["strategy"] for r in attempts} == {"direct", "concise", "feedback"}
+                      and all(r["result"] in STOPS | {"repetition", "grammar"}
+                              and re.fullmatch("[0-9a-f]{64}", r["prompt_sha256"]) for r in attempts)):
+                    routes.add("exhausted")
             for row in evidence["trials"][:3]:
                 strategy, verdict = row["strategy"], row["result"]
                 if strategy not in ("direct", "concise", "feedback"):
@@ -175,7 +213,10 @@ def compact_history(runs, current, scope, declined=None):
                     failures[strategy] += 1
                     # A greedy writer will repeat identical bad prompts. Rephrasing
                     # or changing the output budget must allow a new attempt.
-                    if declined is not None and verdict in {"format", "repetition", "limit", "grammar"}:
+                    if (traces is not None and verdict in STOPS and isinstance(row.get("signature"), str)
+                            and re.fullmatch("[a-f0-9]{64}", row["signature"])):
+                        traces.add(row["signature"])
+                    if declined is not None and verdict in STOPS | {"format", "repetition", "limit", "grammar"}:
                         key = row.get("prompt_sha256")
                         if isinstance(key, str) and re.fullmatch("[a-f0-9]{64}", key):
                             declined.setdefault(key, verdict)

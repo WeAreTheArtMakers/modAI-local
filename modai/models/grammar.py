@@ -190,6 +190,8 @@ def byte_map():
 
 
 class Guide:
+    progress = None
+
     def __init__(self, pack, language):
         vocab = json.loads((pack / "vocab.json").read_bytes())
         if len(vocab) != 248320 or set(vocab.values()) != set(range(248320)):
@@ -207,6 +209,8 @@ class Guide:
         return bytes(self.table[c] for c in self.tokens[index])
 
     def reset(self, prefix, fenced, *, concise=False):
+        if self.progress:
+            self.progress.reset(prefix)
         self.fenced = fenced
         self.concise = concise
         self.raw = b"".join(self.token(i) for i in prefix)
@@ -243,6 +247,10 @@ class Guide:
             if partial is None:
                 return -1
             rank, value = partial
+        if self.progress and ranked[rank] not in EOS:
+            visible = value.decode("utf-8", errors="ignore")
+            if self.progress.observe(ranked[rank], visible):
+                return -1
         self.raw = value
         self.changed += int(rank > 0)
         self.depth = max(self.depth, rank)

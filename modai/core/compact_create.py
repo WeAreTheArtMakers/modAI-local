@@ -9,6 +9,11 @@ from modai.quality.project import project_instructions
 
 
 def validate(args):
+    if getattr(args, "compact_orchestra", None) is not None:
+        if args.compact_handoff is not None or not args.compact_learn or args.compact_quality != "report":
+            raise ValueError("Use --compact-orchestra GGUF with --compact-learn and --compact-quality report "
+                             "without --compact-handoff")
+        args.compact_handoff = args.compact_orchestra
     if args.compact_handoff is not None:
         from modai.models.llamacpp import identifier
         path = Path(args.compact_handoff)

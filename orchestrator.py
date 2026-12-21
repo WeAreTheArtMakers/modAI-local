@@ -2359,9 +2359,16 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 engine.search = CandidateSearch(engine, state, run_dir, self.compact_candidates,
                                                 self.compact_learn, lambda: self._save_state(run_dir, state))
                 engine.search.handoff = getattr(self, "compact_handoff", None)
+                engine.search.orchestra = getattr(self, "compact_orchestra", False)
             self._save_state(run_dir, state)
-            self.event("score", "Compact · checking memory before Metal startup")
-            engine.start(min(self.deadline, time.monotonic() + self.settings.model_timeout_seconds))
+            from modai.core.compact_orchestra import reuse_failure
+            if engine.quality == "report" and reuse_failure(getattr(engine, "search", None)):
+                engine.search.skip_primary = True
+                state["inference_readiness"] = dict(status="skipped", phase="previous_exhaustion")
+                self.event("score", "Compact · matched three rejected drafts, skipping Metal startup")
+            else:
+                self.event("score", "Compact · checking memory before Metal startup")
+                engine.start(min(self.deadline, time.monotonic() + self.settings.model_timeout_seconds))
             self._save_state(run_dir, state)
             return self._execute_attempt(run_dir, state, False)
         finally:
@@ -2385,7 +2392,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                            and (self.auto_mode or state.get("auto_mode")))
         paused_at_gate = state.get("inference_readiness", {}).get("status") == "paused"
         if isinstance(self.client, StrataClient) and not self.cloud_coder:
-            if strata_auto:
+            if (strata_auto and getattr(getattr(self.client.compact, "search", None), "skip_primary", False) is True):
+                # No primary inference or server access. The second model
+                # must pass its own calibration and resource gate.
+                limits = {"context": 2048}
+            elif strata_auto:
                 from modai.models.readiness import check
                 self.event("score", "Strata · checking generation and resource pressure")
                 limits = check(self.client, self.settings.model, state.setdefault("inference_readiness", {}),
@@ -5717,6 +5728,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--strata-models", action="store_true", help="List local Strata models (MODAI_STRATA_PORT defaults to 8080)")
     parser.add_argument("--strata-cache-report", metavar="LOG", help="Summarize dense reads in a local Compact Metal lab log")
     parser.add_argument("--strata-lab", metavar="RUN", help="Use an explicitly trusted private Compact Metal build")
+    parser.add_argument("--compact-independent", action="store_true", help="Recompute all sampled Qwen4 output scores on CPU")
+    parser.add_argument("--compact-reference-rows", metavar="DIR", help="Also check external full-forward reference rows")
+    parser.add_argument("--compact-export-inputs", metavar="FILE", help="Export fixed diagnostic token IDs to a new file")
+    parser.add_argument("--compact-orchestra", metavar="GGUF", help="Try a calibrated second local writer sequentially after a rejected primary")
     parser.add_argument("--compact-integrity", action="store_true", help="Audit pinned Compact conversion, routers and tokenizer")
     parser.add_argument("--compact-rebuilt-gguf", metavar="FILE", help="Also compare an independent local GGUF rebuild")
     parser.add_argument("--compact-handoff", metavar="GGUF", help="Allow one calibrated local GGUF draft after rejected candidates")
@@ -5815,6 +5830,25 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     explicit_context = args.context_size is not None
     try:
+        if args.compact_independent or args.compact_reference_rows is not None or args.compact_export_inputs is not None:
+            from modai.models import compact_oracle
+            allowed = {"strata_lab", "no_color", "no_internet", "workspace"}
+            if args.compact_export_inputs is not None:
+                allowed.add("compact_export_inputs")
+            else:
+                allowed.update(("compact_independent", "compact_reference_rows", "compact_ssd"))
+            if (not args.strata_lab or not (args.compact_independent or args.compact_export_inputs)
+                    or args.compact_reference_rows == ""
+                    or any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items() if k not in allowed)):
+                raise ValueError("Use --strata-lab RUN with either --compact-independent [--compact-reference-rows DIR] "
+                                 "or --compact-export-inputs FILE")
+            if args.compact_export_inputs:
+                from modai.models.compact import CompactEngine
+                print(json.dumps(compact_oracle.export_inputs(CompactEngine(args.strata_lab, {}), args.compact_export_inputs)))
+                return 0
+            report = compact_oracle.validate(args.strata_lab, args.compact_reference_rows, adaptive_ssd=args.compact_ssd)
+            print(json.dumps(report, indent=2))
+            return 0 if report["passed"] else 1
         if args.compact_integrity or args.compact_rebuilt_gguf is not None:
             from modai.models.fidelity import conversion_report
             allowed = {"strata_lab", "compact_integrity", "compact_rebuilt_gguf", "no_color", "no_internet", "workspace"}
@@ -5834,7 +5868,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             return 0 if result["passed"] else 1
         if args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
-                args.compact_quality, args.compact_candidates, args.compact_handoff)):
+                args.compact_quality, args.compact_candidates, args.compact_handoff, args.compact_orchestra)):
             from modai.core.compact_create import validate
             validate(args)
         planner_request = None
@@ -6314,6 +6348,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.compact_grammar = args.compact_grammar
         orchestrator.compact_ssd = args.compact_ssd
         orchestrator.compact_handoff = args.compact_handoff
+        orchestrator.compact_orchestra = args.compact_orchestra is not None
         orchestrator.accept_target, orchestrator.oracle = args.acceptance, args.oracle
         orchestrator.counterexamples = args.counterexamples
         orchestrator.independent = args.independent_review
