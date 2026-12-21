@@ -1,5 +1,7 @@
 # MODAI Local · 12–21 Aralık 2026 deney raporu
 
+[6.26.0 · Derleyici destekli onarım, işlem seçimi ve doğrulanmış proje belleği](compiler-synthesis.md)
+
 [6.25.0 · Bağımsız CPU kontrolü, görev belleği ve sıralı QuickCount deneyi](independent-inference.md)
 
 [6.24.0 · Qwen4 model dönüşümü, SSD okumaları ve QuickCount kabul sonuçları](conversion-integrity.md)

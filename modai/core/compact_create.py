@@ -9,6 +9,11 @@ from modai.quality.project import project_instructions
 
 
 def validate(args):
+    if getattr(args, "compact_repair", False) and not args.compact_candidates:
+        raise ValueError("Use --compact-repair with --compact-candidates")
+    if getattr(args, "compact_synthesize", False) and not (
+            args.compact_grammar and (args.compact_create or "").endswith(".applescript")):
+        raise ValueError("Use --compact-synthesize with --compact-grammar and a new .applescript target")
     if getattr(args, "compact_orchestra", None) is not None:
         if args.compact_handoff is not None or not args.compact_learn or args.compact_quality != "report":
             raise ValueError("Use --compact-orchestra GGUF with --compact-learn and --compact-quality report "

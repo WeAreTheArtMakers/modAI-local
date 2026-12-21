@@ -1,6 +1,17 @@
-# Qwen4 independent projection and sequential local writers · MODAI 6.25 Metal lab
+# Qwen4 ranked operations and compiler repair · MODAI 6.26 Metal lab
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one text-only slot with optional constrained greedy decoding and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
+
+## Compiler repair and operation search
+
+These are opt-in Python harness features in 6.26. The private Metal protocol and model files from the 6.25 lab remain compatible. Choose a new target in a clean, trusted repository with committed pytest tests. Project commands run with your local permissions. Inspect the tests before granting trust.
+
+- Add `--compact-repair` to a candidate search to ask for one replacement line after a located parser or compiler error. Unlocated errors, partial replies, multiline replacements and unchanged results cannot yield a repair. A diagnostic contains a line number and a bounded category. The prompt includes the task and up to three lines of the draft.
+- For small AppleScript text pipelines, add `--compact-synthesize --compact-grammar`. The last candidate uses four ranked choices for input, unit, reduction and output. With one candidate the whole run uses that route. With two, the first attempt still asks the model for source. This is a constrained search over 54 compositions, with at most six fresh checks. It does not cover general applications.
+- With `--compact-learn`, previously delivered operations can break ties between equally small changes. A matching export and a complete test run are required. Use `--no-project-memory` instead to disable history. No prior success can skip current checks.
+- Review `compact_experience.trials` in the run state. `proposal` is the model choice. `checks` shows each attempted combination. `operations` describes a passing composition, if any. The four classifications are never accepted as source code.
+
+See the [6.26 experiment and exact command](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.26.0/docs/experiments/compiler-synthesis.md).
 
 ## Inputs
 
@@ -74,7 +85,7 @@ Check `passed` and `rebuild_compared` separately. The default audit checks pinne
 
 ## Independent inference checks
 
-Use the fresh 6.25 build, its matching control Python with NumPy and GGUF, and immutable model files. Run the conversion audit first. Keep the Mac idle. The CPU comparison can read another 540 MB of output weights after the Metal probe exits. The temporary activation file is restricted to this diagnostic. Normal Auto Mode does not create it.
+Use the fresh 6.26 build, its matching control Python with NumPy and GGUF, and immutable model files. Run the conversion audit first. Keep the Mac idle. The CPU comparison can read another 540 MB of output weights after the Metal probe exits. The temporary activation file is restricted to this diagnostic. Normal Auto Mode does not create it.
 
 ```bash
 export MODAI_STRATA_CONTROL="$CORE"
@@ -153,7 +164,7 @@ With `--compact-learn --compact-grammar`, the primary detects short cycles, task
 
 ## Private Auto Mode with Adaptive Memory Governor
 
-Use the **6.25** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
+Use the **6.26** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
 
 Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Start with only the committed tests.
 

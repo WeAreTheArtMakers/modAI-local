@@ -106,6 +106,7 @@ def receive(pipe, count, limit, paused, *, allow_save=False, quality_probe=False
 
 class CompactEngine:
     candidate = None
+    repair_ranked = False
     quality_probe = False
     guide = None
     adaptive_ssd = False
@@ -172,7 +173,7 @@ class CompactEngine:
         env.pop("MODAI_IMAGE_FD", None)
         for name in ("MODAI_RANKED", "MODAI_SSD_PLAN"):
             env.pop(name, None)
-        if self.guide or self.adaptive_ssd:
+        if self.guide or self.adaptive_ssd or self.repair_ranked:
             env["MODAI_RANKED"] = "1"
         if self.adaptive_ssd:
             env["MODAI_SSD_PLAN"] = "1"
@@ -187,7 +188,7 @@ class CompactEngine:
                 [self.binary, "--serve", self.weights, "--modai-solo", "--ple", self.ple],
                 cwd=self.stage, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
                 start_new_session=True, pass_fds=inherited)
-        if not ready(p.stdout, min(deadline, time.monotonic() + 45), ranked=bool(self.guide or self.adaptive_ssd)):
+        if not ready(p.stdout, min(deadline, time.monotonic() + 45), ranked=bool(self.guide or self.adaptive_ssd or self.repair_ranked)):
             raise InferencePaused("Compact engine failed to become ready")
 
     def abort(self):
@@ -327,6 +328,11 @@ class CompactEngine:
             outputs.extend(part)
             if not row.get("saved"):
                 return outputs, dict(metrics, output_tokens=len(outputs) + 1)
+            # A complete, echoed fixed-width classification is data. Ordinary
+            # code always requires an explicit stop receipt, even at this size.
+            if (self.candidate == "synthesis" and len(outputs) == limit
+                    and not self.stopped.is_set() and self.guide.complete(outputs)):
+                return outputs, dict(metrics, classification_only=True, output_tokens=limit)
             if len(outputs) >= limit or self.stopped.is_set():
                 break
             if repeated_suffix(outputs):

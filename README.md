@@ -32,6 +32,18 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.26 · Repair a line and verify the result
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.26.0) · [Reproduce the experiment](docs/experiments/compiler-synthesis.md) · [Optional Metal lab](scripts/compact/README.md#compiler-repair-and-operation-search) · [Tests only](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.26.0/quickcount-replay.zip)
+
+Run `modai --update` to upgrade. The optional Compact lab adds three controls for a clean, trusted project with protected pytest checks.
+
+- `--compact-repair` asks for one replacement line when the parser or compiler can locate an error in Python, Swift or AppleScript. The whole file must pass fresh checks.
+- `--compact-synthesize --compact-grammar` reserves the last candidate for a small AppleScript text language. Set `--compact-candidates 2` to try source first or `1` to measure operation selection alone.
+- `--compact-learn` can use verified operations to rank alternatives in a matching project. A new delivery still needs a passing patch in a clean checkout.
+
+**QuickCount on a 16 GiB M1 Pro.** Qwen4 35B selected word counting but missed the dialogs. MODAI tested a second combination and generated a four-line app in 302.83 seconds overall. Three protected tests and eight separate counting examples passed. The coding probe failed and the UI check timed out. This supervised experiment measures a constrained compiler-assisted workflow. General autonomous coding remains unproven.
+
 ## MODAI 6.25 · Verify inference and stop repeated drafts
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.25.0) · [Experiment and limits](docs/experiments/independent-inference.md) · [Build the optional Metal lab](scripts/compact/README.md#independent-inference-checks) · [QuickCount tests](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.25.0/quickcount-replay.zip)
@@ -1467,6 +1479,14 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.26 · Derleyici destekli onarım ve doğrulanmış işlem belleği
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.26.0) · [Komut ve deney raporu](docs/experiments/compiler-synthesis.md) · [Metal kurulumu](scripts/compact/README.md#compiler-repair-and-operation-search) · [Yalnızca testler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.26.0/quickcount-replay.zip)
+
+Güncellemek için `modai --update` çalıştır. İsteğe bağlı Compact laboratuvarında `--compact-repair`, Python, Swift veya AppleScript hatasında yalnızca işaretlenen satırı yeniden ister. `--compact-synthesize --compact-grammar` kısa AppleScript metin işlemlerini testlerle seçer. `--compact-learn` aynı ortamda temiz kopyada doğrulanmış işlemleri sıralamaya katar. Her yeni yama yeniden sınanır.
+
+16 GiB M1 Pro’da Qwen4 35B kelime sayımını seçti. İlk öneri pencere testinde kaldı. MODAI ikinci bileşimde iki pencereyi ekledi. Toplam 302,83 saniyede doğrulanmış bir yama çıktı. Üç kabul testi ve sekiz sayım örneği geçti. Modelin ön kodlama testi başarısız oldu ve arayüz denetimi zaman aşımına uğradı. Bu deney yalnızca sınırlı metin işlemlerini kapsıyor.
 
 ### MODAI 6.25 · Çıkarım denetimi ve sıralı yerel modeller
 
