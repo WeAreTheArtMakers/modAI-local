@@ -81,6 +81,11 @@ def evidence(runs, project, kind, *, engine=None, gains=True):
             ):
                 yield dict(item, pressure=True)
                 continue
+            if state["status"] == "paused" and any(
+                c.get("stop") == "deadline" for c in metal.get("calls", [])
+            ):
+                yield dict(item, timeout=True)
+                continue
             if state["status"] == "needs_attention" and state["phase"] in (
                 "rejected",
                 "delivery_failed",
@@ -158,6 +163,7 @@ def report(runs, project, kind):
                 deliveries=len(times),
                 attempts=len(recent),
                 rejected=sum(bool(r.get("rejected")) for r in recent),
+                deadlines=sum(bool(r.get("timeout")) for r in recent),
                 median_candidate_bytes=median(reads) if reads else None,
                 pressure_runs=sum(r["pressure"] for r in recent),
                 median_candidate_s=round(median(times), 3) if times else None,

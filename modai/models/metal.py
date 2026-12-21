@@ -399,6 +399,11 @@ class ResidentGGUF:
         except Exception:
             if self.reason:
                 raise InferencePaused(self.reason) from None
+            # The hard deadline terminates our worker even mid-stream. Preserve
+            # the actual stop reason instead of exposing a transport error.
+            if time.monotonic() >= self.deadline:
+                row["stop"] = "deadline"
+                raise InferencePaused("Metal time limit reached during " + stage) from None
             raise
         finally:
             row["seconds"] = round(time.monotonic() - started, 3)

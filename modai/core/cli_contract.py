@@ -364,6 +364,8 @@ def execute(args, runs, session, *, prior=None):
         state["reason"] = redact(str(exc))[:400]
         if isinstance(exc, InferencePaused):
             exc.cli_run = run.name
+            if state.get("checkpoint"):
+                print(f"CLI · paused · repeat the same command with --resume {run.name}", flush=True)
         raise
     finally:
         if state["status"] == "running":
