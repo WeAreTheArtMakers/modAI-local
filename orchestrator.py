@@ -2343,6 +2343,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         from modai.models.compact import CompactEngine, MODEL
         specs = None
         target = self.compact_create
+        repair_repo = getattr(self, "repair_repo", False)
         if getattr(self, "compact_functions", False):
             from modai.core.function_synthesis import discover
             contracts = getattr(self, "compact_contracts", None)
@@ -2358,8 +2359,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                                                   "low_memory", "no_project_memory", "protect_tests"))
                 or state.get("mode") != "solo" or state.get("cloud_allowed")
                 or not self.settings.trust_project_commands or not state.get("test_baseline")
-                or not fresh(get_workspace(), target)):
+                or (not repair_repo and not fresh(get_workspace(), target))):
             raise ValueError("Compact creation needs a fresh protected solo project with tests and no target file")
+        if repair_repo:
+            from modai.core.repo_repair import discover
+            self.event("score", "Repository repair · reproducing failures before model startup")
+            specs = discover(get_workspace(), state, self.deadline)
+            target = specs[0].path
+            state["compact_targets"] = list(dict.fromkeys(s.path for s in specs))
         solver = getattr(self, "adaptive_solver", None)
         if solver == "cpu":
             from modai.core.adaptive_solver import CpuSession
@@ -2394,9 +2401,14 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     if getattr(self, "compact_" + option, False):
                         state["compact_options"][option] = True
                         engine.scope[option] = True
+                if repair_repo:
+                    state["compact_options"]["repo_repair"] = True
                 engine.search = CandidateSearch(engine, state, run_dir, self.compact_candidates,
                                                 self.compact_learn, lambda: self._save_state(run_dir, state))
                 engine.search.functions = specs
+                if engine.adaptive_ssd:
+                    from modai.models.ssd_residency import prepare
+                    prepare(engine.search)
                 if solver:
                     engine.search.solver = solver
                     state["compact_options"]["solver"] = solver
@@ -2447,6 +2459,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         finally:
             self.client.compact = None
             engine.close()
+            if isinstance(getattr(engine, "residency", None), dict):
+                from modai.models.ssd_residency import finish
+                finish(engine)
             self._save_state(run_dir, state)
 
     def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool,
@@ -2773,6 +2788,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             harness.release_for_tests = release_for_tests
         if state.get("compact_create") and getattr(self.client, "compact", None) is not None:
             harness.compact_create = state["compact_create"]
+            harness.repair_repo = bool(state.get("repo_repair"))
             harness.compact_targets = state.get("compact_targets") or [harness.compact_create]
             harness.coding_tools.only_paths = set(harness.compact_targets)
             harness.release_for_tests = self.client.compact.close
@@ -3149,6 +3165,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     delivery = clean_delivery.replay(Path(state["workspace"]), candidate, state,
                                                      self.settings.privacy_profile, trusted=True, deadline=self.deadline)
                 state["delivery"] = delivery
+                if state.get("repo_repair"):
+                    state["project_intelligence"].update(
+                        next_step="review_patch" if delivery["verdict"] == "PASS" else "inspect_delivery",
+                        delivery=delivery["verdict"], patch_sha256=delivery.get("sha256"))
                 if state.get("review_case"):
                     state["review_evidence"] = [*state.get("review_evidence", []), dict(
                         check="clean_delivery", outcome=delivery["verdict"].lower(),
@@ -5823,6 +5843,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--compact-candidates", type=int, help="Try 1–3 independently tested Compact proposals")
     parser.add_argument("--compact-refresh", action="store_true", help="Remeasure the advisory Compact coding probe and refresh its local evidence")
     parser.add_argument("--compact-learn", action="store_true", help="Remember scoped checksums and trial outcomes without storing code")
+    parser.add_argument("--repair-repo", action="store_true",
+                        help="Discover existing Python regressions in protected pytest tests and search for minimal edits")
     parser.add_argument("--inference-budget", type=int, metavar="SECONDS",
                         help="Gate and bound live Compact adaptive ranking. CPU verification stays independent.")
     parser.add_argument("--adaptive-solver", choices=("auto", "cpu", "model"),
@@ -5955,7 +5977,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
-        if args.inference_budget is not None or args.compact_contracts is not None or args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
+        if args.repair_repo or args.inference_budget is not None or args.compact_contracts is not None or args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
                 args.compact_quality, args.compact_candidates, args.compact_handoff, args.compact_orchestra)):
             from modai.core.compact_create import validate
@@ -6431,6 +6453,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.inference_budget = args.inference_budget
         orchestrator.adaptive_solver = args.adaptive_solver
         orchestrator.compact_functions = args.compact_functions
+        orchestrator.repair_repo = args.repair_repo
         orchestrator.compact_contracts = args.compact_contracts
         orchestrator.compact_create = args.compact_create
         orchestrator.compact_checkpoint = args.compact_checkpoint

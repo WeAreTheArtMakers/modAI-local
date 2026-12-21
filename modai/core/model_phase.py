@@ -77,6 +77,8 @@ class ModelPhase:
                         if response is not None:
                             self._record_usage(response)
                         note = "Incomplete or blocked file creation. No write applied."
+                        if getattr(self, "repair_repo", False):
+                            note = "No verified repository repair. No edit applied."
                         if search:
                             outcomes = [t["strategy"] + " (" + t["result"] + ")" for t in search.history["trials"]]
                             handoff = search.state.get("compact_handoff", {})

@@ -171,12 +171,16 @@ class CompactEngine:
         if log_path.is_symlink() or log_path.exists() and not log_path.is_file():
             raise ValueError("Compact log must be a regular file")
         env.pop("MODAI_IMAGE_FD", None)
-        for name in ("MODAI_RANKED", "MODAI_SSD_PLAN"):
+        for name in ("MODAI_RANKED", "MODAI_SSD_PLAN", "MODAI_RESIDENCY", "MODAI_DENSE_HINTS"):
             env.pop(name, None)
         if self.guide or self.adaptive_ssd or self.repair_ranked:
             env["MODAI_RANKED"] = "1"
         if self.adaptive_ssd:
             env["MODAI_SSD_PLAN"] = "1"
+            if getattr(self, "residency", None) is not None:
+                self.log_start = log_path.stat().st_size if log_path.exists() else 0
+                env.update(MODAI_RESIDENCY="1", MODAI_DENSE_HINTS=self.hot_blocks)
+                self.residency.update(cap_mib=cap)
         inherited = ()
         if self.store:
             inherited = (self.store.transfer.fileno(),)

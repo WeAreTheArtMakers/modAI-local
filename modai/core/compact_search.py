@@ -146,7 +146,11 @@ class CandidateSearch:
         if self.repair or self.synthesize:
             plan.update(repair=self.repair, synthesize=self.synthesize, search=4)
         self.run_dir = run_dir
-        if options.get("functions"):
+        self.repo_repair = options.get("repo_repair", False)
+        if self.repo_repair:
+            from .repo_repair import VERSION
+            engine.scope["repo_repair"] = plan["functions"] = VERSION
+        elif options.get("functions"):
             from .compact_functions import VERSION
             engine.scope["functions"] = plan["functions"] = VERSION
         if self.synthesize:
@@ -188,6 +192,9 @@ class CandidateSearch:
 
     def choose(self, harness, original, limit):
         engine = self.engine
+        if self.repo_repair:
+            from .repo_repair import choose
+            return choose(self, harness)
         if self.functions:
             from .compact_functions import choose
             return choose(self, harness, limit)

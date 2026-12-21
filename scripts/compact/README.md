@@ -1,4 +1,12 @@
-# Adaptive Inference Budget and Qwen4 · MODAI 6.31 Metal lab
+# Adaptive SSD Residency and Qwen4 · MODAI 6.32 Metal lab
+
+## Adaptive SSD Residency
+
+The optional 6.32 worker adds priority hints to the existing SSD path for Qwen4 35B Compact v3. Rebuild the worker from the kit below. Combine `--compact-ssd` with `--compact-learn` on an eligible Compact run. A matching verified project and model can supply up to 64 offset and length pairs, bounded again by the configured ceiling. At 64 MiB the worker accepts up to 16 priorities. These are hints for 1 to 4 MiB dense blocks. Only a checked request from the current graph can load data. A stale hint cannot supply bytes. Expert route caching and dense block hits are separate counters. Memory pressure can revoke the entire dense allowance.
+
+For a trusted Python project with existing failures, see [repair without file names](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.32.0/scripts/lab/boltons632/README.md). Inspect `ssd_residency` in the state or use `modai lab insights --state "$STATE"` on a repository repair. `seeded` counts priorities read by the new worker. `hits` and `saved_bytes` count actual cache reuse at the respective layer. They do not measure physical SSD traffic. Keep one worker per lab directory. Older workers can report unavailable telemetry.
+
+## Adaptive Inference Budget
 
 See the [NDJSON exercise](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.31.0/scripts/lab/ndjson/README.md) for a full command. Add `--inference-budget SECONDS` to a single-candidate adaptive ranking run to control worker admission. The estimate uses matching verified project runs when available. Zero permits CPU search in auto mode. Mandatory model mode pauses if it cannot fit. Project tests have their own timeouts.
 

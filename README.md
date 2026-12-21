@@ -32,6 +32,26 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.32 · Find a regression without naming a file
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.32.0) · [Reproduce the Boltons experiment](scripts/lab/boltons632/README.md) · [Evidence and limits](docs/experiments/repository-repair.md)
+
+In a clean, trusted Python repository with failing pytest tests, start with the CPU route. This makes a local Git copy, observes the failures, tests small source edits and exports a patch for review. Your original checkout stays unchanged.
+
+```bash
+modai --auto-mode --mode solo --repair-repo --adaptive-solver cpu \
+  --low-memory --no-internet --allow-write --trust-project-commands --compact-learn \
+  "Find and fix the failing behavior in this repository. Preserve public APIs and tests."
+```
+
+**Only authorize tests you trust.** A clone isolates edits. Test code still runs with your account permissions. This pilot targets one to five failing Python test cases and four edit families. It stops on skipped tests, collection errors or incomplete evidence.
+
+- **Autonomous Repository Repair** traces the failing and passing tests, ranks executed statements and checks candidates in disposable copies. The current suite and a clean delivery replay must pass.
+- **Neural Memory Engine** matches source, local imports, manifests and protected tests. It rechecks the previously successful candidates and deprioritizes failed ones. Use `--no-project-memory` instead of `--compact-learn` to disable reuse. Run `modai lab insights --state "$STATE"` with the state file next to the patch to inspect the evidence.
+- **Adaptive SSD Residency** lets the optional [Compact Metal lab](scripts/compact/README.md) carry up to 64 dense block priorities between verified runs. The memory governor can shrink the cache to zero. Rebuild the native worker for this feature.
+
+On a 16 GiB M1 Pro we replayed two historical failures in Boltons. The prompt contained no filenames, function names or solution. All five final runs passed 446 project tests and 33 independent checks each. CPU took 18.42 s, Auto with verified history took 18.02 s and the two model-assisted runs took 177.60 s and 126.19 s. Qwen4 35B ranked edit families. MODAI generated and tested the edits. This is a bounded repair experiment.
+
 ## MODAI 6.31 · Budget inference, reuse functions, verify the delivery
 
 [macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.31.0) · [NDJSON exercise](scripts/lab/ndjson/README.md) · [Measurements and limitations](docs/experiments/inference-budget.md)
@@ -1553,6 +1573,24 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.32 · Dosya adı vermeden hata bulma
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.32.0) · [Deneyi tekrarla](scripts/lab/boltons632/README.md) · [Ölçümler ve kapsam](docs/experiments/repository-repair.md)
+
+Temiz, güvendiğiniz bir Python Git deposunda başarısız pytest testleri varsa önce CPU yolunu deneyin. MODAI ayrı bir Git kopyasında çalışır ve incelemeniz için bir yama üretir. Testler hesabınızın yetkileriyle çalıştığından `--trust-project-commands` seçeneğini yalnızca güvendiğiniz kodlarda kullanın.
+
+```bash
+modai --auto-mode --mode solo --repair-repo --adaptive-solver cpu \
+  --low-memory --no-internet --allow-write --trust-project-commands --compact-learn \
+  "Depodaki hataları bul ve düzelt. Mevcut API'leri ve testleri koru."
+```
+
+Bu pilot, bir ila beş başarısız testi ve dört düzenleme türünü kapsar. Atlanan test veya eksik kanıt varsa teslim durur. Neural Memory Engine kaynak, yerel bağımlılık ve test değişimlerini kontrol eder. Önceden başarılı olmuş değişiklikleri yeniden sınar. Bellekten yararlanmak istemiyorsanız `--compact-learn` yerine `--no-project-memory` kullanın.
+
+Yamanın yanındaki `state.json` dosyasının yolunu `STATE` değişkenine atayın. `modai lab insights --state "$STATE"` ile hata kanıtlarını, elenen denemeleri ve önbellek ölçümlerini inceleyin. Strata Metal deneyinde SSD üzerinde bulunan modele ait en fazla 64 yoğun ağırlık bloğunun önceliği sonraki oturuma taşınır. Bellek baskısı artarsa önbellek sıfıra inebilir.
+
+16 GiB M1 Pro üzerinde Boltons’un geçmiş bir sürümündeki iki hatayı yeniden ürettik. Son beş koşunun her birinde 446 proje testi ve 33 bağımsız kontrol geçti. CPU ile teslim 18,42 saniye, doğrulanmış bellek kullanan Auto ile 18,02 saniye sürdü. Model destekli koşular 177,60 ve 126,19 saniyede tamamlandı. Qwen4 35B düzenleme türlerini sıraladı. Kod değişikliklerini MODAI oluşturdu ve test etti.
 
 ### MODAI 6.31 · Çıkarım bütçesi, beceri grafiği ve bağımsız doğrulama
 
