@@ -56,6 +56,7 @@ from modai.core.knowledge import Knowledge
 from modai.core.context import ContextManager
 from modai.core.session import SessionStore
 from modai.core.handoff import context as handoff_context, note_failure, summarize
+from modai import model_picker
 from modai.models.llamacpp import LlamaCppClient, PREFIX as CPP_PREFIX, catalog as gguf_catalog, identifier as gguf_id
 from modai.models.lmstudio import LMStudioClient, PREFIX as LM_PREFIX
 from modai.models.magnitude import LoopbackClient, MagnitudeClient, StrataClient, PREFIX as MAG_PREFIX
@@ -1658,6 +1659,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if self.planner_request:
             state["planner_request"] = dict(self.planner_request)
             state["context_cap"] = self.settings.context_size
+        elif (not self.ssd and isinstance(self.client, LlamaCppClient) and self.client.library_ssd
+              and self.client.model == state["model"] and not self.cloud_coder):
+            state.update(ssd_request={"model": state["model"], "cache_mib": "auto", "context": 2048},
+                         context_cap=2048, low_memory=True)
         elif self.ssd:
             state["ssd_request"] = {"model": state["model"], "cache_mib": self.expert_cache_mib,
                                     "context": self.settings.context_size}
@@ -2364,8 +2369,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if repair_repo:
             from modai.core.repo_repair import discover
             self.event("score", "Repository repair · reproducing failures before model startup")
-            specs = discover(get_workspace(), state, self.deadline)
-            state["project_intelligence"]["share"] = bool(getattr(self, "share_repair_strategies", False))
+            from modai.core.verified_programs import history
+            share = bool(getattr(self, "share_repair_strategies", False))
+            prior = history(run_dir, state, getattr(self, "compact_learn", False), share)
+            specs = discover(get_workspace(), state, self.deadline, prior)
+            state["project_intelligence"]["share"] = share
             target = specs[0].path
             state["compact_targets"] = list(dict.fromkeys(s.path for s in specs))
         solver = getattr(self, "adaptive_solver", None)
@@ -4420,7 +4428,11 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
             finally:
                 if client is not None and not borrowed:
                     local_http(client).close()
-        rows.extend(gguf_catalog(self.settings.model))
+        for name, detail in gguf_catalog(self.settings.model):
+            try:
+                rows.append((name, model_picker.description(name, self.settings.language)))
+            except (OSError, ValueError):
+                continue
         if not rows and errors:
             raise RuntimeError("\n".join(errors))
         for error in errors:
@@ -5269,8 +5281,8 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 try:
                     names = orchestrator.model_names()
                 except RuntimeError as exc:
-                    ui.event("error", str(exc))
-                    continue
+                    ui.event("warn", str(exc))
+                    names = []
                 current = orchestrator.settings.model
                 last = conversation(orchestrator).last
                 purpose = "code" if last and last.kind == "task" else "chat"
@@ -5290,6 +5302,17 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                         rows.append((item + ui.t("  ← önerilen", "  ← suggested"), detail))
                     else:
                         rows.append((item, ""))
+                for i, model in enumerate(names):
+                    if model.startswith(CPP_PREFIX):
+                        try:
+                            desc = model_picker.description(model, ui.language)
+                        except (ValueError, OSError):
+                            desc = ui.t("Kullanılamıyor", "Unavailable")
+                        rows[i] = (model_picker.label(model), " · ".join(filter(None, [rows[i][1], desc])))
+                library_index = len(names)
+                names.append(None)
+                rows.append((ui.t("Model kitaplığı", "Model library"), ui.t(
+                    "Ara · Downloads · harici disk ekle", "Search · Downloads · add a drive")))
                 names.append("claude")
                 rows.append(("claude", ui.t("aktif · bulut", "active · cloud") if claude_active(orchestrator) else
                              ui.t("bulut · Claude Code oturumun · önce onay ister",
@@ -5303,7 +5326,16 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 if picked is None:
                     ui.event("hint", ui.t(f"Model değişmedi · {current}", f"Model unchanged · {current}"))
                     continue
-                name = names[picked]
+                if picked == library_index:
+                    try:
+                        name = model_picker.pick(ui, editor)
+                    except (ValueError, OSError, RuntimeError) as exc:
+                        ui.event("error", str(exc))
+                        continue
+                    if not name:
+                        continue
+                else:
+                    name = names[picked]
             if not name:
                 ui.event("warn", ui.t("Kullanım: /model MODEL", "Usage: /model MODEL"))
                 continue
@@ -5446,7 +5478,7 @@ def model_menu(orchestrator, ui, dashboard):
                 scores = score_lines(name, ui.language)
                 if scores:
                     detail = [detail, *scores]
-                label = Path(name).name if name.startswith(CPP_PREFIX) else name
+                label = model_picker.label(name)
                 model_options.append((label, detail))
             model_options.append((
                 tx("Model parametrelerini düzenle", "Edit model parameters"),
@@ -5467,6 +5499,8 @@ def model_menu(orchestrator, ui, dashboard):
                 (tx("Uzun süreli bellek", "Long-term memory"), "ON" if settings.long_memory else off),
                 (tx("Başarısız doğrulamada geri al", "Rollback on failed verification"), "ON" if settings.auto_rollback else off),
             ])
+            model_options.append((tx("Model kitaplığı", "Model library"),
+                                  tx("Ara · Downloads · harici disk ekle", "Search · Downloads · add a drive")))
             model_options.append((tx("LM Studio bağlantısını kontrol et", "Check LM Studio connection"),
                                   settings.lmstudio_host))
             model_choice = dashboard.choose(
@@ -5481,6 +5515,12 @@ def model_menu(orchestrator, ui, dashboard):
                 dashboard.clear()
                 if ensure_model(orchestrator, ui, dashboard, settings.model, connect=True):
                     dashboard.pause()
+                cursor = 0
+            elif model_choice == len(model_options) - 2:
+                selected = model_picker.pick(ui, dashboard)
+                if selected:
+                    switch_model(orchestrator, ui, dashboard, selected)
+                    return
                 cursor = 0
             elif model_choice == len(models):
                 edit_model_parameters(orchestrator, ui, dashboard)
@@ -5946,6 +5986,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     if command[:1] == ["storage"]:
         from modai.models.storage import main as storage
         return storage(command[1:])
+    if command[:2] == ["lab", "batch"]:
+        from modai.core.repair_cli import batch
+        return batch(command[2:], main)
     if command[:2] == ["lab", "repair"]:
         from modai.core.repair_cli import arguments
         prefix = argv[:2] if argv[:1] == ["--workspace"] else []

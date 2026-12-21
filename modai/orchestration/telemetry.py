@@ -141,5 +141,7 @@ def observe_child(client, record):
     usage = owned_usage(process)
     if usage:
         rss, reads = usage
+        if isinstance(client, StrataClient):
+            reads = max(0, reads - getattr(client.compact, "read_offset", 0))
         record["sampled_peak_rss"] = max(record.get("sampled_peak_rss", 0), rss)
         record["child_read_bytes"] = max(record.get("child_read_bytes", 0), reads)

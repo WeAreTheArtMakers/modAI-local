@@ -5,6 +5,7 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
     if (!ss.ple.table || nv <= 248046) return 10;
     modai_solo = true;
     const bool ranked = std::getenv("MODAI_RANKED") != nullptr;
+    if (ranked) std::printf("window_probe: prefix-v1\nwindow_probe: reset-v1\n");
     std::printf(ranked ? "READY 2048 ranked1\n" : "READY 2048 stop\n");
     std::fflush(stdout);
     std::string command;
@@ -13,6 +14,14 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
     const int image = inherited ? std::atoi(inherited) : -1;
     while (std::getline(std::cin, command)) {
         if (command == "QUIT") break;
+        if (ranked && command == "RESET") {
+            window_reset(&ss);
+            ss.ple_prev[0] = ss.ple_prev[1] = -1;
+            live = 0;
+            std::printf("RESET OK\n");
+            std::fflush(stdout);
+            continue;
+        }
         // A pressure sample can race the final token.
         if (command == "STOP" || command == "PAUSE" || command == "RESUME") continue;
         std::istringstream fields(command);
@@ -27,8 +36,10 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
             std::fflush(stdout);
             continue;
         }
-        const bool resume = verb == "NEXT", durable = resume || verb == "SAVE";
-        if (durable ? image < 3 : verb != "GEN") return 11;
+        const bool seed = verb == "SEED", probe = verb == "PROBE";
+        const bool resume = verb == "NEXT" || probe, durable = verb == "NEXT" || verb == "SAVE";
+        if ((seed || probe) && (image < 3 || !ranked)) return 11;
+        if (durable ? image < 3 : (!seed && !probe && verb != "GEN")) return 11;
         bool guide = false;
         while (fields >> field && field.find('=') != std::string::npos) {
             if (field == "guide=1") guide = true;
@@ -57,6 +68,8 @@ if (argc > 2 && std::string(argv[2]) == "--modai-solo") {
                 std::fprintf(stderr, "prefill failed: %s\n", err.c_str());
                 return 14;
             }
+            // Save before any generated token. Both paths must decode live.
+            if (seed && !modai_image(w, image, false, offset, err)) return 18;
             const auto decoding = Clock::now();
             int32_t token = int32_t(ids.back()), next = 0;
             int produced = 0;

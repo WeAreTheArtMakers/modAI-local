@@ -1,0 +1,265 @@
+"""Machine-local references. A model is a group of files, never a copied blob."""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+from modai.security import secure_atomic_text
+
+SHARD = re.compile(r"(.+)-(\d+)-of-(\d+)\.gguf$", re.I)
+SKIP = {"node_modules", "__pycache__", "venv", "Library", "Trash", "Applications"}
+AUTO = ("Downloads", "Models", ".lmstudio/models", ".cache/lm-studio/models",
+        ".local/share/modai/models", "Documents/Models", "Desktop/Models", ".cache/huggingface/hub")
+
+
+def ssd_candidate(path):
+    """Inspect only plausible split MoE weights. Defer the runtime fit until load."""
+    from .gguf_info import inspect_model
+    if sys.platform != "darwin" or not SHARD.fullmatch(path.name):
+        return False
+    try:
+        if path.is_file() and path.stat().st_size >= 1 << 30:
+            return inspect_model(path)[0]["supports_ssd"]
+    except (ValueError, OSError, RuntimeError):
+        # A missing or invalid library file must not strand the settings menu.
+        return False
+    return False
+
+
+def registry():
+    return Path.home() / ".modai/model-library.json"
+
+
+def read():
+    path = registry()
+    try:
+        if path.is_symlink() or path.stat().st_size > 1 << 20:
+            raise ValueError("Unsafe model registry")
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict) or data.get("version") != 1:
+            raise ValueError("Unknown model library version")
+        rows = data["recent"]
+        if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("path"), str)
+                                               and Path(r["path"]).is_absolute() for r in rows):
+            raise ValueError("Invalid model references")
+        return data
+    except FileNotFoundError:
+        return {"version": 1, "recent": []}
+    except (KeyError, RecursionError, ValueError) as exc:
+        raise ValueError(f"Invalid library at {path}") from exc
+
+
+def change(update):
+    target = registry()
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(target.with_suffix(".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = read()
+        update(data)
+        secure_atomic_text(target, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def parts(path):
+    match = SHARD.fullmatch(path.name)
+    if not match:
+        return [path]
+    if len(match[2]) != 5 or len(match[3]) != 5 or not 1 <= int(match[2]) <= int(match[3]) <= 128:
+        raise ValueError("Invalid GGUF shard set")
+    return [path.with_name(f"{match[1]}-{i:05d}-of-{match[3]}{path.suffix}")
+            for i in range(1, int(match[3])+1)]
+
+
+def group(path):
+    files = parts(path)
+    stamps = []
+    for part in files:
+        try:
+            s = part.lstat()
+        except FileNotFoundError as exc:
+            raise ValueError(f"Incomplete GGUF shard set · reconnect or restore {part.name}") from exc
+        if not stat.S_ISREG(s.st_mode) or not part.name.isprintable():
+            raise ValueError("Expected a regular GGUF file")
+        stamps.append([s.st_ino, s.st_size, s.st_mtime_ns])
+    return stamps
+
+
+def reference(path):
+    from . import storage
+    return dict(path=str(path), volume=storage._volume(path).get("uuid", ""), files=group(path))
+
+
+def check(path, *, confirm=False):
+    """Recheck removable media at selection and actual open, including saved defaults."""
+    from . import storage
+    if not str(path).isprintable():
+        raise ValueError("Unprintable model path")
+    for row in read()["recent"]:
+        if row["path"] == str(path) and (path.resolve() != path or not confirm and row != reference(path)):
+            raise ValueError("Model changed. Check the files and use modai storage pin FILE to confirm.")
+    if sys.platform == "darwin" and path.parts[:2] == ("/", "Volumes"):
+        for directory, uid in storage._read().items():
+            if path.is_relative_to(directory) and uid != storage._volume(path).get("uuid"):
+                raise ValueError("Different disk. Reconnect the registered volume.")
+
+
+def pin(path, *, confirm=False):
+    from .llamacpp import identifier
+    path = parts(Path(path).expanduser().resolve())[0]
+    check(path, confirm=confirm)
+    identifier(str(path), check_library=False)
+    if len(parts(path)) > 1:
+        from .gguf_info import inspect_model
+        inspect_model(path)
+    item = reference(path)
+
+    def update(data):
+        data["recent"] = [item] + [r for r in data["recent"] if r["path"] != str(path)][:63]
+    change(update)
+    return path
+
+
+def forget(path):
+    key = str(Path(path).expanduser().absolute())
+    def update(data):
+        if not any(r["path"] == key for r in data["recent"]):
+            raise ValueError("No saved reference for this path")
+        data["recent"] = [r for r in data["recent"] if r["path"] != key]
+    change(update)
+
+
+def roots():
+    from . import storage
+    paths = storage.registered_roots()
+    paths.extend(Path(p).expanduser() for p in os.getenv("MODAI_GGUF_DIR", "").split(os.pathsep) if p)
+    paths.extend(Path.home() / suffix for suffix in AUTO)
+    return list(dict.fromkeys(paths))
+
+
+def walk(directories, *, limit=4096, depth=9):
+    """Breadth first. Bound the work per root, skip links, hidden trees and app bundles."""
+    from collections import deque
+    from .llamacpp import identifier
+    seen = set()
+    for root in directories:
+        todo = deque([(Path(root), 0)])
+        budget = 0
+        while todo and budget < limit:
+            folder, level = todo.popleft()
+            try:
+                if folder in seen or folder.is_symlink() or not folder.is_dir():
+                    continue
+                seen.add(folder)
+                budget += 1
+                with os.scandir(folder) as entries:
+                    for e in entries:
+                        if e.name.startswith(".") or not e.name.isprintable():
+                            continue
+                        if e.is_dir(follow_symlinks=False):
+                            if (level < depth and len(todo) < limit and e.name not in SKIP
+                                    and not e.name.endswith((".app", ".bundle", ".photoslibrary"))):
+                                todo.append((Path(e.path), level+1))
+                        elif (e.name.lower().endswith(".gguf") and e.is_file(follow_symlinks=False)
+                              and not (e.name.lower() == "compact.gguf" and folder.name == "compact")):
+                            try:
+                                yield identifier(e.path, check_library=False)
+                            except (OSError, RuntimeError, ValueError):
+                                continue
+            except OSError:
+                continue
+
+
+def indexed():
+    """Use the local macOS index for other visible user folders. No full-volume crawl."""
+    home = Path.home()
+    if (sys.platform != "darwin" or home.parent != Path("/Users")
+            or os.getenv("MODAI_SPOTLIGHT", "1") == "0"):
+        return
+    try:
+        data = subprocess.run(["/usr/bin/mdfind", "-0", "-onlyin", str(home),
+                               'kMDItemFSName == "*.gguf"cd'], timeout=1.5,
+                              capture_output=True, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return
+    for entry in data.split(b"\x00", 512)[:512]:
+        if not entry:
+            continue
+        path = Path(os.fsdecode(entry))
+        try:
+            if (path.suffix.lower() == ".gguf" and path.is_relative_to(home)
+                    and not any(p.startswith(".") or p in SKIP or p.endswith(".app")
+                                for p in path.relative_to(home).parts)
+                    and path.resolve() == path and path.is_file()):
+                yield str(path)
+        except (OSError, RuntimeError):
+            continue
+
+
+def inventory(selected="", *, extra=()):
+    from .llamacpp import PREFIX, identifier
+    try:
+        saved = [r["path"] for r in read()["recent"]]
+    except (ValueError, OSError):
+        saved = []
+    priority = list(saved)
+    if selected.startswith(PREFIX):
+        priority.insert(0, selected[len(PREFIX):])
+    discovered = sorted(set(walk([*extra, *roots()])) | {PREFIX+p for p in indexed()})
+    seen, rows = set(), []
+    for name in [*priority, *discovered]:
+        try:
+            model = identifier(name)
+            path = Path(model[len(PREFIX):])
+            stamps = group(path)
+            signature = (path.stat().st_dev, tuple(tuple(s) for s in stamps))
+            if signature in seen:
+                continue
+            seen.add(signature)
+            rows.append((model, sum(s[1] for s in stamps), len(stamps), str(path) in saved))
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return rows
+
+
+def detail(row, lang="en"):
+    from .llamacpp import PREFIX
+    model, size, count, saved = row
+    path = Path(model[len(PREFIX):])
+    parts_text = ("parça" if lang == "tr" else "shards") if count > 1 else ""
+    where = str(path.parent)
+    if path.is_relative_to(Path.home()):
+        where = "~/" + str(path.parent.relative_to(Path.home()))
+    recent = ("kayıtlı" if lang == "tr" else "saved") if saved else ""
+    return " · ".join(v for v in ("llama.cpp", recent, f"{size/1e9:.2f} GB",
+                                   f"{count} {parts_text}" if parts_text else "", where) if v)
+
+
+def compact_record(directory):
+    """Pin the trusted worker and its immutable assets, independently of project files."""
+    from .compact import CompactEngine
+    from .window_store import identity
+    engine = CompactEngine(directory, {})
+    if not engine.control.is_dir() or directory.stat().st_uid != os.getuid():
+        raise ValueError("Expected your trusted Compact lab and its Strata control package")
+    return dict(lab=str(directory), identity=identity(engine, "library", [], 0))
+
+
+def register_compact(directory):
+    record = compact_record(directory.expanduser().resolve())
+    change(lambda data: data.update(compact=record))
+
+
+def compact_path():
+    row = read().get("compact")
+    if not isinstance(row, dict) or not isinstance(row.get("lab"), str):
+        raise ValueError("Register your trusted worker with modai storage compact LAB")
+    directory = Path(row["lab"])
+    if compact_record(directory) != row:
+        raise ValueError("Compact worker or weights changed. Verify them and register the lab again.")
+    return directory

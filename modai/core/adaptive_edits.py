@@ -77,7 +77,7 @@ def guards(name, source, executed, error, observations):
                                 yield make("fallback", old.replace(test, f"{param} and ({test})"))
 
 
-def helpers(root, tests, error, tracked, tick):
+def helpers(root, tests, error, tracked, tick, search=None):
     """Infer missing module functions from direct integer assertions in one failing test.
 
     A single option owns all dependent insertions. No AST or text from a model,
@@ -139,7 +139,8 @@ def helpers(root, tests, error, tracked, tick):
         params = tuple(f"arg{i+1}" for i in range(len(rows[0][0])))
         specs.append(synth.Contract(module, symbol, params, tuple(rows)))
     try:
-        sources = synth.build(specs, tick, [], ranks=[()] * len(specs))
+        from . import verified_programs
+        sources, program = verified_programs.build(specs, tick, search)
     except (ArithmeticError, ValueError):
         return
     group = []
@@ -155,4 +156,4 @@ def helpers(root, tests, error, tracked, tick):
         compile(body[:-len(last)] + new, spec.path, "exec")
         group.append(Option(spec.path, "synthesis", ((len(body.splitlines()), last, new),)))
     first = group[0]
-    yield Option(first.path, first.family, first.edits, tuple(group[1:]))
+    yield Option(first.path, first.family, first.edits, tuple(group[1:]), program)

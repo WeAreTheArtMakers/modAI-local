@@ -15,7 +15,7 @@ def test_cache_matches_direct_routing(tmp_path):
 #include "head_tiles.hpp"
 #include <assert.h>
 int main() {
-    for (int width=0; width<=6; ++width) {
+    for (int width=-1; width<=6; ++width) {
         ExpertCache c(width);
         int slots[256]={}, ids[1536], hits=0;
         unsigned seed=135;
@@ -28,12 +28,14 @@ int main() {
                 ids[i]=n>=512 ? i%256 : i<3 ? 5 : seed>>24;
                 want[ids[i]]=true;
             }
-            int unique=c.plan(layer,ids,n);
+            unsigned spare=(turn%89==0) ? 0 : turn%4==0 ? 32 : 256;
+            int unique=c.plan(layer,ids,n,[](int id){return 1024u*(1+id);},spare);
             for (int j=0; j<unique; ++j) {
                 auto e=c.next();
                 assert(e.id>=0 && e.id<256 && want[e.id]);
                 want[e.id]=false;
                 assert(e.slot>=0 && e.slot<256 && !used[e.slot]);
+                if (width<0) assert(unsigned(e.slot)<unique+spare);
                 used[e.slot]=true;
                 int value=1+layer*256+e.id;
                 if (e.hit) {

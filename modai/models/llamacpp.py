@@ -38,17 +38,31 @@ def metal_stats(startup):
     return dict(metal_detected=bool(device), layers_offloaded=int(match[1]) if match else None)
 
 
-def identifier(value: str) -> str:
-    path = Path(value.removeprefix(PREFIX)).expanduser().resolve()
+def identifier(value: str, *, check_library=True) -> str:
+    raw = Path(value.removeprefix(PREFIX)).expanduser()
+    path = raw.resolve()
     if path.suffix.lower() != ".gguf" or not path.is_file():
         raise ValueError(f"Expected a local .gguf file: {path}")
     part = re.search(r"-(\d+)-of-(\d+)\.gguf$", path.name, re.I)
     if part and (int(part[1]) != 1 or int(part[2]) < 1):
         raise ValueError("Select the first GGUF shard (00001-of-...)")
-    if re.search(r"(?:^|[-_.])(mmproj|mtp|projector|patch|engram)(?:[-_.]|$)", path.name, re.I):
+    if re.search(r"(?:^|[-_.])(mmproj|mtp|projector|patch|engram|ple)(?:[-_.]|$)", path.name, re.I):
         raise ValueError(
             "Select the main language model, not a projector, patch, engram or draft GGUF"
         )
+    from . import library
+    if not str(path).isprintable():
+        raise ValueError("Unprintable model path")
+    if check_library:
+        if raw.is_absolute() and raw != path:
+            library.check(raw)
+        library.check(path)
+    for shard in library.parts(path)[1:]:
+        if not shard.is_file() or shard.is_symlink():
+            raise ValueError("Incomplete GGUF shard set")
+        with shard.open("rb") as stream:
+            if stream.read(4) != b"GGUF":
+                raise ValueError("Invalid GGUF shard header")
     with path.open("rb") as model:
         if model.read(4) != b"GGUF":
             raise ValueError(f"Invalid GGUF header: {path.name}")
@@ -56,37 +70,13 @@ def identifier(value: str) -> str:
 
 
 def catalog(selected: str = ""):
-    from modai.models.storage import registered_roots
-
-    roots = [Path.home() / ".lmstudio/models", Path.home() / "Models"]
-    roots.extend(registered_roots())
-    roots += [
-        Path(p).expanduser()
-        for p in os.getenv("MODAI_GGUF_DIR", "").split(os.pathsep)
-        if p
-    ]
-    found = set(scan_folders(roots))
-    if selected.startswith(PREFIX):
-        try:
-            found.add(identifier(selected))
-        except (ValueError, OSError):
-            pass
-    return [(name, "llama.cpp · GGUF") for name in sorted(found)]
+    from .library import inventory
+    return [(row[0], "llama.cpp · GGUF") for row in inventory(selected)]
 
 
 def scan_folders(roots):
-    for root in roots:
-        if not root.is_dir():
-            continue
-        for folder, directories, files in os.walk(root):
-            directories[:] = [d for d in directories if not d.startswith(".modai-copy-")]
-            for filename in files:
-                if not filename.lower().endswith(".gguf") or filename.startswith("._"):
-                    continue
-                try:
-                    yield identifier(str(Path(folder) / filename))
-                except (OSError, ValueError, RuntimeError):
-                    continue
+    from .library import walk
+    yield from walk(roots)
 
 
 class LlamaCppClient(ChatCompletions):
@@ -108,6 +98,8 @@ class LlamaCppClient(ChatCompletions):
         self.low_memory = False
         self.warm_before_inference = False
         self.metal_profile = False
+        self.library_ssd = False
+        self._library_load = False
         self.ssd_profile = False
         self.ssd_eco = False
         self.ssd_lookup = False
@@ -165,6 +157,8 @@ class LlamaCppClient(ChatCompletions):
                     self._process.kill()
                     self._process.wait()
             self._process = self._active = None
+            if self._library_load:
+                self._library_load = self.ssd_profile = self.metal_profile = self.ssd_eco = False
             if self._directory:
                 self.read_prediction()
                 self._directory.cleanup()
@@ -175,12 +169,27 @@ class LlamaCppClient(ChatCompletions):
             if self.deadline is not None and time.monotonic() >= self.deadline:
                 self.close()
                 raise RuntimeError("llama.cpp time budget exhausted")
+            if self.library_ssd and (self._library_load or not self.ssd_profile):
+                context = min(context, 2048)
             if self._running() and self._active == (context, think):
                 return
             if self.metal_profile and self._active is not None:
                 raise RuntimeError("Resident Metal server lost. No automatic reload.")
             self.close()
             path = identifier(self.model).removeprefix(PREFIX)
+            if self.library_ssd and not self.ssd_profile:
+                from .metal import configure_ssd, wait_for_room
+                try:
+                    _, _, required = configure_ssd(self, context, "auto")
+                except ValueError as exc:
+                    raise ValueError(f"{exc} · Check modai --ssd-plan FILE or use /model") from exc
+                self._library_load = self.ssd_eco = True
+                try:
+                    wait_for_room(min(self.deadline or float("inf"), time.monotonic()+60),
+                                  size=required, continuous=True, eco=True)
+                except BaseException:
+                    self.close()
+                    raise
             binary = server_binary(ssd=self.ssd_profile)
             if not binary:
                 raise ValueError(
@@ -312,6 +321,11 @@ class LlamaCppClient(ChatCompletions):
                                         if self.predictive:
                                             self.read_prediction()
                                             self.stats["predictive_active"] = self.prediction.get("active", False)
+                                if self._library_load:
+                                    from .metal import settle_ssd_server
+                                    if not self.stats.get("metal_detected") or not self.stats.get("layers_offloaded"):
+                                        raise RuntimeError("SSD launch did not confirm Metal offload")
+                                    settle_ssd_server(self.deadline, lambda: not self._running())
                                 # Keep server output off the terminal and remove it after startup.
                                 (directory / "startup.log").unlink()
                                 return

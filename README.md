@@ -32,6 +32,34 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.35 · Find local models from any project
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.35.0) · [Test protocol](docs/experiments/model-library.md) · [Measurement data](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.35.0/results.json)
+
+Open `modai` in a project and choose **Models → Model library**, or type `/model` in the shell. Select a GGUF, paste a path or search by name. Your recent choices follow you to other projects. Saving a default is a separate action. Ollama, LM Studio and optional cloud writers remain available.
+
+```bash
+modai storage scan
+modai storage path "Qwen4 35B"
+modai storage add "/Volumes/Portable SSD/Models"
+modai storage pin "$HOME/Downloads/my-model.gguf"
+```
+
+- **Files stay in place.** The private index in `~/.modai` stores references. Selecting a split model remembers every shard. Keep all parts together. `storage forget FILE` removes the saved reference and `storage remove FOLDER` unregisters a folder. Files in automatic scan locations can still appear. Only `storage copy` explicitly creates another copy.
+- **Discovery has limits.** MODAI checks Downloads, common model directories, registered folders and local Spotlight results on macOS. Use `MODAI_SPOTLIGHT=0` to disable indexed lookup. `modai storage scan --home` or `modai storage scan "/Volumes/My Disk"` widens the search. A bounded scan can miss deep, hidden, inaccessible or linked files. Register the exact folder or pin a file in that case. A missing or changed disk needs attention before use.
+- **For chat**, use `/model llamacpp:Qwen4 35B` if that name is unique. On Apple Silicon, supported split Qwen4 MoE weights use the SSD profile with a 2,048-token interactive window. Check the local runtime with `modai --ssd-plan "$(modai storage path 'Qwen4 35B')" --num-ctx 2048 --expert-cache-mib auto`. A successful estimate cannot guarantee a live answer.
+- **For repository repair**, [build the separate Compact v3 Metal worker](scripts/compact/README.md). Its converted weights consume additional disk space. Register only a worker you trust. Project tests execute as your user. Review the exported patch before applying it.
+
+```bash
+modai storage compact "$RUN"
+modai lab repair --library --learn --require-model --allow-write --trust-project-commands
+```
+
+Adaptive Expert Residency shares staging slots across layers and shrinks the working set under pressure. Persistent Inference Session can restore the public readiness prompt, then checks a new live reply. `modai lab batch --help` explains optional in-process reuse. Verified Program Synthesis rechecks small integer helper recipes against current examples and tests. All three features are experimental. SSD streaming still requires RAM and may pause during paging.
+
+
+**Measured on one 16 GiB M1 Pro.** The downloaded two-shard Qwen4 35B responded to a short check via llama.cpp in 47.9 seconds including admission and startup. The separate Strata experiment passed 10/10 independent repairs. CPU-only search produced the same ten patch hashes. Compared with the 6.34 recordings, sampled worker reads fell 15.0% and median time fell 6.5%, while total time rose 23.5%. See [measurements and limitations](docs/experiments/model-library.md#observed-results). For these small reproducible defects, start with `modai lab repair --allow-write --trust-project-commands` in a trusted project.
+
 ## MODAI 6.34 · Choose when to start a model
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.34.0) · [Ten-project benchmark](scripts/lab/benchmark634/README.md) · [Measurement guide](docs/experiments/router-benchmark.md) · [Results JSON](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.34.0/results.json)
@@ -1620,6 +1648,33 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.35 · Yeni klasörde de aynı model kitaplığı
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.35.0) · [Deney ve sınırlar](docs/experiments/model-library.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.35.0/results.json)
+
+Proje klasöründe `modai` yazın. Model menüsünden **Model kitaplığı** seçeneğini açın veya sohbette `/model` yazın. Arama için `Qwen4 35B` yeterli. Tek eşleşme varsa `/model llamacpp:Qwen4 35B` ile doğrudan seçebilirsiniz. Esc geri döner. Seçtiğiniz GGUF sonraki projelerde kayıtlı görünür. Varsayılan modelinizi değiştirmek için menüdeki ayrı kaydetme seçeneğini kullanın.
+
+```bash
+modai storage scan
+modai storage scan --home
+modai storage add "/Volumes/Harici SSD/Models"
+modai storage path "Qwen4 35B"
+```
+
+- Downloads, yaygın model klasörleri ve kayıtlı konumlar taranır. macOS’ta Spotlight ile görünür kullanıcı klasörlerine de bakılır. `MODAI_SPOTLIGHT=0` bu aramayı kapatır. Derin, gizli veya erişilemeyen klasörler atlanabilir. `modai storage pin "/tam/yol/model.gguf"` ile doğrudan kaydedebilirsiniz.
+- Kayıt yalnızca konum ve dosya bilgisi tutar. Ağırlıklar taşınmaz veya çoğaltılmaz. Downloads’ı temizlerseniz model de silinir. Parçaları birlikte tutun. Harici diski yeniden bağlayın ve `modai storage scan` çalıştırın. `storage forget DOSYA` kaydı siler. `storage remove KLASÖR` klasörü listeden çıkarır. Otomatik taranan konumlar yine görünebilir.
+- GGUF sohbeti için uyumlu llama.cpp gerekir. Apple Silicon üzerinde desteklenen parçalı Qwen4 modeli 2.048 token ve ölçülen bellek bütçesiyle başlar. Kapasite yoksa yükleme bekleyebilir.
+- SSD destekli depo onarımı için ayrı [Strata Compact v3 kiti](scripts/compact/README.md) ve dönüştürülmüş ağırlıklar gerekir. Dönüştürme ayrıca yer kaplar. Güvendiğiniz kurulumu bir kere `modai storage compact "$RUN"` ile kaydedin. Testler sizin yetkilerinizle çalışır.
+
+```bash
+modai lab repair --library --learn --require-model --allow-write --trust-project-commands
+```
+
+İşlem yalıtılmış kopyada yürür. Yama dışa aktarılır. `--require-model` olmadan yönlendirici basit hataları işlemcide çözebilir. SSD kullanımı RAM ihtiyacını azaltabilir. Yüksek takas altında süre sınırı aşılabilir. Kesintisiz çalışma garantisi yoktur.
+
+
+**16 GiB M1 Pro ölçümü.** Downloads’taki iki parçalı Qwen4 35B, llama.cpp üzerinden kısa kontrolü yükleme dahil 47,9 saniyede tamamladı. Ayrı Strata deneyinde 10/10 depo bağımsız doğrulamadan geçti. İşlemci kontrolü aynı 10 yamayı üretti. 6.34 kayıtlarına göre örneklenen okuma %15,0 ve ortanca süre %6,5 azaldı. Toplam süre %23,5 arttı. Bu tür küçük hatalarda güvendiğiniz bir depoda önce `modai lab repair --allow-write --trust-project-commands` deneyin. [Deney ayrıntıları](docs/experiments/model-library.md#observed-results)
 
 ### MODAI 6.34 · Modeli gerektiğinde çalıştırın
 

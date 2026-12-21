@@ -41,6 +41,8 @@ def finish(engine):
             f.seek(engine.log_start)
             text = f.read(2 << 20).decode("ascii", "replace")
         seeded = re.findall(r"^MODAI residency: seeded=(\d{1,2})$", text, re.M)
+        if not seeded and getattr(engine, "record", {}).get("worker_reused"):
+            seeded = [0]
         if len(seeded) != 1:
             return
         record.update(status="observed", seeded=int(seeded[0]))
@@ -48,6 +50,10 @@ def finish(engine):
             rows = re.findall(rf"^MODAI {layer}: .*?\bhits=([0-9]{{1,18}}) saved=([0-9]{{1,18}})", text, re.M)
             record[layer] = dict(samples=len(rows), hits=sum(int(h) for h, _ in rows),
                                  saved_bytes=sum(int(b) for _, b in rows))
+        reads = re.findall(r"^MODAI compact: rows=\d+ reads=(\d{1,10}) bytes=(\d{1,15}) hits=", text, re.M)
+        if reads:
+            record["expert_io"] = dict(reads=sum(int(n) for n, _ in reads),
+                                       bytes=sum(int(b) for _, b in reads))
         streams = re.findall(r"^MODAI predictive: issued=(\d{1,9}) used=(\d{1,9}) discarded=(\d{1,9}) "
                              r"failed=(\d{1,9}) bytes=(\d{1,15})$", text, re.M)
         if streams:
