@@ -1,4 +1,8 @@
-# Adaptive SSD Residency and Qwen4 · MODAI 6.32 Metal lab
+# Predictive Weight Streaming · MODAI 6.33 Metal lab
+
+Rebuild the native worker with all headers below, including `predictive.hpp`. A Compact candidate run with `--compact-ssd` may overlap one validated 1–4 MiB read with Metal work if the governor detects spare capacity. Both resident pages and the speculative read count toward the dense allowance. An unmatched read expires at the next group. Short reads fall back to the checked foreground path. The router, precision and KV contents are unchanged.
+
+Use `--compact-sync-reads` with `--compact-ssd` to retain cache and OS hints without the asynchronous read. Inspect `ssd_residency.predictive` in the state for issued, used, discarded and failed reads and bytes served. Missing counters can indicate an older worker or a synchronous run. See the [two-repository experiment](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.33.0/scripts/lab/repair633/README.md).
 
 ## Adaptive SSD Residency
 

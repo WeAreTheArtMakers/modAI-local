@@ -1,5 +1,7 @@
 # MODAI Local · 12–21 Aralık 2026 deney raporu
 
+[6.33.0 · Önden okuma ve Toolz’dan Funcy’ye onarım stratejisi aktarımı](predictive-streaming.md)
+
 [6.32.0 · Boltons üzerinde otonom hata keşfi, proje belleği ve SSD öncelikleri](repository-repair.md)
 
 [6.31.0 · Çıkarım bütçesi, beceri grafiği ve bağımsız NDJSON deneyi](inference-budget.md)

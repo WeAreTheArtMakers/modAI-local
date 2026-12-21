@@ -1,5 +1,6 @@
 // Exercise the same admission, eviction and read path used by the Metal window.
 #include "dense_cache.hpp"
+#include "predictive.hpp"
 #include <cassert>
 #include <limits>
 #include <string>
@@ -50,6 +51,30 @@ int main() {
     warm.resize(0,ws);
     warm.fetch(4096,block,dst.data(),load,ws);
     assert(fresh==2 && !warm.reserved() && dst.back()==2);
+    // One bounded read. Never use partial bytes or the wrong range.
+    Lookahead ahead;
+    auto source_file=std::tmpfile();
+    assert(source_file);
+    std::fill(dst.begin(),dst.end(),42);
+    assert(std::fwrite(dst.data(),1,block,source_file)==block);
+    std::fflush(source_file);
+    auto fd=fileno(source_file);
+    assert(!ahead.start(fd,block,1,block,block));
+    assert(!ahead.start(fd,block,0,block,block-1));
+    assert(!ahead.start(fd,block,0,block+1,2*block));
+    assert(ahead.start(fd,block,0,block,block));
+    assert(!ahead.start(fd,block,0,block,block));
+    dst.back()=0;
+    assert(!ahead.take(1,block,dst.data()) && !ahead.take(0,MiB,dst.data()));
+    assert(ahead.take(0,block,dst.data()) && dst.back()==42);
+    assert(ahead.used==1 && ahead.served==block && !ahead.pending());
+    assert(ahead.start(fd,block,0,block,block));
+    ahead.discard();
+    assert(!ahead.take(0,block,dst.data()) && ahead.discarded==1);
+    // A truncated file must fall back to the normal checked path.
+    assert(ahead.start(fd,2*block,block,block,block));
+    assert(!ahead.take(block,block,dst.data()) && ahead.failed==1);
+    std::fclose(source_file);
     Budget b;
     const auto total = uint64_t(16)<<30;
     auto sample=[&](int percent=20, double swap=0, bool stale=false) {

@@ -11,6 +11,12 @@ from modai.quality.project import project_instructions
 def validate(args):
     functions = getattr(args, "compact_functions", False)
     solver = getattr(args, "adaptive_solver", None)
+    if getattr(args, "compact_sync_reads", False) and not (
+            args.compact_ssd and args.compact_candidates and args.compact_checkpoint):
+        raise ValueError("--compact-sync-reads requires an SSD candidate run with a checkpoint")
+    if getattr(args, "share_repair_strategies", False) and not (
+            getattr(args, "repair_repo", False) and args.compact_learn and not args.no_project_memory):
+        raise ValueError("--share-repair-strategies requires --repair-repo and --compact-learn")
     if getattr(args, "repair_repo", False):
         if (functions or not solver or getattr(args, "compact_contracts", None) is not None
                 or solver != "cpu" and args.compact_quality != "adaptive"):

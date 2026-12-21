@@ -302,7 +302,7 @@
      tp_rg_ = now_ms() - r0;
      last_n_disp_ = (int) ds.size();
      return rows_ ? finish_rows(Tn, tokens, head, out, t0) : finish(Tn, tokens, pos0, head, out, t0);
-@@ -2279,7 +2366,180 @@
+@@ -2279,7 +2366,202 @@
      return true;
  }
 
@@ -322,9 +322,18 @@
 +    size_t dense_max=0;
 +    modai_dense::Stats dense_stats;
 +    size_t hints=0, advised=0;
++    modai_dense::Lookahead ahead;
++    const bool predict = dense_tile_.ptr && std::getenv("MODAI_SSD_PLAN") && std::getenv("MODAI_WEIGHT_STREAM");
++    auto adjust = [&]() {
++        size_t budget = pace.dense_budget();
++        if (ahead.pending() && (!pace.allow_stream() || budget < modai_dense::block)) ahead.discard();
++        if (ahead.pending()) budget -= modai_dense::block;
++        dense_cache_.resize(budget, dense_stats);
++    };
 +    dense_cache_.begin();
-+    dense_cache_.resize(pace.dense_budget(), dense_stats);
++    adjust();
 +    auto read_block = [&](size_t off, size_t size, void* dest) {
++        if (ahead.take(off, size, dest)) return;
 +        size_t done = 0;
 +        while (done < size) {
 +            check_stream_stop();
@@ -357,6 +366,7 @@
 +                arg.buf=&dense_tile_;
 +                arg.off=offsets.at(arg.off);
 +            }
++            if (predict && ahead.pending()) adjust();
 +            dense_cache_.protect(used, dense_stats);
 +            for (auto entry : offsets) {
 +                const size_t bytes = dense_extents_.at(entry.first);
@@ -368,9 +378,12 @@
 +            }
 +            dense_max=std::max(dense_max,used);
 +        }
-+        // Ask macOS about a single recurring block in the following group.
-+        // Advisory only. The checked pread path remains authoritative.
-+        if (dense_tile_.ptr && pace.allow_hint() && end < ds.size()) {
++        // A missed prediction expires at this boundary. The live graph and
++        // validated dense extents are the only sources of disk offsets.
++        ahead.discard();
++        const bool overlap = predict && pace.allow_stream() &&
++            dense_cache_.room(pace.dense_budget()) >= modai_dense::block;
++        if (dense_tile_.ptr && (overlap || pace.allow_hint()) && end < ds.size()) {
 +            bool requested = false;
 +            for (size_t j=end; !requested && j<std::min(ds.size(),end+96); ++j) {
 +                for (const auto& arg : ds[j].args) {
@@ -378,7 +391,13 @@
 +                    const auto pos = dense_extents_.find(arg.off);
 +                    if (pos == dense_extents_.end()) continue;
 +                    const size_t n = std::min(modai_dense::block, pos->second);
-+                    if (!dense_cache_.anticipate(arg.off, n)) continue;
++                    if (overlap && dense_cache_.uncached(arg.off, n) &&
++                        arg.off != T("output.weight").offset) {
++                        requested = ahead.start(fileno(head_reader_.get()), f_.map_bytes,
++                                arg.off, n, dense_cache_.room(pace.dense_budget()));
++                        if (requested) break;
++                    }
++                    if (!pace.allow_hint() || !dense_cache_.anticipate(arg.off, n)) continue;
 +                    struct radvisory spec{off_t(arg.off), int(n)};
 +                    ++hints;
 +                    if (::fcntl(fileno(head_reader_.get()), F_RDADVISE, &spec) == 0) ++advised;
@@ -461,11 +480,14 @@
 +            ++reads;
 +        }
 +        pace.after_layer();
-+        dense_cache_.resize(pace.dense_budget(), dense_stats);
++        adjust();
 +        current=base;
 +    }
 +    if (current != (G_NL-1)*NEXP_SX) throw std::runtime_error("incomplete Compact graph");
 +    flush(ds.size());
++    if (predict)
++        std::fprintf(stderr, "MODAI predictive: issued=%zu used=%zu discarded=%zu failed=%zu bytes=%zu\n",
++                     ahead.issued, ahead.used, ahead.discarded, ahead.failed, ahead.served);
 +    if (std::getenv("MODAI_SSD_PLAN"))
 +        std::fprintf(stderr, "MODAI advice: requests=%zu accepted=%zu\n", hints, advised);
 +    std::fprintf(stderr, "MODAI compact: rows=%d reads=%zu bytes=%zu hits=%zu saved=%zu\n",
@@ -484,7 +506,7 @@
      if (!stream_) return cx_->run_graph(c.ds);
      run_cut_l_ = c.cut_l.empty() ? nullptr : &c.cut_l;
      const double r = cx_->run_graph_seg(c.ds, c.cuts, [](void* u, int s) { ((Window*) u)->at_cut(s); }, this);
-@@ -4719,6 +4979,15 @@
+@@ -4719,6 +5001,15 @@
      }
      return g_the_window;
  }

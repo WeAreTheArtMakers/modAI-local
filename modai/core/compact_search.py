@@ -141,6 +141,8 @@ class CandidateSearch:
         self.state, self.handoff = state, None
         plan = {"search": 3, "grammar": getattr(getattr(engine, "guide", None), "version", None)}
         options = state.get("compact_options", {})
+        if getattr(engine, "sync_reads", False) is True:
+            engine.scope["sync_reads"] = options["sync_reads"] = plan["sync_reads"] = True
         self.repair = options.get("repair", False)
         self.synthesize = options.get("synthesize", False)
         if self.repair or self.synthesize:
