@@ -2442,13 +2442,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self.event("score", "Compact · checking memory before Metal startup")
                 start_worker()
             self._save_state(run_dir, state)
-            return self._execute_attempt(run_dir, state, False)
+            return self._execute_attempt(run_dir, state, False,
+                                         readiness_deadline=budget.end if budget else None)
         finally:
             self.client.compact = None
             engine.close()
             self._save_state(run_dir, state)
 
-    def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool, slot: ModelSlot | None = None) -> str:
+    def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool,
+                         slot: ModelSlot | None = None, *, readiness_deadline: float | None = None) -> str:
         request = state.get("ssd_request")
         rotation = state.get("planner_request")
         if request and (not state.get("offline") or state.get("cloud_allowed") or self.cloud_coder
@@ -2471,9 +2473,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             elif strata_auto:
                 from modai.models.readiness import check
                 self.event("score", "Strata · checking generation and resource pressure")
-                active = getattr(getattr(self.client.compact, "search", None), "inference", None)
                 limits = check(self.client, self.settings.model, state.setdefault("inference_readiness", {}),
-                               self.settings.model_timeout_seconds, deadline=active.end if active else self.deadline,
+                               self.settings.model_timeout_seconds,
+                               deadline=self.deadline if readiness_deadline is None else readiness_deadline,
                                probe=self.resource_probe)
                 if self.client.compact is not None:
                     self.client.compact.writer = True
