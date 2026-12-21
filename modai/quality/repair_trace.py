@@ -1,4 +1,5 @@
 """Run in a trusted disposable checkout. Keep locations and categories, never locals."""
+from collections import deque
 import json
 import re
 import sys
@@ -14,10 +15,14 @@ class Diagnosis(Trace):
         super().__init__()
         self.errors = {}
         self.empty = set()
+        self.tail = deque(maxlen=64)
+        self.recent = {}
         self.observations = {}
 
     def collect(self, frame, event, arg):
         code = frame.f_code
+        if event == "line" and self.active is not None and code.co_filename.startswith(self.root):
+            self.tail.append((code.co_filename[len(self.root):], frame.f_lineno))
         if (event == "call" and len(self.empty) < 128 and code.co_filename.startswith(self.root)
                 and code.co_argcount and not code.co_name.startswith("<")):
             # Record positions, never arguments or their representations. Do not
@@ -30,6 +35,7 @@ class Diagnosis(Trace):
 
     def pytest_runtest_call(self, item):
         self.empty.clear()
+        self.tail.clear()
         super().pytest_runtest_call(item)
 
     def pytest_runtest_logreport(self, report):
@@ -39,6 +45,7 @@ class Diagnosis(Trace):
         if report.when == "call" and report.failed:
             message = report.longreprtext[-2048:]
             member = re.search(r"AttributeError: '(\w+)' object has no attribute '(\w+)'", message)
+            self.recent[report.nodeid] = list(dict.fromkeys(reversed(self.tail)))
             self.observations[report.nodeid] = sorted(self.empty)
             missing = re.search(r"AttributeError: module '([A-Za-z]\w*)' has no attribute '([A-Za-z]\w*)'", message)
             if missing:
@@ -61,5 +68,5 @@ if __name__ == "__main__":
     code = pytest.main(["-q", "--tb=short", "-p", "no:cacheprovider"], plugins=[plugin])
     if plugin.incomplete:
         sys.exit(2)
-    Path(sys.argv[1]).write_text(json.dumps([plugin.records, plugin.errors, plugin.observations]))
+    Path(sys.argv[1]).write_text(json.dumps([plugin.records, plugin.errors, plugin.observations, plugin.recent]))
     sys.exit(code)

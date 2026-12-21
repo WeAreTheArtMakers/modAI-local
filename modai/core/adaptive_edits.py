@@ -26,7 +26,12 @@ def guards(name, source, executed, error, observations):
         empty = [arg for i, arg in enumerate(params) if (fn.lineno, i) in observed]
         if not empty:
             continue
-        for stmt in fn.body:
+        # Only descend into ordinary branches, not nested definitions or loops.
+        branches = list(fn.body)
+        for stmt in branches:
+            if isinstance(stmt, ast.If):
+                branches.extend(stmt.body)
+                branches.extend(stmt.orelse)
             if stmt.lineno not in executed or stmt.end_lineno != stmt.lineno:
                 continue
             old = lines[stmt.lineno - 1]

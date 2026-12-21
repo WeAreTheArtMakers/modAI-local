@@ -289,6 +289,9 @@ def run_trial(source, out, case, model, env, phase, ctx):
 
 
 def main(argv):
+    if argv[:1] == ["benchmark"]:
+        from modai.benchmark import main as benchmark
+        return benchmark(argv[1:])
     if argv[:1] == ["insights"]:
         from modai.core.repair_evidence import insights
         return insights(argv[1:])

@@ -32,6 +32,34 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.34 · Choose when to start a model
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.34.0) · [Ten-project benchmark](scripts/lab/benchmark634/README.md) · [Measurement guide](docs/experiments/router-benchmark.md) · [Results JSON](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.34.0/results.json)
+
+**Start in a trusted, clean Python checkout with one to five reproducible pytest failures.** The shortest command uses the CPU and works without a model. The prompt is optional. Tests run with your account permissions. MODAI works in a separate Git copy and exports a patch for review.
+
+```bash
+modai lab repair --allow-write --trust-project-commands
+```
+
+To use a local Qwen4 35B worker, first build the [6.34 Strata Compact v3 Metal kit](scripts/compact/README.md). Set `RUN` to the trusted lab's absolute path and export `MODAI_STRATA_CONTROL` as documented in the kit. The installer does not include weights or the worker.
+
+```bash
+modai lab repair --allow-write --trust-project-commands --learn \
+  --strata-lab "$RUN" --checkpoint "$(mktemp -d)/image" --inference-budget 900
+```
+
+- **Adaptive Intelligence Router** rechecks relevant verified history, tries inexpensive candidates locally and can ask Qwen to rank edits when needed. Pressure or an insufficient inference budget favors CPU search. `--inference-budget 0` disables ranking. The budget applies to inference only. Add `--require-model` to request a live ranking for a controlled experiment. This local repair preset never sends the task to the cloud.
+- **Self-Optimizing Weight Streaming** adapts one pending read between 1 and 4 MiB. It can back off after misses or slow completions. It reads the remaining bytes before Metal sees the tensor. Large models still need RAM for active weights, buffers and context. This experimental route can pause or stop under memory pressure.
+- **Autonomous Software Engineering Benchmark** separates deterministic edits, model rankings and other model-assisted deliveries. `modai lab benchmark --help` explains the inputs. Each case gets three fresh copies for the baseline, project checks and external acceptance tests.
+
+**Limit unnecessary SSD reads.** Add `--ssd-read-budget-gib 8` to the automatic lab command above. If forecast worker reads exceed 8 GiB, MODAI keeps the model closed and searches locally. This is a startup decision. It cannot cap physical I/O or system swap. Use `modai lab insights` to compare forecast and observed worker counters.
+
+On a 16 GiB M1 Pro both routes passed 1,103 project and 228 external checks across the ten final deliveries. One earlier Semver run stopped without a patch. Median time was 210.990 seconds with live Qwen ranking and 8.104 seconds with a one-second inference allowance that kept the model closed. Both routes produced identical patches in all ten cases.
+
+Only `--learn` enables local evidence reuse in this preset. Add `--share-repair-strategies` on both projects to share strategy preferences. Use `modai lab insights --state "$STATE"` to inspect routing and streaming counters. The [benchmark](scripts/lab/benchmark634/README.md) distinguishes four historical replays from six injected faults, and three complete snapshots from seven focused slices. The model selects edit families in this pilot. MODAI generates and tests the edits.
+
+
 ## MODAI 6.33 · Predictive Weight Streaming and repair across projects
 
 [macOS download](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.33.0) · [Try Toolz and Funcy](scripts/lab/repair633/README.md) · [Measured results](docs/experiments/predictive-streaming.md)
@@ -1592,6 +1620,34 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.34 · Modeli gerektiğinde çalıştırın
+
+[macOS indirme](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.34.0) · [On depoluk deney](scripts/lab/benchmark634/README.md) · [Deney raporu](docs/experiments/router-benchmark.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.34.0/results.json)
+
+Temiz bir Git deposunda bir ile beş arasında tekrarlanabilir pytest hatası varsa aşağıdaki komutla başlayın. Yalnızca güvendiğiniz depolarda çalıştırın. Testler hesabınızın izinlerini kullanır. MODAI ayrı kopyalarda çalışır ve inceleyebileceğiniz bir yama üretir. Model ve görev metni gerekmez.
+
+```bash
+modai lab repair --allow-write --trust-project-commands
+```
+
+Qwen4 35B için önce [6.34 Metal kitini](scripts/compact/README.md) derleyin. `RUN` değişkenini güvenilir Strata laboratuvarının tam yoluna ayarlayın ve kılavuzdaki `MODAI_STRATA_CONTROL` değişkenini tanımlayın. Model dosyaları ve çalıştırıcı kurulum paketinden ayrı sağlanır.
+
+```bash
+modai lab repair --allow-write --trust-project-commands --learn \
+  --strata-lab "$RUN" --checkpoint "$(mktemp -d)/image" --inference-budget 900
+```
+
+- **Adaptive Intelligence Router** doğrulanmış geçmişi ve düşük maliyetli adayları önce yerel olarak sınar. Gerektiğinde Qwen'den onarım türlerini sıralamasını ister. Bu komut buluta geçmez. `--inference-budget 0` model çağrısını kapatır. Süre sınırı yalnızca çıkarım içindir. Karşılaştırma için pozitif bütçe ve `--require-model` kullanın.
+- **Self-Optimizing Weight Streaming** sıradaki yoğun ağırlık grubunun 1–4 MiB'lık bölümünü önceden okur. Geciken veya kullanılmayan okumalarda pencereyi azaltır. Kalan veriyi hesaplamadan önce tamamlar. Etkin ağırlıklar, bağlam ve çalışma alanı hâlâ RAM gerektirir. Deneysel Metal yolu yoğun takasta bekleyebilir veya durabilir.
+- **Bağımsız deney laboratuvarı** aynı görevi dosya ve fonksiyon adı vermeden ölçer. `modai lab benchmark --help` ile komut seçeneklerini, `modai lab insights --state "$STATE"` ile yönlendirme kararını ve SSD sayaçlarını inceleyin.
+
+**Gereksiz SSD okumalarını azaltın.** Otomatik komuta `--ssd-read-budget-gib 8` eklediğinizde tahmini okuma 8 GiB’ı aşarsa model açılmaz. Bu eşik başlatma kararı içindir. Fiziksel disk erişimini ve sistem takasını kesin olarak sınırlamaz.
+
+16 GiB M1 Pro üzerinde iki yol da on depoda aynı yamaları üretti. Son teslimlerin her serisinde 1.103 proje testi ve 228 bağımsız kontrol geçti. Semver’de önceki bir deneme yama üretmeden durdu. Ortanca süre Qwen ile 210,990 saniye, modelin açılmadığı bir saniyelik çıkarım bütçesiyle 8,104 saniyeydi.
+
+`--learn` proje geçmişini açar. Farklı projelerde çözüm tercihlerini paylaşmak için iki tarafta da `--share-repair-strategies` ekleyin. On depodaki dört geçmiş hata senaryosunu altı kontrollü bozulmadan ayrı değerlendirin. Üç tam depo ve yedi odaklı kesit kullanılır. Qwen onarım türünü seçer. MODAI düzenlemeyi üretir ve bağımsız kopyalarda sınar.
+
 
 ### MODAI 6.33 · SSD’den önden okuma ve projeler arası öğrenme
 

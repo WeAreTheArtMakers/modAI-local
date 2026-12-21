@@ -122,7 +122,11 @@ def insights(argv):
                       attempts=len(attempts), rejected=sum(a["result"] == "failed" for a in attempts),
                       recalled=sum(bool(a["reused"]) for a in attempts),
                       model_ranking=repair.get("proposal", []), combined=repair.get("combined"),
-                      strategy_votes=evidence.get("votes", {}), decisions=evidence.get("choices", []),
+                      router=evidence.get("router", {}), strategy_votes=evidence.get("votes", {}),
+                      decisions=evidence.get("choices", []),
+                      worker_reads={key: row["inference_budget"][key] for key in (
+                          "samples", "read_limit_bytes", "estimate_read_bytes", "read_bytes", "sampled_rss")
+                                    if key in row.get("inference_budget", {})},
                       ssd={k: v for k, v in row.get("ssd_residency", {}).items() if k != "hot_blocks"})
         print(json.dumps(result, indent=2))
         return 0 if verified_patch else 1

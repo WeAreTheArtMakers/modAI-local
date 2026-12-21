@@ -1,5 +1,7 @@
 # MODAI Local · 12–21 Aralık 2026 deney raporu
 
+[6.34.0 · Adaptive Intelligence Router ve on depoda SSD destekli Auto Mode](router-benchmark.md)
+
 [6.33.0 · Önden okuma ve Toolz’dan Funcy’ye onarım stratejisi aktarımı](predictive-streaming.md)
 
 [6.32.0 · Boltons üzerinde otonom hata keşfi, proje belleği ve SSD öncelikleri](repository-repair.md)

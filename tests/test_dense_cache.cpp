@@ -52,6 +52,13 @@ int main() {
     warm.fetch(4096,block,dst.data(),load,ws);
     assert(fresh==2 && !warm.reserved() && dst.back()==2);
     // One bounded read. Never use partial bytes or the wrong range.
+    StreamWindow ctl;
+    ctl.observe(false, false);
+    assert(ctl.limit==2*MiB);
+    ctl.observe(true, true);
+    assert(ctl.limit==MiB && !ctl.admit() && !ctl.admit() && !ctl.admit() && ctl.admit());
+    for (int i=0; i<8; ++i) ctl.observe(true, false);
+    assert(ctl.limit==block && ctl.grows==2 && ctl.shrinks==2);
     Lookahead ahead;
     auto source_file=std::tmpfile();
     assert(source_file);
@@ -65,15 +72,24 @@ int main() {
     assert(ahead.start(fd,block,0,block,block));
     assert(!ahead.start(fd,block,0,block,block));
     dst.back()=0;
-    assert(!ahead.take(1,block,dst.data()) && !ahead.take(0,MiB,dst.data()));
-    assert(ahead.take(0,block,dst.data()) && dst.back()==42);
+    assert(!ahead.take_prefix(1,block,dst.data()) && !ahead.take_prefix(0,MiB,dst.data()));
+    assert(ahead.take_prefix(0,block,dst.data())==block && dst.back()==42);
     assert(ahead.used==1 && ahead.served==block && !ahead.pending());
     assert(ahead.start(fd,block,0,block,block));
     ahead.discard();
-    assert(!ahead.take(0,block,dst.data()) && ahead.discarded==1);
+    assert(!ahead.take_prefix(0,block,dst.data()) && ahead.discarded==1);
     // A truncated file must fall back to the normal checked path.
+    ctl.observe(false, false);
+    Lookahead partial(&ctl);
+    assert(partial.start(fd,block,0,block,block));
+    dst.back()=0;
+    assert(!partial.take_prefix(0,2*MiB,dst.data()));
+    auto prefix=partial.take_prefix(0,block,dst.data());
+    assert(prefix==2*MiB && partial.served==prefix && partial.partial==1 && dst.back()==0);
+    assert(pread(fd,dst.data()+prefix,block-prefix,prefix)==long(block-prefix));
+    assert(dst.back()==42);
     assert(ahead.start(fd,2*block,block,block,block));
-    assert(!ahead.take(block,block,dst.data()) && ahead.failed==1);
+    assert(!ahead.take_prefix(block,block,dst.data()) && ahead.failed==1);
     std::fclose(source_file);
     Budget b;
     const auto total = uint64_t(16)<<30;

@@ -1,0 +1,111 @@
+[
+  {
+    "name": "toolz",
+    "upstream": "pytoolz/toolz",
+    "revision": "55ce42dc3b6f786ed9d4e38633cc5cfe3622a526",
+    "test_commits": [
+      "d2eba0374a452c2b18fe188b04527e22bda3548c"
+    ],
+    "scope": "full",
+    "kind": "historical",
+    "tree": "b8355a3c7aa886a795106bc66df454882497ad82",
+    "holdout": "f7fe90c7e5cdf18b964614fa843a6fefbb4c875ad231f2d80863fb56cf261d71"
+  },
+  {
+    "name": "funcy",
+    "upstream": "Suor/funcy",
+    "revision": "d2b98600021ef2d6760ca7db84b266decb4f2e3b",
+    "test_commits": [
+      "6637a4fd263a0614bd681727662e1cb5fab56f73"
+    ],
+    "scope": "full",
+    "kind": "historical",
+    "tree": "a2e3a0130a07c9553b4bb67619b1bab9d061ff4c",
+    "holdout": "95384bcd76d86445c5480d88c1a73b10ab23b78cc5d35e2471f809cc01746a2d"
+  },
+  {
+    "name": "boltons",
+    "upstream": "mahmoud/boltons",
+    "revision": "e66cade323f5c11cebb4bd0f099e634b245adccd",
+    "test_commits": [
+      "c1c25da365cf14878cf5317147e7a09b5d124df5",
+      "ec1ff9f6728f5f857402b294c218be731c62af5f"
+    ],
+    "scope": "full",
+    "kind": "historical",
+    "tree": "66d52961ba2e214f073f3f2f7899d78351722a17",
+    "holdout": "9581e35b4971302f742f3e1c104dcf815ed59808c29906b500057648ca325eba"
+  },
+  {
+    "name": "humanize",
+    "upstream": "python-humanize/humanize",
+    "revision": "013969a1f7eef437f3c5e13dbd76b5466008fab8",
+    "test_commits": [
+      "0a06a3d4a12113cd5f3d0df0cfbb3e27d92499eb"
+    ],
+    "scope": "slice",
+    "kind": "historical",
+    "tree": "ff47522fc245a80b10dabc97466effa26936794b",
+    "holdout": "0aac87c5d8e17e7159d56df4f689e302349028ad6ba6f6044f14260f8c6d8ffa"
+  },
+  {
+    "name": "more",
+    "upstream": "more-itertools/more-itertools",
+    "revision": "38a26e64cb4527d8130cc1c64bb182cd3841946e",
+    "test_commits": [],
+    "scope": "slice",
+    "kind": "mutation",
+    "tree": "4d09bb6f12aa3cabbab9f6a437f044ff81869d1d",
+    "holdout": "247201c2c84f30d7792b91546f1ebf251e7c06e9ae4e33c6e44d4d272d3d68f2"
+  },
+  {
+    "name": "semver",
+    "upstream": "python-semver/python-semver",
+    "revision": "16c420da874501465030eb61d11012751910d4fc",
+    "test_commits": [],
+    "scope": "slice",
+    "kind": "mutation",
+    "tree": "bcf5d0f00678ebe17070ad75a9c4ba6fdbb9a080",
+    "holdout": "568d28433e272bed4018d55a6398ac0cb65f5f1b3624efadcdef670fa3b69d0b"
+  },
+  {
+    "name": "jmespath",
+    "upstream": "jmespath/jmespath.py",
+    "revision": "2812594e69d43098ef60f81f4efc404c071b0418",
+    "test_commits": [],
+    "scope": "slice",
+    "kind": "mutation",
+    "tree": "a5cff36f153903b4a59433ead9479de57e392007",
+    "holdout": "fc447460c4847c7756a2ace1271c05e37b883cb87ab6ba9f01c84cbdfbbef451"
+  },
+  {
+    "name": "schedule",
+    "upstream": "dbader/schedule",
+    "revision": "82a43db1b938d8fdf60103bd41f329e06c8d3651",
+    "test_commits": [],
+    "scope": "slice",
+    "kind": "mutation",
+    "tree": "5e233d7d1da0a66f62cd8cb607a9d7a2d3bd11b0",
+    "holdout": "68802b191ebec278ecfb6277e0cb6f97c8e54b6b535c4ddd37b9a68b16beb109"
+  },
+  {
+    "name": "colorama",
+    "upstream": "tartley/colorama",
+    "revision": "841634ed2a0da5d5ac2d867db533da8131266cb2",
+    "test_commits": [],
+    "scope": "slice",
+    "kind": "mutation",
+    "tree": "434395a082194d99a98824fb3f426be4b794226f",
+    "holdout": "816e725af3c4232e0b7b941c8bf3b9f67958e85255f0e85947e850187d76684d"
+  },
+  {
+    "name": "sorted",
+    "upstream": "grantjenks/python-sortedcontainers",
+    "revision": "3ac358631f58c1347f1d6d2d92784117db0f38ed",
+    "test_commits": [],
+    "scope": "slice",
+    "kind": "mutation",
+    "tree": "ae64bc074ca0e6ae23fae51d5f48709dd871f394",
+    "holdout": "2826cf155107fdea722692698b44887fa5c07a832ef415363b5b0ffb06ba3af3"
+  }
+]

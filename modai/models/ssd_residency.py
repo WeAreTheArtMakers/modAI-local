@@ -53,6 +53,12 @@ def finish(engine):
         if streams:
             record["predictive"] = dict(zip(("issued", "used", "discarded", "failed", "served_bytes"),
                                             (sum(map(int, column)) for column in zip(*streams))))
+        windows = re.findall(r"^MODAI window: staged=(\d{1,15}) partial=(\d{1,9}) wait_us=(\d{1,15}) "
+                             r"up=(\d{1,9}) down=(\d{1,9}) skipped=(\d{1,9}) limit=(\d{1,9})$", text, re.M)
+        if windows and len(windows) == len(streams):
+            names = ("staged_bytes", "partial", "wait_us", "up", "down", "skipped")
+            record["window"] = dict(zip(names, (sum(map(int, col)) for col in zip(*windows))))
+            record["window"]["last_limit"] = int(windows[-1][-1])
         hot = re.findall(r"^MODAI residency: hot=([0-9:,]+)$", text, re.M)
         if record["learn"] and hot and valid(hot[-1]):
             record.update(hot_blocks=hot[-1])
