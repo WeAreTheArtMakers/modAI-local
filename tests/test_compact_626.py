@@ -28,7 +28,7 @@ def test_flags_are_opt_in():
             "--compact-create", "Example.applescript", "--no-project-memory", "write it"]
     args = ["--compact-checkpoint", "/store", "--compact-candidates", "1"]
     for extra in (["--compact-repair"], args + ["--compact-synthesize"],
-                  args + ["--compact-synthesize", "--compact-grammar", "--compact-create", "wrong.py"]):
+                  args + ["--compact-synthesize", "--compact-grammar", "--compact-create", "wrong.js"]):
         with pytest.raises(ValueError):
             validate(parser.parse_args(base + extra))
     validate(parser.parse_args(base + args + ["--compact-synthesize", "--compact-grammar"]))
@@ -52,6 +52,8 @@ def test_repair_location_and_context():
 
 def test_live_python_repair_through_delivery(tmp_path, monkeypatch):
     import orchestrator
+    from modai.orchestration import patch_search
+    monkeypatch.setattr(patch_search, "diagnose", lambda *a, **k: pytest.fail("no source to trace"))
     def snapshot():
         return ResourceSnapshot(free_percent=35, swapout_pages_per_second=0, thermal="nominal")
     root = tmp_path.resolve()

@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import shutil
 import sys
 
 from .compact_program import MENUS, render
@@ -13,18 +14,23 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def environment(project_key):
+def environment(project_key, language=".applescript"):
     # project_key covers the base commit (including dependency manifests),
     # protected tests, writer identity and language. Also bind the compiler
     # and lowering implementation to avoid inheriting stale successes.
-    compiler = Path("/usr/bin/osacompile")
-    binary = sha(compiler.read_bytes()) if compiler.is_file() else None
-    lowering = sha(Path(__file__).with_name("compact_program.py").read_bytes())
+    compiler = {".applescript": "/usr/bin/osacompile", ".swift": shutil.which("swiftc"),
+                ".py": sys.executable}[language]
+    if compiler:
+        path = Path(compiler).resolve()
+        info = path.stat()
+        compiler = (str(path), info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    files = ["compact_program.py"] + ([] if language == ".applescript" else ["compact_cli.py"])
+    lowering = [sha(Path(__file__).with_name(name).read_bytes()) for name in files]
     return sha(json.dumps([project_key, platform.system(), platform.release(), platform.machine(),
-                           platform.mac_ver()[0], sys.version, binary, lowering]).encode())
+                           platform.mac_ver()[0], sys.version, language, compiler, lowering]).encode())
 
 
-def verified_skills(current, scope):
+def verified_skills(current, scope, language=".applescript"):
     counts = Counter()
     paths = sorted(current.parent.glob("*/state.json"), reverse=True)
     for path in [p for p in paths if p.parent != current][:64]:
@@ -49,7 +55,7 @@ def verified_skills(current, scope):
                         or trial["environment"] != scope):
                     continue
                 ops = trial["operations"]
-                if (not isinstance(ops, list) or len(ops) != len(MENUS) or render(ops).encode() != added
+                if (not isinstance(ops, list) or len(ops) != len(MENUS) or render(ops, language).encode() != added
                         or sha(added) != trial["digest"]):
                     continue
                 counts.update(enumerate(ops))

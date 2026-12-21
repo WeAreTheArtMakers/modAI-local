@@ -32,6 +32,18 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.27 · Faster model preparation for local coding
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.27.0) · [Measurements and commands](docs/experiments/readiness-memory.md) · [Test-only projects](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.27.0/cli-replay.zip) · [Optional Metal setup](scripts/compact/README.md#neural-memory-engine-readiness)
+
+Upgrade an existing installation with `modai --update`. The optional Qwen4 Compact lab adds three ways to control preparation.
+
+- **Reuse an advisory measurement** with `--compact-learn --compact-quality report` and one writer. The Neural Memory Engine retains a successful coding probe for up to six hours or a failure for one hour. Every run still checks system pressure and asks the live model for a complete response.
+- **Refresh the measurement** with `--compact-refresh`. Choose `--compact-quality strict` instead to require a fresh passing probe every time.
+- **Try source, then ranked operations** with `--compact-candidates 2 --compact-grammar --compact-synthesize`. This adds a bounded fallback for small Python and Swift text CLIs. Every patch still requires clean delivery. See the full command and prerequisites in the report.
+
+On one 16 GiB M1 Pro, Python readiness went from 129.81 to 39.61 seconds and Swift from 189.91 to 27.68 seconds. A third Swift startup took 80.71 seconds. Both advisory challenges failed. Auto Mode used the model's ranked choices, built-in code generation and protected tests to deliver a Python word inventory and a Swift sensor peak tool. All 17 original tests passed across the two projects. Direct generation alone did not deliver either app. These supervised trials describe readiness on a busy machine, with no general speed or correctness guarantee.
+
 ## MODAI 6.26 · Repair a line and verify the result
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.26.0) · [Reproduce the experiment](docs/experiments/compiler-synthesis.md) · [Optional Metal lab](scripts/compact/README.md#compiler-repair-and-operation-search) · [Tests only](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.26.0/quickcount-replay.zip)
@@ -1479,6 +1491,14 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.27 · Neural Memory Engine ile daha kısa model hazırlığı
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.27.0) · [Deney sonuçları ve komutlar](docs/experiments/readiness-memory.md) · [Yalnızca testleri içeren projeler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.27.0/cli-replay.zip)
+
+Güncellemek için `modai --update` çalıştır. Qwen4 Compact laboratuvarında tek modelle `--compact-learn --compact-quality report` kullanıldığında Neural Memory Engine başarılı kodlama ölçümünü altı saate, başarısız ölçümü bir saate kadar hatırlar. Her açılışta sistem yükü ve model yanıtı canlı denetlenir. Ölçümü yenilemek için `--compact-refresh`, her seferinde başarılı canlı sınama şartı için `--compact-quality strict` kullan.
+
+16 GiB M1 Pro'da hazırlık Python için 129,81 saniyeden 39,61 saniyeye, Swift için 189,91 saniyeden 27,68 saniyeye indi. Üçüncü Swift hazırlığı 80,71 saniye sürdü. Her iki dilin ön testi başarısız oldu. Yeni `--compact-synthesize` desteğiyle modelin sıraladığı işlemlerden kod üreten MODAI, Python kelime envanterinde 8, Swift sensör uygulamasında 9 testi geçti. Doğrudan kod üretimi tek başına başarılı olmadı. Deney küçük komut satırı uygulamalarını kapsıyor. Sistem yükü toplam süreyi hâlâ etkiliyor.
 
 ### MODAI 6.26 · Derleyici destekli onarım ve doğrulanmış işlem belleği
 

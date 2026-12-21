@@ -74,20 +74,37 @@ def check(client, model, record, timeout, *, deadline=None, probe=mac_resource_s
         scheduler.guard_probe = probe
         scheduler.guard_deadline = end
         scheduler.guard_record = record.setdefault("guard", {})
+        live_start = time.monotonic()
         response = scheduler.generate([{"role": "user", "content": "Reply only OK"}], [],
                                       max_output_tokens=6, think_override=False, stream_override=False)
-        record.update(input_tokens=response.usage.input_tokens, output_tokens=response.usage.output_tokens)
+        record.update(input_tokens=response.usage.input_tokens, output_tokens=response.usage.output_tokens,
+                      live_seconds=round(time.monotonic() - live_start, 3))
         if (response.error_code or response.tool_calls or response.truncated or response.stop_reason != "stop"
                 or response.content.strip().upper() not in {"OK", "OK."}):
             raise InferencePaused("no complete OK reply")
+        memory = None
         if getattr(client.compact, "quality", None) in ("strict", "report"):
             from .fidelity import code_check
             record["phase"] = "code_quality"
-            record["code_quality"] = test = code_check(client.compact, scheduler)
+            from modai.core.readiness_memory import ReadinessMemory
+            started = time.monotonic()
+            cache = getattr(client.compact, "readiness_memory", None)
+            if client.compact.quality == "report" and isinstance(cache, ReadinessMemory):
+                memory = cache
+            test = memory.lookup(client.compact, record) if memory else None
+            if test is None:
+                test = code_check(client.compact, scheduler)
+            else:
+                outcome = "passed" if test["passed"] else "failed"
+                client.compact.event("score", f"Neural Memory Engine · reused advisory probe ({outcome}) after live OK")
+            record["code_quality"] = test
+            record["quality_seconds"] = round(time.monotonic() - started, 3)
             if not test["passed"] and client.compact.quality == "strict":
                 raise InferencePaused("coding challenge failed before writer admission")
         record["phase"] = "after"
         settle()
+        if memory:
+            memory.remember(client.compact, record)
         record.update(status="ready", phase="complete")
         return limits
     except InferencePaused as exc:

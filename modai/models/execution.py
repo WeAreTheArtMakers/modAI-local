@@ -5,6 +5,12 @@ import hashlib
 import re
 
 WORDS = re.compile(r"[^\W\d_]{2,}", re.UNICODE)
+# An unquoted prose heading can precede a quoted copy of the request.
+# Do not search arbitrary strings, comments or valid variable assignments.
+REQUEST_HEADING = re.compile(
+    r"""^\s*(?:the\s*)?user(?:['’]s\s*|\s+)(?:request|task|prompt|question)\s*:\s*"(.+)$""",
+    re.IGNORECASE,
+)
 STOPS = frozenset({"echo", "cycle", "prose", "known_failure"})
 
 
@@ -47,7 +53,10 @@ class Progress:
             code = parsed[0] if parsed else ""
             line = code.rsplit("\n", 1)[-1]
             words = WORDS.findall(line.casefold())
-            if len(words) >= 7 and tuple(words[-7:]) in self.phrases:
+            heading = REQUEST_HEADING.match(text.rsplit("\n", 1)[-1]) if self.language == ".swift" else None
+            if heading and phrase_windows(WORDS.findall(heading[1].casefold())) & self.phrases:
+                self.stop = "echo"
+            elif len(words) >= 7 and tuple(words[-7:]) in self.phrases:
                 self.stop = "echo"
             elif (self.language == ".applescript" and len(words) >= 10
                   and re.fullmatch(r"[\w\s]+", line)

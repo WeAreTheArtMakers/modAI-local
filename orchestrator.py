@@ -1991,7 +1991,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                         self.event("warn", "No reproducible input failure. Continuing ordinary inspection.")
                 archive = LongMemory(source, self.settings.privacy_profile)
                 state["memory_care"] = archive.maintain()
-                if (self.settings.trust_project_commands and not state.get("parent_job")
+                # The new-file Compact writer cannot consume an existing-defect
+                # trace. Keep protected tests for candidates and clean delivery.
+                if (not getattr(self, "compact_create", None) and self.settings.trust_project_commands
+                        and not state.get("parent_job")
                         and "discovery" not in state and not (state.get("probes") or {}).get("audit_line")
                         and any(n.endswith(".py") for n in state.get("test_baseline", {}))):
                     from modai.orchestration.patch_search import diagnose
@@ -2346,6 +2349,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             if getattr(self, "compact_checkpoint", None):
                 engine.persist(self.compact_checkpoint, state, self.compact_restart_after, self.event)
             engine.quality = getattr(self, "compact_quality", None)
+            if (engine.quality == "report" and getattr(self, "compact_learn", False)
+                    and not getattr(self, "compact_handoff", None)):
+                from modai.core.neural_memory import ReadinessMemory
+                engine.readiness_memory = ReadinessMemory(run_dir.parent.parent / "compact-readiness",
+                                                          getattr(self, "compact_refresh", False))
             engine.language = Path(self.compact_create).suffix
             engine.adaptive_ssd = bool(getattr(self, "compact_ssd", False))
             if getattr(self, "compact_grammar", False):
@@ -5740,13 +5748,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--compact-rebuilt-gguf", metavar="FILE", help="Also compare an independent local GGUF rebuild")
     parser.add_argument("--compact-handoff", metavar="GGUF", help="Allow one calibrated local GGUF draft after rejected candidates")
     parser.add_argument("--compact-repair", action="store_true", help="Try one compiler-local line repair per invalid Compact draft")
-    parser.add_argument("--compact-synthesize", action="store_true", help="Reserve the last Compact candidate for ranked AppleScript text operations")
+    parser.add_argument("--compact-synthesize", action="store_true", help="Reserve the last Compact candidate for ranked AppleScript, Python or Swift operations")
     parser.add_argument("--compact-grammar", action="store_true", help="Constrain ranked Metal tokens to source-language prefixes")
     parser.add_argument("--compact-ssd", action="store_true", help="Learn dense read priorities and issue bounded next-layer hints")
     parser.add_argument("--compact-parity", metavar="PROBE", help="Compare three full logit rows against a separate trusted reference probe")
     parser.add_argument("--compact-replay", action="store_true", help="Compare continuous and cold-restarted Metal tokens")
     parser.add_argument("--compact-quality", choices=("strict", "report"), help="Check a small coding task before private generation")
     parser.add_argument("--compact-candidates", type=int, help="Try 1–3 independently tested Compact proposals")
+    parser.add_argument("--compact-refresh", action="store_true", help="Remeasure the advisory Compact coding probe and refresh its local evidence")
     parser.add_argument("--compact-learn", action="store_true", help="Remember scoped checksums and trial outcomes without storing code")
     parser.add_argument("--compact-create", metavar="FILE", help="Generate one new source file under protected tests")
     parser.add_argument("--compact-checkpoint", metavar="DIR", help="Save and resume a private Compact Metal image outside the project")
@@ -5872,7 +5881,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
-        if args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
+        if args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
                 args.compact_quality, args.compact_candidates, args.compact_handoff, args.compact_orchestra)):
             from modai.core.compact_create import validate
@@ -6351,6 +6360,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.compact_quality = args.compact_quality
         orchestrator.compact_candidates = args.compact_candidates
         orchestrator.compact_learn = args.compact_learn
+        orchestrator.compact_refresh = args.compact_refresh
         orchestrator.compact_repair = args.compact_repair
         orchestrator.compact_synthesize = args.compact_synthesize
         orchestrator.compact_grammar = args.compact_grammar

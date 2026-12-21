@@ -1,6 +1,14 @@
-# Qwen4 ranked operations and compiler repair · MODAI 6.26 Metal lab
+# Qwen4 readiness memory and ranked CLI operations · MODAI 6.27 Metal lab
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one text-only slot with optional constrained greedy decoding and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
+
+## Neural Memory Engine readiness
+
+The optional 6.27 harness can reuse the language-specific **advisory** coding probe between new Metal processes. Use `--compact-learn --compact-quality report` with one writer. Every request still needs current resource samples and a live OK from the model. A successful measurement lasts up to six hours. An unsuccessful measurement lasts up to one hour and stays marked as failed. Only completed visible probes qualify. The engine checks the language, model and runtime identity. The private record stores typed measurements, with no prompts or project source.
+
+Use `--compact-refresh` for a fresh advisory measurement, `--compact-quality strict` for a mandatory live challenge, or `--no-project-memory` in place of `--compact-learn` to disable history. No quality record replaces project tests or authorizes writes.
+
+The `--compact-synthesize` option now includes Python and Swift CLI operations. The four ranked decisions select the input, tokenization, transformation and reduction. Only observed alternatives can enter the bounded search. The built-in language covers 90 combinations per CLI backend. See the [two new project experiments](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.27.0/docs/experiments/readiness-memory.md) for setup, commands and limitations.
 
 ## Compiler repair and operation search
 
@@ -85,7 +93,7 @@ Check `passed` and `rebuild_compared` separately. The default audit checks pinne
 
 ## Independent inference checks
 
-Use the fresh 6.26 build, its matching control Python with NumPy and GGUF, and immutable model files. Run the conversion audit first. Keep the Mac idle. The CPU comparison can read another 540 MB of output weights after the Metal probe exits. The temporary activation file is restricted to this diagnostic. Normal Auto Mode does not create it.
+Use the fresh 6.27 build, its matching control Python with NumPy and GGUF, and immutable model files. Run the conversion audit first. Keep the Mac idle. The CPU comparison can read another 540 MB of output weights after the Metal probe exits. The temporary activation file is restricted to this diagnostic. Normal Auto Mode does not create it.
 
 ```bash
 export MODAI_STRATA_CONTROL="$CORE"
@@ -164,7 +172,7 @@ With `--compact-learn --compact-grammar`, the primary detects short cycles, task
 
 ## Private Auto Mode with Adaptive Memory Governor
 
-Use the **6.26** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
+Use the **6.27** build above for the new flags. Choose a trusted absolute RUN directory outside the project and set CORE to the trusted Strata control directory. Both contain executable code. The engine talks to MODAI over private pipes. It requires neither a listening server nor an API key. Leave the HTTP server stopped for this experiment.
 
 Start in a clean Git project with committed pytest checks, no project instructions and no existing target. Review the tests before giving permission to run them. For the QuickCount experiment, use the test-only fixture in the release. Start with only the committed tests.
 
