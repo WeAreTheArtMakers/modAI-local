@@ -1,0 +1,32 @@
+A small Mac | Küçük bir Mac
+Can a Mac with sixteen gigabytes of memory run a thirty-five billion parameter coding model?	16 GB belleğe sahip bir Mac, 35 milyar parametreli bir kodlama modelini çalıştırabilir mi?
+We tried it on an M1 Pro, with Qwen and a local copy of MODAI.	M1 Pro üzerinde Qwen ve yerel bir MODAI kopyasıyla denedik.
+Here's how we made room for the model, and how we decide when to leave it off.	Modele nasıl yer açtığımızı ve ne zaman onu hiç başlatmadığımızı görelim.
+From terminal to tests | Terminalden testlere
+Start in your project folder. Type modai, choose a model, and describe the change you want.	Proje klasörünüzde modai yazın, bir model seçin ve istediğiniz değişikliği anlatın.
+For this experiment we used a separate Metal build of the Strata Compact engine.	Bu deneyde Strata Compact motorunun ayrı bir Metal derlemesini kullandık.
+Auto Mode works in a separate copy, so you can inspect the patch before applying it.	Auto Mode ayrı bir kopyada çalışır. Böylece yamayı uygulamadan önce inceleyebilirsiniz.
+Moving weights | Ağırlıkların taşınması
+The challenge is moving weights from storage into the memory shared by the CPU and GPU.	Zorluk, ağırlıkları depolamadan işlemci ve grafik biriminin ortak belleğine taşımak.
+Think of the model as a collection of specialists. Each step needs only some of them.	Modeli bir uzmanlar topluluğu gibi düşünün. Her adımda yalnızca bazılarına ihtiyaç duyulur.
+The engine reads the selected blocks from the SSD and stages them for Metal.	Motor, seçilen blokları SSD’den okur ve Metal için hazırlar.
+Frequently used blocks can stay in a small cache, cutting out repeat reads.	Sık kullanılan bloklar küçük bir önbellekte tutularak tekrarlanan okumalar azaltılabilir.
+Under pressure | Bellek baskısı
+The SSD is slower than memory. If the Mac starts swapping heavily, generation can stall.	SSD bellekten daha yavaştır. Yoğun takas başladığında üretim duraklayabilir.
+MODAI watches memory pressure, adjusts the workload, and waits for conditions to settle.	MODAI bellek baskısını izler, iş yükünü ayarlar ve koşulların düzelmesini bekler.
+A private checkpoint can save the model's working state between steps.	Özel bir kontrol noktası, adımlar arasında modelin çalışma durumunu kaydedebilir.
+A real calculation | Gerçek bir hesap
+We needed to know how much free space those checkpoints would take.	Kontrol noktalarının ne kadar boş alan gerektireceğini bilmemiz gerekiyordu.
+We gave Auto Mode a command line interface and tests. Three calculation modules were missing.	Auto Mode’a bir komut satırı arayüzü ve testler verdik. Üç hesaplama modülü eksikti.
+One tricky case is a file that spills just one byte into the next block.	Zor örneklerden biri, bir sonraki bloğa yalnızca bir bayt taşan dosyaydı.
+A first guess can pass simple examples and still miss that extra block.	İlk tahmin basit örneklerden geçse bile bu ek bloğu gözden kaçırabilir.
+The solver adds the failing example and searches again. Then it checks all three functions together.	Çözücü yanlış sonuç veren örneği ekler ve yeniden arar. Sonra üç işlevi birlikte denetler.
+Choosing less work | Gereksiz işi azaltma
+In the model run, Qwen ranked operations. MODAI built the expressions and ran the tests.	Modelli denemede Qwen işlemleri sıraladı. MODAI ifadeleri oluşturdu ve testleri çalıştırdı.
+But this task was small enough to solve on the CPU alone.	Bu görev yalnızca işlemciyle çözülebilecek kadar küçüktü.
+The Adaptive Solver can try that route before loading a large model.	Adaptive Solver, büyük bir modeli yüklemeden önce bu yolu deneyebilir.
+The Neural Memory Engine can also reuse verified functions, after checking them against the current examples.	Neural Memory Engine, doğrulanmış işlevleri güncel örneklerle sınadıktan sonra yeniden kullanabilir.
+Verify the patch | Yamayı doğrulama
+Every route ends with the same question. Does the patch pass in a clean copy?	Her yol aynı soruyla biter. Yama temiz bir kopyada testleri geçiyor mu?
+On this Mac, the disk planner passed. Larger coding tasks still need review.	Bu Mac’te disk planlayıcı testleri geçti. Daha büyük kodlama görevleri hâlâ inceleme gerektiriyor.
+Download MODAI, inspect the example, and try it on your own hardware.	MODAI’yi indirin, örneği inceleyin ve kendi donanımınızda deneyin.

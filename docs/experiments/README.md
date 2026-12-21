@@ -1,5 +1,7 @@
 # MODAI Local · 12–21 Aralık 2026 deney raporu
 
+[6.29.0 · Adaptive Solver, doğrulanmış işlevler ve SSD disk planlayıcısı](adaptive-solver.md)
+
 [6.28.0 · Dinamik fonksiyon sentezi, erken hata önleme ve üç modüllü Python deneyi](dynamic-functions.md)
 
 [6.27.0 · Neural Memory Engine ile model hazırlığı ve Python/Swift deneyleri](readiness-memory.md)

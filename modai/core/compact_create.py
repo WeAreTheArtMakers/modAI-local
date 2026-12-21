@@ -10,6 +10,15 @@ from modai.quality.project import project_instructions
 
 def validate(args):
     functions = getattr(args, "compact_functions", False)
+    solver = getattr(args, "adaptive_solver", None)
+    if solver and not functions:
+        raise ValueError("--adaptive-solver requires --compact-functions")
+    cpu = solver == "cpu"
+    if cpu:
+        if (args.strata_lab or args.compact_checkpoint or args.compact_quality or args.compact_restart_after
+                or args.compact_ssd or args.compact_candidates not in (None, 1) or args.model):
+            raise ValueError("CPU solver does not accept model or lab settings")
+        args.model, args.compact_candidates, args.compact_grammar = MODEL, 1, True
     if functions and (args.compact_create is not None or not args.compact_grammar
             or args.compact_candidates not in (1, 2) or args.compact_handoff is not None
             or getattr(args, "compact_orchestra", None) is not None or getattr(args, "compact_repair", False)
@@ -37,7 +46,7 @@ def validate(args):
     if args.compact_grammar and not args.compact_candidates:
         raise ValueError("Use --compact-grammar with --compact-candidates and --compact-checkpoint")
     if args.compact_candidates is not None and (
-            not 1 <= args.compact_candidates <= 3 or not args.compact_checkpoint):
+            not 1 <= args.compact_candidates <= 3 or not (cpu or args.compact_checkpoint)):
         raise ValueError("Use --compact-candidates 1..3 with --compact-checkpoint DIR")
     if args.compact_learn:
         if args.no_project_memory or not args.compact_candidates:
@@ -48,7 +57,7 @@ def validate(args):
         raise ValueError("Use --compact-checkpoint with an absolute private directory")
     if args.compact_restart_after is not None and (not args.compact_checkpoint or not 1 <= args.compact_restart_after <= 8):
         raise ValueError("Use --compact-restart-after 1..8 with --compact-checkpoint DIR")
-    if not (args.strata_lab and Path(args.strata_lab).is_absolute() and (functions or args.compact_create
+    if not ((cpu or args.strata_lab and Path(args.strata_lab).is_absolute()) and (functions or args.compact_create
             and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}\.(applescript|swift|py)", args.compact_create))
             and args.task and args.model == MODEL and args.mode == "solo" and args.auto_mode
             and args.no_project_memory and args.low_memory and args.no_internet

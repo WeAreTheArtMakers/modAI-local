@@ -133,6 +133,7 @@ class CandidateSearch:
     orchestra = False
     skip_primary = False
     functions = None
+    solver = None
 
     def __init__(self, engine, state, run_dir, count, learn, persist):
         self.engine, self.persist = engine, persist
@@ -150,7 +151,8 @@ class CandidateSearch:
         if self.synthesize:
             from modai.models.operation_guide import VERSION
             engine.scope["operations"] = plan["operations"] = VERSION
-        writer = identity(engine, plan, [], 256)
+        writer = ("cpu:" + plan["functions"] if getattr(engine, "cpu_only", False) is True
+                  else identity(engine, plan, [], 256))
         scope = compact_scope(state, writer)
         project_key = compact_scope(dict(state, task="", compact_create=engine.language), writer)
         self.history = state["compact_experience"] = dict(scope=scope, learn=learn, trials=[], project_key=project_key)

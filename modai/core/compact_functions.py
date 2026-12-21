@@ -5,17 +5,17 @@ from pathlib import Path
 import time
 import uuid
 
-from modai.models.base import ToolCall
+from modai.models.base import ModelResponse, ToolCall
 from modai.models.execution import Progress
 from modai.models.operation_guide import OperationGuide, VERSION as GUIDE_VERSION
 from modai.orchestration.scheduler import InferencePaused
-from . import function_synthesis as synth
+from . import adaptive_solver, function_synthesis as synth
 from .compact_create import fresh
 from .compact_search import check_deadline, evaluate
 
 
 VERSION = hashlib.sha256(Path(__file__).read_bytes() + Path(synth.__file__).read_bytes()
-                         + GUIDE_VERSION.encode()).hexdigest()
+                         + GUIDE_VERSION.encode() + adaptive_solver.VERSION.encode()).hexdigest()
 
 
 class FunctionProgress(Progress):
@@ -32,6 +32,39 @@ class FunctionProgress(Progress):
         return self.stop
 
 
+def propose(search, harness, trial, *, ranks=None, draft=None, hints=None):
+    recipes = {}
+    try:
+        files = synth.build(search.functions, lambda: check_deadline(harness), trial.setdefault("functions", []),
+                            ranks=ranks, draft=draft, hints=hints, recipes=recipes)
+    except (ValueError, SyntaxError, RecursionError, ArithmeticError):
+        trial["result"] = "format" if draft is not None else "unsolved"
+        return None
+    digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    trial["digest"] = digest
+    if digest in search.rejected:
+        trial["result"] = "duplicate"
+        return None
+    trial["result"], trial["failed_tests"] = evaluate(harness, files)
+    if trial["result"] != "passed":
+        search.rejected.add(digest)
+        return None
+    if getattr(search, "solver", None) and search.history["learn"]:
+        # Retrieval requires both completed delivery and a matching exported patch.
+        search.state["function_library"] = recipes
+    return files
+
+
+def result(harness, files, reply):
+    check_deadline(harness)
+    if not all(fresh(harness.workspace, path) for path in files):
+        raise InferencePaused("A function target changed before delivery")
+    reply.content = ""
+    reply.tool_calls = [ToolCall(uuid.uuid4().hex, "write", dict(path=path, content=body))
+                        for path, body in files.items()]
+    return reply
+
+
 def choose(search, harness, limit):
     specs = search.functions
     engine = search.engine
@@ -39,6 +72,23 @@ def choose(search, harness, limit):
     if (limit < len(specs) or harness.compact_targets != targets
             or synth.discover(harness.workspace, harness.coding_tools.protected) != specs):
         raise InferencePaused("Changed Compact function contract or insufficient budget")
+    solver = getattr(search, "solver", None)
+    if solver in ("auto", "cpu") and search.skip_primary:
+        start = time.monotonic()
+        engine.event("score", "Adaptive Solver · checking verified functions and CPU search before inference")
+        trial = dict(strategy="cpu", tokens=0)
+        files = propose(search, harness, trial, ranks=[()] * len(specs), hints=adaptive_solver.library(search))
+        trial["reused"] = sum(bool(row.get("reused")) for row in trial["functions"])
+        trial["seconds"] = round(time.monotonic() - start, 3)
+        search.history["trials"].append(trial)
+        search.persist()
+        check_deadline(harness)
+        if files or solver == "cpu":
+            harness._model_calls -= 1
+            engine.event("score", f"Adaptive Solver · {trial['result']} · reused {trial['reused']} · no inference")
+            return result(harness, files, ModelResponse()) if files else None
+        engine.event("score", "Adaptive Solver · CPU declined · starting the selected writer")
+        search.load_writer()
     signatures = "\n".join(s.signature for s in specs)
     menus = [tuple(synth.OPS)] * len(specs)
     prompts = {"direct": f"{harness.task}\nPython. Only raw def statements. Each body is one return "
@@ -89,32 +139,14 @@ def choose(search, harness, limit):
         elif not engine.candidate_error and reply.content.strip() and (direct or guide.confirmed):
             if not direct:
                 trial.update(proposal=guide.choices, ranks=guide.ranks)
-            records = trial["functions"] = []
-            try:
-                files = synth.build(specs, lambda: check_deadline(harness), records,
-                                    ranks=None if direct else guide.ranks, draft=reply.content if direct else None)
-            except (ValueError, SyntaxError, RecursionError, ArithmeticError):
-                trial["result"] = "format" if direct else "unsolved"
-            else:
-                digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
-                trial["digest"] = digest
-                if digest in search.rejected:
-                    trial["result"] = "duplicate"
-                else:
-                    trial["result"], trial["failed_tests"] = evaluate(harness, files)
-                    if trial["result"] != "passed":
-                        search.rejected.add(digest)
+            files = propose(search, harness, trial, ranks=None if direct else guide.ranks,
+                            draft=reply.content if direct else None, hints={} if solver else None)
         trial["seconds"] = round(time.monotonic() - start, 3)
         search.history["trials"].append(trial)
         search.persist()
         engine.event("score", f"Compact · {strategy} · {trial['result']}")
         check_deadline(harness)
         if trial["result"] == "passed":
-            if not all(fresh(harness.workspace, path) for path in targets):
-                raise InferencePaused("A function target changed before delivery")
-            reply.content = ""
-            reply.tool_calls = [ToolCall(uuid.uuid4().hex, "write", dict(path=path, content=files[path]))
-                                for path in targets]
-            return reply
+            return result(harness, files, reply)
         harness._record_usage(reply)
     return None

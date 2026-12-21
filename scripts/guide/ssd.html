@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<title>MODAI · Inside the SSD experiment</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08151c;color:#f2f6ed;font:500 30px/1.3 "Helvetica Neue",Arial,sans-serif;--a:#7ff2bb;--b:#ffac76;--m:#9db9c0}
+body:before{position:absolute;inset:0;content:"";background:radial-gradient(ellipse at 82% 26%,#15404777,transparent 55%),linear-gradient(#649fa50d 1px,transparent 1px),linear-gradient(90deg,#649fa50d 1px,transparent 1px);background-size:auto,52px 52px,52px 52px}
+#bar,#foot,#stage{position:absolute;left:82px;right:82px;display:flex;align-items:center}
+#bar{top:46px;gap:26px;font:700 29px Menlo;letter-spacing:2px}#bar b{color:var(--a);font:700 39px Menlo;letter-spacing:-4px}
+#bar span{margin-left:auto;color:var(--m);font:22px Menlo;letter-spacing:1px}
+#track{display:flex;gap:7px;width:330px}#track i{flex:1;height:5px;background:#33525b}
+#foot{top:725px;border-top:1px solid #31525b;padding-top:20px;color:var(--m);font:21px Menlo;letter-spacing:1px;justify-content:space-between}
+#stage{top:140px;height:546px;justify-content:space-between}
+#words{width:650px}#art{width:730px}#tag{font:600 24px Menlo;letter-spacing:2px;color:var(--a)}h1{margin:29px 0;font-size:80px;line-height:1.04;letter-spacing:-3px}
+h1 b{color:var(--a)}p{font-size:32px;color:#bcd1d2;line-height:1.39;margin:0;max-width:605px}
+svg{display:block;width:100%;overflow:visible}svg text{font-family:Menlo,monospace;dominant-baseline:middle;letter-spacing:-.4px}
+</style>
+<div id="bar"><b>❯_</b> MODAI <span>FIELD NOTES &nbsp; / &nbsp; 6.29</span><div id="track"></div></div>
+<div id="stage"><div id="words"><div id="tag"></div><h1></h1><p></p></div><div id="art"></div></div>
+<div id="foot"><span>APPLE M1 PRO &nbsp;·&nbsp; 16 GB &nbsp;·&nbsp; macOS</span><span id="info"></span></div>
+<script>
+const captions=[
+['35B parameters.<br><b>16 GB</b> of RAM.','How much of a model needs to fit in memory at once?'],
+['One Mac.<br><b>All local.</b>','Qwen4 35B A3B on Apple Silicon. No cloud calls in this experiment.'],
+['Load less.<br><b>Check more.</b>','First, move only the weights we need. Then ask if inference is necessary.'],
+['Start in<br><b>your folder.</b>','The working directory is the starting point for your coding session.'],
+['A separate<br><b>Metal lab.</b>','This optional Compact v3 worker needs a separate build and local model files.'],
+['Keep the<br><b>original safe.</b>','Review the project before allowing its test commands to run.'],
+['One pool of<br><b>memory.</b>','The processor, graphics and other apps all use the same physical memory.'],
+['A few experts<br><b>at a time.</b>','The router selects which expert weights to use for a token.'],
+['Read blocks<br><b>on demand.</b>','The engine stages the required blocks before Metal computes with them.'],
+['Reuse hot<br><b>blocks.</b>','A bounded cache can save a trip back to disk.'],
+['The cost of<br><b>moving data.</b>','SSD reads, swap and prompt processing can dominate a run.'],
+['Wait for<br><b>headroom.</b>','The memory governor watches system pressure before continuing.'],
+['Save a<br><b>checkpoint.</b>','A matching private checkpoint can restore a saved prefix and its state.'],
+['How much<br><b>disk space?</b>','A transfer, the previous image and its replacement can overlap.'],
+['Three missing<br><b>modules.</b>','The interface and protected examples are in place. Auto Mode fills the gaps.'],
+['Just one<br><b>extra byte.</b>','A file one byte over a full block needs a second block.'],
+['Try to break<br><b>the guess.</b>','An exact multiple can hide a rounding bug.'],
+['Refine and<br><b>recheck.</b>','Add the counterexample. Rebuild the expression. Check the dependencies.'],
+['Who wrote<br><b>what?</b>','Qwen ranked operations. MODAI found four counterexamples and revised the expressions.'],
+['Can we skip<br><b>inference?</b>','The examples were enough for CPU search. Timings vary with system load.'],
+['Try the cheaper<br><b>route first.</b>','Auto can defer the Metal worker until a candidate needs more help.'],
+['Remember.<br><b>Then retest.</b>','Only previously delivered functions qualify. Each must pass today’s checks.'],
+['A clean copy.<br><b>A fresh test.</b>','Check the exported patch against a new checkout of the same commit.'],
+['Check the<br><b>boundaries.</b>','We tested six block sizes, five copy counts and budgets around the limit.'],
+['Try it on<br><b>your Mac.</b>','Start with the test project. The CPU route needs no model download.']
+];
+const labels=['THE QUESTION','THE WORKSPACE','THE DATA PATH','THE TRADE-OFF','THE DISK PLANNER','ADAPTIVE SOLVER','VERIFICATION'];
+const a='#7ff2bb',b='#ffac76',m='#a1bbc1',w='#f2f6ed',bg='#0e232d',line='#345460';
+const rect=(x,y,l,h,fill=bg,stroke=line,r=14)=>`<rect x="${x}" y="${y}" width="${l}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
+const txt=(x,y,t,c=w,size=25,anchor='start')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="${size}" fill="${c}">${t}</text>`;
+const path=(d,c=line,width=3)=>`<path d="${d}" stroke="${c}" fill="none" stroke-width="${width}" stroke-linecap="round"/>`;
+const repeat=(n,f)=>Array.from({length:n},(_,k)=>f(k)).join('');
+const code=(title,rows,t)=>rect(7,31,715,430)+rect(7,31,715,70,'#193540')+repeat(3,j=>`<circle cx="${40+j*25}" cy="66" r="7" fill="${[b,'#f8d994',a][j]}"/>`)+txt(142,67,title,m,22)+rows.map(([s,c],k)=>txt(42,151+53*k,k===rows.length-1?s.slice(0,Math.ceil(s.length*t)):s,c,25)).join('');
+function stack(i,t){
+ let out='';
+ for(let k=0;k<3;k++){
+  const y=291-k*99-(i===0?(1-t)*k*49:0),c=[b,a,w][k],q=['SSD','16 GB','METAL'][k];
+  out+=`<g transform="translate(60,${y})"><path d="M0 0L300 -85L600 0V35L300 120L0 35Z" fill="#102731" stroke="${c}" stroke-width="3"/><path d="M0 0L300 -85L600 0L300 85Z" fill="#1a3b45" stroke="${c}" stroke-width="3"/>`;
+  out+=repeat(11,j=>path('M'+(22+14*j)+' '+(22+4*j)+'l0 12',c,4));
+  out+=`<g transform="translate(422 67) skewY(-16)">${txt(0,0,q,c,24)}</g>`;
+  if(k===2) out+=repeat(6,j=>repeat(6,h=>`<path d="M${300+(j-h)*39} ${-64+(j+h)*11}l32 9 -32 9 -32 -9Z" fill="${(j+h+i)%5===0?b:a}" opacity="${.13+.76*t}"/>`));
+  out+='</g>'
+ }
+ return out+txt(360,467,['SSD  /  UNIFIED MEMORY  /  GPU','QWEN4  ·  STRATA COMPACT v3','01  STREAM     02  VERIFY'][i],m,24,'middle');
+}
+function flow(i,t){
+ let s=rect(14,12,699,476);
+ for(let j=0;j<3;j++){
+  let y=66+j*151;
+  s+=txt(43,y,['01   SSD   /   WEIGHTS','02   RAM   /   STAGING','03   METAL   /   COMPUTE'][j],j? a:b,22);
+  for(let k=0;k<12;k++){
+   let hit=[1,5,6,10].includes(k),on=hit && (j===0||i>=8&&t>.22*j);
+   s+=rect(43+k*54,y+31,44,47,on?(j?a:b):'#213d48',on?(j?a:b):line,6);
+   if(hit&&j<2&&i>=8)s+=path(`M${65+k*54} ${y+80}v${30*t}`,a,3);
+  }
+ }
+ if(i===9)s+=rect(484,183,186,50,'#27534b',a)+txt(577,210,'CACHE HIT',a,22,'middle');
+ return s;
+}
+function draw(i,t){
+ if(i<3)return stack(i,t);
+ if(i<6)return code('terminal  /  project',[
+ [['$ cd my-project',a],['$ modai',a],['',w],['Select a local model',m],['› Describe your change',w]],
+ [['$ modai --help',a],['  --strata-lab',w],['  --compact-functions',w],['  --adaptive-solver',w],['',w],['Offline · solo · 2,048 tokens',b]],
+ [['01   Protect acceptance tests',w],['02   Create isolated checkout',w],['03   Check candidate files',w],['04   Replay the patch',w],['',w],['✓    Review changes.patch',a]]
+ ][i-3],t);
+ if(i<10)return flow(i,t);
+ if(i<12)return rect(7,30,715,430)+txt(44,84,'MEMORY PRESSURE    /    SCHEMATIC',m,22)+path('M43 213H683',b,2)+repeat(33,k=>{let h=[45,55,78,89,98,84,145,132,184,199,171,122,170,146,107,91,120,87,63,65,52,40,56,45,39,42,46,32,38,40,31,38,37][k];return rect(45+k*19.5,355-h,13,h,h>142?b:a,'none',3)})+rect(44,384,633*t,5,i===10?b:a,'none')+txt(46,423,i===10?'HOLD    /    paging detected':'RESUME    /    load settled',i===10?b:a,25);
+ if(i<15)return code(i===14?'compact  /  workspace':'checkpoint  /  SSD',[
+ [['Saved prefix',m],['  tokens             ✓',a],['  Metal state        ✓',a],['  image digest       ✓',a],['',w],['Resume only on a match',w]],
+ [['01    Active transfer',w],['02    Previous image',w],['03    New image',w],['',w],['3 × 65 MiB',m],['195 MiB   /   example',a]],
+ [['✓  space_plan.py',a],['✓  tests/test_storage.py',a],['',m],['?  page_count.py',b],['?  image_space.py',b],['?  free_space.py',b]]
+ ][i-12],t);
+ if(i<18)return rect(7,30,715,430)+txt(42,86,'BOUNDARY TEST   /   4,096 BYTE BLOCKS',m,22)+rect(44,141,303,120,a,a)+rect(361,141,303,120,'#183442',b)+rect(361,141,9*t,120,b,b,5)+txt(195,202,'4,096 bytes','#0e3027',29,'middle')+txt(518,202,'+ 1 byte',b,29,'middle')+txt(43,323,'INPUT     4,097 bytes',w,28)+txt(43,393,['NEEDED    2 blocks','GUESS     1 block   ×','REVISED   2 blocks  ✓'][i-15],i===16?b:a,29);
+ if(i===18||i===19||i===21)return code('solver  /  decision trace',[
+ [['Qwen4     ranks operations',b],['MODAI     combines expressions',w],['',w],['blocks  →  reserve  →  remaining',a],['',w],['09m 18s   /   full run',a]],
+ [['--adaptive-solver cpu',a],['',w],['Model calls           0',w],['Cloud tokens          0',w],['New modules           3',w],['PASS   /   5.21 s  (repeat)',a]],[],
+ [['01   Match the project',w],['02   Check delivery evidence',w],['03   Rebuild from allowed ops',w],['04   Test current inputs',w],['',w],['3 reused    /    PASS in 5.15 s',a]]
+ ][i-18],t);
+ if(i===20)return ['Verified memory','CPU search','Qwen if needed'].map((s,k)=>rect(28,38+k*158,654,108,k===1?'#264d47':bg,k===2?b:a)+txt(65,93+k*158,'0'+(k+1),m,25)+txt(155,93+k*158,s,k===2?b:a,33)+(k<2?path('M341 '+(146+k*158)+'v'+50*t,m):'')).join('');
+ if(i===22)return code('delivery  /  clean Git copy',[['✓  Check patch integrity',a],['✓  Apply to clean checkout',a],['✓  Run project tests',a],['✓  Verify protected files',a],['',w],['Review the exported patch',w]],t);
+ if(i===23)return rect(7,30,715,430)+txt(366,96,'INDEPENDENT CHECKS',m,27,'middle')+txt(363,227,Math.round(4758*t).toLocaleString('en-US'),a,132,'middle')+txt(366,372,'SSD PLANNER   /   BOUNDARIES',w,24,'middle');
+ return code('github.com  /  WeAreTheArtMakers',[['modAI-local',a],['',w],['→  Releases  /  6.29.0',w],['→  solver-replay.zip',w],['→  Read the experiment',w],['$ modai --help',a]],t);
+}
+window.paint=(i,t,g,k)=>{
+ const el=s=>document.querySelector(s),f=1-(1-t)**3;
+ el('#tag').textContent='0'+(g+1)+'  /  '+labels[g];
+ el('h1').innerHTML=captions[i][0];el('p').textContent=captions[i][1];
+ el('#track').innerHTML=repeat(7,j=>'<i style="background:'+(j<=g?a:line)+'"></i>');
+ el('#info').textContent=['LOCAL INFERENCE','INSIDE THE TERMINAL','ILLUSTRATED DATA FLOW','COMPACT CHECKPOINTS','COUNTEREXAMPLE SEARCH','NEURAL MEMORY ENGINE','github.com/WeAreTheArtMakers/modAI-local'][g];
+ el('#words').style.cssText='transform:translateY('+((1-f)*22)+'px);opacity:'+(.45+.55*f);
+ el('#art').style.cssText='transform:translateX('+((1-f)*18)+'px);opacity:'+(.65+.35*f);
+ el('#art').innerHTML='<svg width="730" height="500" viewBox="0 0 730 500">'+draw(i,f)+'</svg>';
+ let overflow=el('#words').scrollWidth>660||el('#words').offsetHeight>550||[...document.querySelectorAll('text')].some(x=>x.getBoundingClientRect().right>1548);
+ return {size:captions.length,overflow};
+};
+</script></html>

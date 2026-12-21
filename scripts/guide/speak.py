@@ -34,7 +34,7 @@ def tc(t):
     return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02}.{ms%1000:03}"
 
 
-cues = "repair.tsv" if "--repair" in sys.argv else ("mobile.tsv" if "--mobile" in sys.argv else "guide.tsv")
+cues = "ssd.tsv" if "--ssd" in sys.argv else "repair.tsv" if "--repair" in sys.argv else ("mobile.tsv" if "--mobile" in sys.argv else "guide.tsv")
 for line in Path(__file__).with_name(cues).read_text().splitlines():
     if "\t" not in line:
         en, tr = line.split("|")
@@ -46,6 +46,9 @@ for line in Path(__file__).with_name(cues).read_text().splitlines():
     silence(0.36 if step == 0 else 0.15)
     words = (
         en.replace("MODAI", "Mod A I")
+        .replace("Type modai,", "Type Mod A I,")
+        .replace("Qwen", "Kwen").replace("M1 Pro", "M one Pro")
+        .replace("SSD", "S S D").replace("CPU", "C P U").replace("GPU", "G P U")
         .replace("modai remote", "Mod A I remote")
         .replace("GGUF", "G G U F")
         .replace("macOS", "Mac O S")

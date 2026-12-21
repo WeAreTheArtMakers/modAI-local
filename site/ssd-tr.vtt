@@ -1,0 +1,101 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.227
+16 GB belleğe sahip bir Mac, 35 milyar parametreli
+bir kodlama modelini çalıştırabilir mi?
+
+00:00:06.267 --> 00:00:11.110
+M1 Pro üzerinde Qwen ve yerel bir MODAI
+kopyasıyla denedik.
+
+00:00:11.150 --> 00:00:15.695
+Modele nasıl yer açtığımızı ve ne zaman onu
+hiç başlatmadığımızı görelim.
+
+00:00:15.735 --> 00:00:21.919
+Proje klasörünüzde modai yazın, bir model seçin
+ve istediğiniz değişikliği anlatın.
+
+00:00:21.959 --> 00:00:27.058
+Bu deneyde Strata Compact motorunun ayrı
+bir Metal derlemesini kullandık.
+
+00:00:27.098 --> 00:00:32.176
+Auto Mode ayrı bir kopyada çalışır. Böylece yamayı
+uygulamadan önce inceleyebilirsiniz.
+
+00:00:32.216 --> 00:00:38.592
+Zorluk, ağırlıkları depolamadan işlemci ve grafik
+biriminin ortak belleğine taşımak.
+
+00:00:38.632 --> 00:00:43.902
+Modeli bir uzmanlar topluluğu gibi düşünün. Her
+adımda yalnızca bazılarına ihtiyaç duyulur.
+
+00:00:43.942 --> 00:00:49.212
+Motor, seçilen blokları SSD’den okur ve
+Metal için hazırlar.
+
+00:00:49.252 --> 00:00:53.882
+Sık kullanılan bloklar küçük bir önbellekte
+tutularak tekrarlanan okumalar azaltılabilir.
+
+00:00:53.922 --> 00:01:00.298
+SSD bellekten daha yavaştır. Yoğun takas
+başladığında üretim duraklayabilir.
+
+00:01:00.338 --> 00:01:06.184
+MODAI bellek baskısını izler, iş yükünü ayarlar
+ve koşulların düzelmesini bekler.
+
+00:01:06.224 --> 00:01:10.534
+Özel bir kontrol noktası, adımlar arasında
+modelin çalışma durumunu kaydedebilir.
+
+00:01:10.574 --> 00:01:14.390
+Kontrol noktalarının ne kadar boş alan
+gerektireceğini bilmemiz gerekiyordu.
+
+00:01:14.430 --> 00:01:20.639
+Auto Mode’a bir komut satırı arayüzü ve testler
+verdik. Üç hesaplama modülü eksikti.
+
+00:01:20.679 --> 00:01:25.394
+Zor örneklerden biri, bir sonraki bloğa
+yalnızca bir bayt taşan dosyaydı.
+
+00:01:25.434 --> 00:01:29.872
+İlk tahmin basit örneklerden geçse bile bu
+ek bloğu gözden kaçırabilir.
+
+00:01:29.912 --> 00:01:35.971
+Çözücü yanlış sonuç veren örneği ekler ve yeniden
+arar. Sonra üç işlevi birlikte denetler.
+
+00:01:36.011 --> 00:01:42.153
+Modelli denemede Qwen işlemleri sıraladı. MODAI
+ifadeleri oluşturdu ve testleri çalıştırdı.
+
+00:01:42.193 --> 00:01:45.905
+Bu görev yalnızca işlemciyle çözülebilecek
+kadar küçüktü.
+
+00:01:45.945 --> 00:01:50.255
+Adaptive Solver, büyük bir modeli
+yüklemeden önce bu yolu deneyebilir.
+
+00:01:50.295 --> 00:01:57.315
+Neural Memory Engine, doğrulanmış işlevleri güncel
+örneklerle sınadıktan sonra yeniden kullanabilir.
+
+00:01:57.355 --> 00:02:02.515
+Her yol aynı soruyla biter. Yama temiz bir
+kopyada testleri geçiyor mu?
+
+00:02:02.555 --> 00:02:07.505
+Bu Mac’te disk planlayıcı testleri geçti. Daha büyük
+kodlama görevleri hâlâ inceleme gerektiriyor.
+
+00:02:07.545 --> 00:02:12.931
+MODAI’yi indirin, örneği inceleyin ve
+kendi donanımınızda deneyin.
