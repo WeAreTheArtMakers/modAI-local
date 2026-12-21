@@ -16,6 +16,10 @@ def validate(args):
     contracts = getattr(args, "compact_contracts", None)
     if contracts is not None and (not functions or not contracts):
         raise ValueError("--compact-contracts requires --compact-functions and a protected test path")
+    allowance = getattr(args, "inference_budget", None)
+    if allowance is not None and (not 0 <= allowance <= 86400 or solver not in ("model", "auto")
+                                  or args.compact_quality != "adaptive"):
+        raise ValueError("Use --inference-budget 0..86400 with --compact-quality adaptive and model or auto")
     if args.compact_quality == "adaptive" and (
             solver not in ("model", "auto") or args.compact_candidates != 1 or args.compact_restart_after):
         raise ValueError("Adaptive readiness requires one ranked candidate with --adaptive-solver model or auto")
@@ -84,6 +88,13 @@ def validate(args):
 
 
 def fresh(workspace, name):
+    if not name or Path(name).name != name:
+        from .function_synthesis import package_module
+        if (not name or not name.endswith(".py") or name.count("/") != 1 or name.count(".") != 1
+                or not package_module(workspace, name[:-3].replace("/", "."))):
+            return False
+    if name in (".", ".."):
+        return False
     path = workspace / name
     return not (path.exists() or path.is_symlink())
 

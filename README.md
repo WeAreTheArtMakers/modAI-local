@@ -32,6 +32,23 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.31 · Budget inference, reuse functions, verify the delivery
+
+[macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.31.0) · [NDJSON exercise](scripts/lab/ndjson/README.md) · [Measurements and limitations](docs/experiments/inference-budget.md)
+
+**Adaptive Inference Budget** estimates time, tokens, worker memory and read volume before opening the Compact Metal worker. In a single-candidate ranking task, combine `--adaptive-solver auto --compact-quality adaptive --inference-budget 300` with the [lab options](scripts/lab/ndjson/README.md). The limit is in seconds. A zero budget allows verified skills and CPU search while keeping the model closed. For machines without the optional lab, choose `--adaptive-solver cpu`. Project verification runs independently of the model allowance.
+
+**Neural Memory Engine · Skill Graph** can now resolve functions declared out of order, share operations between new modules in a Python package and revalidate their dependencies. On the pinned NDJSON exercise, MODAI built three APIs for stable JSON records, multiline cleanup and first-occurrence deduplication. In the final run on a 16 GiB M1 Pro, Qwen4 35B assistance took 249.39 seconds. CPU search took 5.16 seconds and produced the same patch. Qwen ranked operations and MODAI synthesized the Python. Each delivery is checked against 11 project tests and 99 separately held acceptance cases.
+
+**Autonomous Project Laboratory** adds an independent command for checking a delivered Python patch. Keep the acceptance file outside the agent workspace and save its SHA-256 before generation. Review the project and patch before granting permission to run code.
+
+```bash
+modai lab verify --project "$PWD" --state "$STATE" \
+  --holdout "$ACCEPTANCE" --sha256 "$SEAL" --trust-project-commands
+```
+
+`STATE` points to the run's `state.json` next to its exported patch. Use `--python /absolute/path/to/venv/bin/python` for project dependencies. The three disposable clones separate the failing baseline, project tests and independent checks. Test processes run with your permissions.
+
 ## MODAI 6.30 · Adaptive Model Readiness and Verified Skills
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.30.0) · [Reproduce the experiment](docs/experiments/verified-skills.md) · [Download the starting project](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.30.0/skills-replay.zip)
@@ -1536,6 +1553,23 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### MODAI 6.31 · Çıkarım bütçesi, beceri grafiği ve bağımsız doğrulama
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.31.0) · [NDJSON deneyi](scripts/lab/ndjson/README.md) · [Ölçümler](docs/experiments/inference-budget.md)
+
+**Adaptive Inference Budget** model açılmadan önce süreyi, token sayısını, çalışan sürecin bellek ihtiyacını ve okuma miktarını tahmin eder. Compact Metal laboratuvarında tek adaylı sıralama için [diğer ayarlarla birlikte](scripts/lab/ndjson/README.md) `--adaptive-solver auto --compact-quality adaptive --inference-budget 300` kullanabilirsiniz. Sınır saniye cinsindendir. Sıfır değerinde yalnızca doğrulanmış beceriler ve işlemci kullanılabilir. Laboratuvar kurulu değilse `--adaptive-solver cpu` seçin. Doğrulama testleri model bütçesinden bağımsızdır.
+
+**Neural Memory Engine · Skill Graph** artık sırasız tanımlanan işlevlerin bağımlılıklarını çözer ve ortak dönüşümleri yeni Python modüllerinde paylaşır. Son NDJSON denemesinde 16 GiB M1 Pro üzerinde Qwen4 35B destekli çalışma 249,39 saniye, aynı yamayı üreten CPU araması 5,16 saniye sürdü. Qwen işlemleri sıraladı. MODAI üç işlevi oluşturdu. Teslimler 11 proje testi ve önceden ayrı tutulan 99 kabul testiyle kontrol edilir.
+
+**Autonomous Project Laboratory** bir Python yamasını üç temiz kopyada değerlendirir. Kabul dosyasını çalışma alanı dışında tutun ve SHA-256 değerini üretimden önce kaydedin. Yalnızca incelediğiniz projelerin testlerine çalışma izni verin.
+
+```bash
+modai lab verify --project "$PWD" --state "$STATE" \
+  --holdout "$ACCEPTANCE" --sha256 "$SEAL" --trust-project-commands
+```
+
+`STATE`, yamanın yanındaki `state.json` dosyasının yoludur. Projeye özel bağımlılıklar için `--python /tam/yol/venv/bin/python` seçeneğini ekleyin. Testler kendi kullanıcı izinlerinizle çalışır.
 
 ### MODAI 6.30 · Göreve göre model hazırlığı ve doğrulanmış beceriler
 

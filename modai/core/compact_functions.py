@@ -49,6 +49,13 @@ def propose(search, harness, trial, *, ranks=None, draft=None, hints=None):
     if trial["result"] != "passed":
         search.rejected.add(digest)
         return None
+    if search.functions[0].text:
+        rows = trial["functions"]
+        search.state["skill_graph"] = dict(
+            paths=[s.path for s in search.functions], parents=[r["parents"] for r in rows],
+            order=sorted(range(len(rows)), key=lambda i: rows[i]["order"]),
+            reused=[i for i, row in enumerate(rows) if row["reused"]],
+            depth=max(r["depth"] for r in rows))
     if getattr(search, "solver", None) and search.history["learn"]:
         # Retrieval requires both completed delivery and a matching exported patch.
         search.state["function_library"] = recipes
@@ -68,6 +75,7 @@ def result(harness, files, reply):
 def choose(search, harness, limit):
     specs = search.functions
     engine = search.engine
+    inference = getattr(search, "inference", None)
     targets = [s.path for s in specs]
     if (limit < len(specs) or harness.compact_targets != targets
             or synth.discover(harness.workspace, harness.coding_tools.protected,
@@ -81,6 +89,8 @@ def choose(search, harness, limit):
         files = propose(search, harness, trial, ranks=[()] * len(specs), hints=adaptive_solver.library(search))
         trial["reused"] = sum(bool(row.get("reused")) for row in trial["functions"])
         trial["seconds"] = round(time.monotonic() - start, 3)
+        if inference and files:
+            inference.record.update(route="skills" if trial["reused"] == len(specs) else "cpu")
         search.history["trials"].append(trial)
         search.persist()
         check_deadline(harness)
@@ -100,8 +110,7 @@ def choose(search, harness, limit):
         from .transform_solver import MENU
         menus = [MENU] * len(specs)
         options = ", ".join(f"{chr(65+i)} {name}" for i, name in enumerate(MENU))
-        prompts["functions"] = (f"{harness.task}\n{signatures}\nPrioritize one operation group per function. "
-                                f"{options}. One letter each.")
+        prompts["functions"] = f"{harness.task}\n{signatures}\nOne letter per function: {options}."
     calls = 0
     for strategy in (["direct", "functions"] if len(search.plan) == 2 else ["functions"]):
         check_deadline(harness)
@@ -121,6 +130,8 @@ def choose(search, harness, limit):
             if direct or not probe or probe.get("status") != "pending" or probe.get("expected") != budget:
                 raise InferencePaused("Missing adaptive ranking admission")
             probe["status"] = "rejected"
+        if inference:
+            harness.runtime.guard_deadline = inference.end
         slot, previous = engine.store.path, engine.guide
         guide = previous if direct else OperationGuide(previous, menus)
         progress = FunctionProgress(harness.task, search.traces, specs) if direct else None
@@ -140,6 +151,8 @@ def choose(search, harness, limit):
             previous.progress = None
             engine.guide, engine.candidate, engine.store.path = previous, None, slot
         check_deadline(harness)
+        if inference:
+            inference.finish(reply.usage.input_tokens + reply.usage.output_tokens)
         if (reply.stop_reason != "stop" or reply.truncated or reply.thinking or reply.tool_calls or
                 reply.error_code and not (engine.candidate_error and reply.error_code == "EMPTY_VISIBLE_MODEL_RESPONSE")):
             raise InferencePaused("Incomplete Compact function response")

@@ -9,7 +9,7 @@ import re
 
 from . import function_synthesis as synth
 
-MENU = ("json", "clean", "lower", "upper", "lines", "reuse")
+MENU = ("json", "clean", "lower", "upper", "lines", "reuse", "map")
 MAX_DEPTH, MAX_STATES, MAX_STEPS = 4, 512, 4096
 
 
@@ -56,10 +56,16 @@ def operations(spec, solved):
     yield Step("lines", r"'\n'.join(sorted($.splitlines()))", lambda v: "\n".join(sorted(v.splitlines())))
     yield Step("lines", r"'\n'.join(dict.fromkeys($.splitlines()))",
                lambda v: "\n".join(dict.fromkeys(v.splitlines())))
+    multiline = any("\n" in args[0] for args, _ in spec.examples)
     for prev, (plan, identity) in solved.items():
         if prev.name not in spec.params and prev.name not in {spec.name, "json", "dict", "sorted"}:
             yield Step("reuse", f"{prev.name}($)", lambda v, p=plan: transform(p, v),
                        f"from {prev.module} import {prev.name}", identity)
+            if multiline and plan and not any(op.family in {"map", "lines"} for op in plan):
+                # LF/CRLF, preserving Unicode separators inside a JSON string.
+                yield Step("map", rf"'\n'.join({prev.name}(_row) for _row in $.split('\n') if _row.strip())",
+                           lambda v, p=plan: "\n".join(transform(p, x) for x in v.split("\n") if x.strip()),
+                           f"from {prev.module} import {prev.name}", identity)
     try:
         data = [json.loads(args[0]) for args, _ in spec.examples]
     except (ValueError, RecursionError):
@@ -153,6 +159,8 @@ def solve(spec, solved, ranking, hints, tick, stats):
         plan = tuple(table[k] for k in keys)
         if any(op.family == "json" for op in plan[1:]) or digest(render(spec, plan)) != hint.get("source"):
             continue
+        if hint.get("requires") != dependencies(plan, solved):
+            continue
         previous = hint.get("witnesses")
         if isinstance(previous, list):
             witnesses.extend(h for h in previous[:MAX_ROUNDS] if h in rows and h not in witnesses)
@@ -177,28 +185,90 @@ def solve(spec, solved, ranking, hints, tick, stats):
         selected.append(bad)
         witnesses.append(rows[bad])
         stats["counterexamples"] += 1
-    raise ValueError("No bounded text transformation")
+    raise Unsolved("No bounded text transformation")
+
+
+class Unsolved(ValueError):
+    pass
+
+
+def dependencies(plan, solved):
+    from .adaptive_solver import key
+    used = {op.dependency for op in plan if op.dependency}
+    return {key(spec): identity for spec, (_, identity) in solved.items() if identity in used}
+
+
+def next_node(pending, specs, solved, hints, records):
+    """Prefer prior prerequisites, then simple inputs. Never depend on a hint to terminate."""
+    from .adaptive_solver import key
+    available = {key(s) for s in solved}
+    def priority(index):
+        spec = specs[index]
+        matches = hints.get(key(spec))
+        first = matches[0] if matches else None
+        required = first.get("requires") if isinstance(first, dict) else None
+        waiting = isinstance(required, dict) and not required.keys() <= available
+        lines = max(output.count("\n") for _, output in spec.examples)
+        # Prefer one-to-one transforms before operations that drop records.
+        reduces = any(sum(bool(line.strip()) for line in args[0].split("\n")) >
+                      len(output.splitlines()) for args, output in spec.examples)
+        return (waiting, records[index]["deferrals"], bool(lines), bool(lines and reduces), lines, index)
+    return min(pending, key=priority)
+
+
+def share_prefix(spec, plan, solved):
+    """Replace an identical operator prefix with a checked call, never a sample-only match."""
+    if len(plan) < 2:
+        return plan
+    keys = [op.key for op in plan]
+    calls = {op.dependency: op for op in operations(spec, solved) if op.family == "reuse"}
+    for prior, identity in sorted(solved.values(), key=lambda item: -len(item[0])):
+        size = len(prior)
+        if (0 < size < len(plan) and identity in calls and keys[:size] == [op.key for op in prior]):
+            shorter = (calls[identity], *plan[size:])
+            if len(render(spec, shorter)) < len(render(spec, plan)) and failure(spec, shorter) is None:
+                return shorter
+    return plan
 
 
 def build_transforms(specs, tick, records, ranks, hints, recipes):
     from .adaptive_solver import key
     sources, solved = {}, {}
-    for index, spec in enumerate(specs):
+    rows = [dict(domain="text", examples=len(s.examples), steps=0, rounds=0, counterexamples=0,
+                 rejected_hints=0, reused=False, deferrals=0) for s in specs]
+    records.extend(rows)
+    pending = set(range(len(specs)))
+    blocked = set()
+    while pending:
+        tick()
+        if not pending - blocked:
+            raise Unsolved("No bounded text transformation or unresolved dependencies")
+        index = next_node(pending - blocked, specs, solved, hints, rows)
+        spec, stats = specs[index], rows[index]
         if {spec.name, *spec.params} & {"json", "sorted", "dict"}:
             raise ValueError("Shadowed transform helper")
-        stats = dict(domain="text", examples=len(spec.examples), steps=0, rounds=0, counterexamples=0,
-                     rejected_hints=0, reused=False)
-        records.append(stats)
-        plan, witnesses = solve(spec, solved, ranks[index], hints.get(key(spec), ()), tick, stats)
+        try:
+            plan, witnesses = solve(spec, solved, ranks[index], hints.get(key(spec), ()), tick, stats)
+        except Unsolved:
+            blocked.add(index)
+            stats["deferrals"] += 1
+            continue
+        pending.remove(index)
+        blocked.clear()
+        if not stats["reused"]:
+            plan = share_prefix(spec, plan, solved)
         source = render(spec, plan)
         compile(source, spec.path, "exec")
         sources[spec.path] = source
         steps = [op.key for op in plan]
         fingerprint = digest(source)
         solved[spec] = (plan, digest(fingerprint + "".join(steps)))
-        stats.update(checked=True, operations=[op.family for op in plan],
-                     dependencies=len({op.dependency for op in plan if op.dependency}))
+        required = dependencies(plan, solved)
+        parents = [i for i, other in enumerate(specs) if key(other) in required]
+        stats.update(checked=True, operations=[op.family for op in plan], order=len(solved),
+                     dependencies=len(parents), parents=parents,
+                     depth=1 + max((rows[i]["depth"] for i in parents), default=0))
         if recipes is not None:
-            recipes[key(spec)] = dict(schema="text-v1", source=fingerprint, steps=steps,
+            recipes[key(spec)] = dict(schema="text-v1", source=fingerprint, steps=steps, requires=required,
                                       witnesses=list(dict.fromkeys(witnesses))[:6])
     return sources

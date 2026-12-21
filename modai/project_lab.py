@@ -289,7 +289,10 @@ def run_trial(source, out, case, model, env, phase, ctx):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="modai lab", description="Run a historical regression in a disposable Git copy.")
+    if argv[:1] == ["verify"]:
+        from modai.delivery_lab import main as verify
+        return verify(argv[1:])
+    parser = argparse.ArgumentParser(prog="modai lab", description="Replay a historical regression, or run modai lab verify --help to audit a delivery.")
     parser.add_argument("--case", required=True, choices=CASES)
     parser.add_argument("--repo", type=Path, required=True, help="Local full Git clone of the selected upstream")
     parser.add_argument("--gguf", type=Path, required=True)
