@@ -2404,6 +2404,22 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 engine.search.orchestra = getattr(self, "compact_orchestra", False)
             self._save_state(run_dir, state)
             from modai.core.compact_orchestra import reuse_failure
+            budget = None
+            if solver in ("auto", "model") and engine.quality == "adaptive":
+                from modai.core.inference_budget import InferenceBudget
+                budget = engine.search.inference = InferenceBudget(
+                    engine.search, state["task"], self.resource_probe(), getattr(self, "inference_budget", None))
+                row = budget.record
+                self.event("score", f"Estimated ranking cost · {row['forecast_s']}s · "
+                           f"{row['estimate_tokens']} tokens · {row['estimate_read_bytes']/2**30:.1f} GiB reads · "
+                           f"{row['estimate_worker_rss']/2**20:.0f} MiB worker RSS · {row['samples']} samples")
+                self._save_state(run_dir, state)
+
+            def start_worker():
+                end = budget.admit(self.deadline) if budget else self.deadline
+                engine.start(min(end, time.monotonic() + self.settings.model_timeout_seconds))
+                return end
+
             if solver in ("auto", "cpu") and not (engine.quality == "strict" or self.compact_refresh
                                                     or self.compact_restart_after):
                 engine.search.skip_primary = True
@@ -2412,9 +2428,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     def load_writer():
                         from modai.models.readiness import check
                         state["inference_readiness"] = dict(status="paused", phase="admission")
-                        engine.start(min(self.deadline, time.monotonic() + self.settings.model_timeout_seconds))
+                        end = start_worker()
                         check(self.client, self.settings.model, state["inference_readiness"],
-                              self.settings.model_timeout_seconds, deadline=self.deadline, probe=self.resource_probe)
+                              self.settings.model_timeout_seconds, deadline=end, probe=self.resource_probe)
                         engine.writer = True
                         self._save_state(run_dir, state)
                     engine.search.load_writer = load_writer
@@ -2424,15 +2440,17 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 self.event("score", "Compact · matched three rejected drafts, skipping Metal startup")
             else:
                 self.event("score", "Compact · checking memory before Metal startup")
-                engine.start(min(self.deadline, time.monotonic() + self.settings.model_timeout_seconds))
+                start_worker()
             self._save_state(run_dir, state)
-            return self._execute_attempt(run_dir, state, False)
+            return self._execute_attempt(run_dir, state, False,
+                                         readiness_deadline=budget.end if budget else None)
         finally:
             self.client.compact = None
             engine.close()
             self._save_state(run_dir, state)
 
-    def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool, slot: ModelSlot | None = None) -> str:
+    def _execute_attempt(self, run_dir: Path, state: dict[str, Any], resume: bool,
+                         slot: ModelSlot | None = None, *, readiness_deadline: float | None = None) -> str:
         request = state.get("ssd_request")
         rotation = state.get("planner_request")
         if request and (not state.get("offline") or state.get("cloud_allowed") or self.cloud_coder
@@ -2456,7 +2474,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 from modai.models.readiness import check
                 self.event("score", "Strata · checking generation and resource pressure")
                 limits = check(self.client, self.settings.model, state.setdefault("inference_readiness", {}),
-                               self.settings.model_timeout_seconds, deadline=self.deadline, probe=self.resource_probe)
+                               self.settings.model_timeout_seconds,
+                               deadline=self.deadline if readiness_deadline is None else readiness_deadline,
+                               probe=self.resource_probe)
                 if self.client.compact is not None:
                     self.client.compact.writer = True
                 self._save_state(run_dir, state)
@@ -5803,6 +5823,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--compact-candidates", type=int, help="Try 1–3 independently tested Compact proposals")
     parser.add_argument("--compact-refresh", action="store_true", help="Remeasure the advisory Compact coding probe and refresh its local evidence")
     parser.add_argument("--compact-learn", action="store_true", help="Remember scoped checksums and trial outcomes without storing code")
+    parser.add_argument("--inference-budget", type=int, metavar="SECONDS",
+                        help="Gate and bound live Compact adaptive ranking. CPU verification stays independent.")
     parser.add_argument("--adaptive-solver", choices=("auto", "cpu", "model"),
                         help="For Compact functions, try local search first, use only CPU, or require model ranks")
     parser.add_argument("--compact-contracts", metavar="tests/test_file.py",
@@ -5933,7 +5955,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             result = run_diagnostic(args.strata_lab, args.compact_parity, adaptive_ssd=args.compact_ssd)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
-        if args.compact_contracts is not None or args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
+        if args.inference_budget is not None or args.compact_contracts is not None or args.adaptive_solver or args.compact_functions or args.compact_refresh or args.compact_repair or args.compact_synthesize or args.compact_learn or args.compact_grammar or args.compact_ssd or any(x is not None for x in (
                 args.strata_lab, args.compact_create, args.compact_checkpoint, args.compact_restart_after,
                 args.compact_quality, args.compact_candidates, args.compact_handoff, args.compact_orchestra)):
             from modai.core.compact_create import validate
@@ -6406,6 +6428,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         orchestrator.recover_tools = not args.no_recover_tools
         orchestrator.low_memory = args.low_memory
         orchestrator.strata_lab = args.strata_lab
+        orchestrator.inference_budget = args.inference_budget
         orchestrator.adaptive_solver = args.adaptive_solver
         orchestrator.compact_functions = args.compact_functions
         orchestrator.compact_contracts = args.compact_contracts

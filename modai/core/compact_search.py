@@ -17,7 +17,7 @@ from modai.orchestration.scheduler import InferencePaused
 from modai.quality.independent import integrity
 from modai.quality.project import ProjectVerifier
 from modai.tools.coding import CodingTools
-from .compact_create import project
+from .compact_create import project, fresh
 from .compact_repair import category, repair
 from .neural_memory import compact_history, compact_scope
 
@@ -72,8 +72,8 @@ def evaluate(harness, source):
                 raise InferencePaused("Candidate changed protected inputs")
 
         intact()
-        if any(p.exists() or p.is_symlink() or p.parent != root or p.name != name
-               for name in files for p in [root / name]):
+        if any(not fresh(root, name) or ("/" in name and not isinstance(source, dict))
+               for name in files):
             raise InferencePaused("Candidate requires a new source file")
         tools = CodingTools(root, harness.coding_tools.policy, directory / "logs",
                             privacy_profile=harness.privacy_profile)
@@ -132,6 +132,7 @@ def evaluate(harness, source):
 class CandidateSearch:
     orchestra = False
     skip_primary = False
+    inference = None
     functions = None
     solver = None
 

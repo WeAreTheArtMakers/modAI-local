@@ -25,7 +25,7 @@ class Contract:
 
     @property
     def path(self):
-        return self.module + ".py"
+        return self.module.replace(".", "/") + ".py"
 
     @property
     def signature(self):
@@ -35,6 +35,21 @@ class Contract:
 def public(name):
     return bool(name and re.fullmatch("[A-Za-z][A-Za-z0-9_]{0,47}", name)
                 and not keyword.iskeyword(name))
+
+
+def package_module(root, module):
+    parts = (module or "").split(".")
+    if len(parts) != 2 or not all(map(public, parts)):
+        return False
+    package, name = parts
+    if (package in sys.stdlib_module_names or package in {"modai", "tests", "pytest", "setup"}
+            or name in {"conftest", "setup"} or name.startswith("test_")):
+        return False
+    directory = root / package
+    marker = directory / "__init__.py"
+    return (directory.is_dir() and not directory.is_symlink() and marker.is_file()
+            and not marker.is_symlink() and not (directory / name).exists()
+            and not (directory / name).is_symlink())
 
 
 def integer(node):
@@ -74,7 +89,8 @@ def discover(root, protected, contracts=None):
             raise ValueError("Unreadable Compact test contract") from exc
         imports = {}
         for node in tree.body:
-            if isinstance(node, ast.ImportFrom) and not node.level and public(node.module):
+            if isinstance(node, ast.ImportFrom) and not node.level and (
+                    public(node.module) or contracts and package_module(root, node.module)):
                 for alias in node.names:
                     if alias.asname is None and public(alias.name):
                         if imports.setdefault(alias.name, node.module) != node.module:
@@ -95,7 +111,7 @@ def discover(root, protected, contracts=None):
                 if (call.args or not 1 <= len(params) <= 4 or not all(map(public, params))
                         or len(set(params)) != len(params) or module in sys.stdlib_module_names
                         or module in {"conftest", "pytest", "modai", "setup"} or module.startswith("test_")):
-                    raise ValueError("Expected flat Python modules and one to four named arguments")
+                    raise ValueError("Expected Python modules and one to four named arguments")
                 owner, names, cases = entries.setdefault(name, (module, params, {}))
                 if name in params or module != owner or set(params) != set(names):
                     raise ValueError("Inconsistent function signature")

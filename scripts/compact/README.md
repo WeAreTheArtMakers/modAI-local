@@ -1,4 +1,6 @@
-# Adaptive Model Readiness and Qwen4 · MODAI 6.30 Metal lab
+# Adaptive Inference Budget and Qwen4 · MODAI 6.31 Metal lab
+
+See the [NDJSON exercise](https://github.com/WeAreTheArtMakers/modAI-local/blob/v6.31.0/scripts/lab/ndjson/README.md) for a full command. Add `--inference-budget SECONDS` to a single-candidate adaptive ranking run to control worker admission. The estimate uses matching verified project runs when available. Zero permits CPU search in auto mode. Mandatory model mode pauses if it cannot fit. Project tests have their own timeouts.
 
 This source-only lab targets one Qwen4-35B-A3B Compact v3 configuration. A normal MODAI installation uses the existing Strata HTTP service. Only a separately built lab engine changes how expert data is read. Keep it separate from working installations. This build accepts one text-only slot with optional constrained greedy decoding and up to 2,048 tokens. It has no speculative decoding, tool grammar, batching, or numerical parity certification. Do not expose it to a network or use it unattended.
 
