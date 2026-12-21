@@ -237,6 +237,11 @@ class CompactEngine:
         self.send("RESUME")
 
     def generate(self, messages, limit):
+        if getattr(self, "quality", None) == "adaptive" and self.writer:
+            from .operation_guide import OperationGuide
+            if (self.candidate != "synthesis" or not self.store or not isinstance(self.guide, OperationGuide)
+                    or limit != len(self.guide.menus)):
+                raise InferencePaused("Adaptive readiness only admits verified operation rankings")
         if (len(messages) != 1 or messages[0].get("role") != "user"
                 or any(mark in messages[0]["content"] for mark in ("<|", "<think", "</think", "<tool_call"))):
             raise ValueError("Compact creation expects one plain user message")

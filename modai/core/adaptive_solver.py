@@ -10,7 +10,8 @@ from pathlib import Path
 from . import function_synthesis as synth
 
 
-VERSION = hashlib.sha256(Path(__file__).read_bytes() + Path(synth.__file__).read_bytes()).hexdigest()
+VERSION = hashlib.sha256(Path(__file__).read_bytes() + Path(synth.__file__).read_bytes()
+                         + Path(__file__).with_name("transform_solver.py").read_bytes()).hexdigest()
 MAX_ROUNDS = 6
 
 
@@ -64,13 +65,20 @@ def library(search):
                     or previous["compact_experience"]["learn"] is not True):
                 continue
             patch = path.parent / "changes.patch"
-            if (patch.is_symlink() or not patch.is_file() or patch.stat().st_size > 1 << 20
-                    or hashlib.sha256(patch.read_bytes()).hexdigest() != delivery["sha256"]):
+            if patch.is_symlink() or not patch.is_file() or patch.stat().st_size > 1 << 20:
+                continue
+            export = patch.read_bytes()
+            if hashlib.sha256(export).hexdigest() != delivery["sha256"]:
                 continue
             for spec in search.functions:
                 name = key(spec)
                 if name in previous["function_library"] and len(hints.get(name, [])) < 3:
-                    hints.setdefault(name, []).append(previous["function_library"][name])
+                    item = previous["function_library"][name]
+                    if spec.text:
+                        from .transform_solver import delivered
+                        if not delivered(spec, item, export):
+                            continue
+                    hints.setdefault(name, []).append(item)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             continue
     return hints

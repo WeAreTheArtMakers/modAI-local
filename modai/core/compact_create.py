@@ -13,6 +13,12 @@ def validate(args):
     solver = getattr(args, "adaptive_solver", None)
     if solver and not functions:
         raise ValueError("--adaptive-solver requires --compact-functions")
+    contracts = getattr(args, "compact_contracts", None)
+    if contracts is not None and (not functions or not contracts):
+        raise ValueError("--compact-contracts requires --compact-functions and a protected test path")
+    if args.compact_quality == "adaptive" and (
+            solver not in ("model", "auto") or args.compact_candidates != 1 or args.compact_restart_after):
+        raise ValueError("Adaptive readiness requires one ranked candidate with --adaptive-solver model or auto")
     cpu = solver == "cpu"
     if cpu:
         if (args.strata_lab or args.compact_checkpoint or args.compact_quality or args.compact_restart_after

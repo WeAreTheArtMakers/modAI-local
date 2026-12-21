@@ -70,7 +70,8 @@ def choose(search, harness, limit):
     engine = search.engine
     targets = [s.path for s in specs]
     if (limit < len(specs) or harness.compact_targets != targets
-            or synth.discover(harness.workspace, harness.coding_tools.protected) != specs):
+            or synth.discover(harness.workspace, harness.coding_tools.protected,
+                              getattr(search, "state", {}).get("compact_contracts")) != specs):
         raise InferencePaused("Changed Compact function contract or insufficient budget")
     solver = getattr(search, "solver", None)
     if solver in ("auto", "cpu") and search.skip_primary:
@@ -95,6 +96,12 @@ def choose(search, harness, limit):
                          f"expression using + - * // % or earlier functions. No imports.\n{signatures}",
                "functions": f"{harness.task}\n{signatures}\nSelect the outer operation for each function in order. "
                             "A add, B subtract, C multiply, D floor divide, E remainder. One letter each."}
+    if specs[0].text:
+        from .transform_solver import MENU
+        menus = [MENU] * len(specs)
+        options = ", ".join(f"{chr(65+i)} {name}" for i, name in enumerate(MENU))
+        prompts["functions"] = (f"{harness.task}\n{signatures}\nPrioritize one operation group per function. "
+                                f"{options}. One letter each.")
     calls = 0
     for strategy in (["direct", "functions"] if len(search.plan) == 2 else ["functions"]):
         check_deadline(harness)
@@ -109,6 +116,11 @@ def choose(search, harness, limit):
             search.persist()
             engine.event("score", "Compact · skipped an identical rejected function prompt")
             continue
+        probe = getattr(search, "state", {}).get("inference_readiness", {}).get("ranking_probe")
+        if getattr(engine, "quality", None) == "adaptive":
+            if direct or not probe or probe.get("status") != "pending" or probe.get("expected") != budget:
+                raise InferencePaused("Missing adaptive ranking admission")
+            probe["status"] = "rejected"
         slot, previous = engine.store.path, engine.guide
         guide = previous if direct else OperationGuide(previous, menus)
         progress = FunctionProgress(harness.task, search.traces, specs) if direct else None
@@ -139,6 +151,8 @@ def choose(search, harness, limit):
         elif not engine.candidate_error and reply.content.strip() and (direct or guide.confirmed):
             if not direct:
                 trial.update(proposal=guide.choices, ranks=guide.ranks)
+                if probe:
+                    probe.update(status="verified", echoed=len(guide.ids))
             files = propose(search, harness, trial, ranks=None if direct else guide.ranks,
                             draft=reply.content if direct else None, hints={} if solver else None)
         trial["seconds"] = round(time.monotonic() - start, 3)
