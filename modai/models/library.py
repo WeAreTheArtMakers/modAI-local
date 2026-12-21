@@ -14,7 +14,7 @@ from modai.security import secure_atomic_text
 
 SHARD = re.compile(r"(.+)-(\d+)-of-(\d+)\.gguf$", re.I)
 SKIP = {"node_modules", "__pycache__", "venv", "Library", "Trash", "Applications"}
-AUTO = ("Downloads", "Models", ".lmstudio/models", ".cache/lm-studio/models",
+AUTO = ("Downloads", "Models", "MODAI/Models", ".modai/models", ".lmstudio/models", ".cache/lm-studio/models",
         ".local/share/modai/models", "Documents/Models", "Desktop/Models", ".cache/huggingface/hub")
 
 
@@ -50,6 +50,11 @@ def read():
         if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("path"), str)
                                                and Path(r["path"]).is_absolute() for r in rows):
             raise ValueError("Invalid model references")
+        aliases = data.get("aliases", {})
+        if not isinstance(aliases, dict) or not all(
+                re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", key)
+                and any(r["path"] == value for r in rows) for key, value in aliases.items()):
+            raise ValueError("Invalid model aliases")
         return data
     except FileNotFoundError:
         return {"version": 1, "recent": []}
@@ -122,11 +127,27 @@ def _validated(path, *, confirm=False):
     return reference(path)
 
 
-def pin(path, *, confirm=False):
+def pin(path, *, confirm=False, alias=None):
     item = _validated(path, confirm=confirm)
 
     def update(data):
-        data["recent"] = [item] + [r for r in data["recent"] if r["path"] != item["path"]][:63]
+        aliases = data.setdefault("aliases", {})
+        if alias is not None:
+            name = alias.lower()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name):
+                raise ValueError("Choose a short name with letters, numbers, dashes or underscores")
+            if name in aliases and aliases[name] != item["path"]:
+                raise ValueError("Alias already in use. Forget the previous reference first.")
+            aliases.update({name: item["path"]})
+        rows = [item] + [r for r in data["recent"] if r["path"] != item["path"]]
+        if len(rows) > 64:
+            for pos in range(len(rows)-1, 0, -1):
+                if rows[pos]["path"] not in aliases.values():
+                    rows.pop(pos)
+                    break
+            else:
+                raise ValueError("All 64 references have aliases. Forget one before adding a model.")
+        data["recent"] = rows
     change(update)
     return Path(item["path"])
 
@@ -193,6 +214,7 @@ def reconnect(old, new):
                 or reference(Path(item["path"])) != item):
             raise ValueError("Expected a missing saved model and the same files on the original volume")
         data["recent"] = [item] + [r for r in rows if r["path"] not in (key, item["path"])]
+        data["aliases"] = {k: item["path"] if v == key else v for k, v in data.get("aliases", {}).items()}
     change(update)
     return Path(item["path"])
 
@@ -203,6 +225,7 @@ def forget(path):
         if not any(r["path"] == key for r in data["recent"]):
             raise ValueError("No saved reference for this path")
         data["recent"] = [r for r in data["recent"] if r["path"] != key]
+        data["aliases"] = {k: v for k,v in data.get("aliases", {}).items() if v != key}
     change(update)
 
 
@@ -211,6 +234,17 @@ def roots():
     paths = storage.registered_roots()
     paths.extend(Path(p).expanduser() for p in os.getenv("MODAI_GGUF_DIR", "").split(os.pathsep) if p)
     paths.extend(Path.home() / suffix for suffix in AUTO)
+    # Only conventional opt-in locations. Never recurse over a whole disk.
+    if sys.platform == "darwin":
+        try:
+            for mount in Path("/Volumes").iterdir():
+                if not mount.is_symlink():
+                    for suffix in ("MODAI/Models", "Models"):
+                        folder = mount / suffix
+                        if not folder.parent.is_symlink():
+                            paths.append(folder)
+        except OSError:
+            pass
     return list(dict.fromkeys(paths))
 
 
@@ -312,7 +346,10 @@ def detail(row, lang="en"):
     if path.is_relative_to(Path.home()):
         where = "~/" + str(path.parent.relative_to(Path.home()))
     recent = ("kayıtlı" if lang == "tr" else "saved") if saved else ""
-    return " · ".join(v for v in ("llama.cpp", recent, f"{size/1e9:.2f} GB",
+    aliases = ""
+    if saved:
+        aliases = ", ".join("@" + k for k,v in read().get("aliases", {}).items() if v == str(path))
+    return " · ".join(v for v in ("llama.cpp", aliases, recent, f"{size/1e9:.2f} GB",
                                    f"{count} {parts_text}" if parts_text else "", where) if v)
 
 

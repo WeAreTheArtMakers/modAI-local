@@ -114,6 +114,13 @@ def model_path(query):
     """Resolve one registered model without contacting providers or selecting a fuzzy winner."""
     from .library import inventory
     from .llamacpp import PREFIX
+    if query.startswith("@"):
+        from .library import read
+        from .llamacpp import identifier
+        saved = read().get("aliases", {}).get(query[1:].lower())
+        if not saved:
+            raise ValueError("Unknown GGUF alias. See modai storage list")
+        return identifier(saved).removeprefix(PREFIX)
 
     matches = sorted({name.removeprefix(PREFIX) for name, *_ in inventory()
                       if _normalize(query) in _normalize(Path(name).name)})
@@ -221,7 +228,10 @@ def main(argv):
     for verb, doc in (("pin", "Keep a GGUF reference without copying weights"),
                       ("forget", "Remove a saved reference only"),
                       ("compact", "Register a trusted Strata Compact lab for lab repair --library")):
-        actions.add_parser(verb, help=doc).add_argument("file", type=Path)
+        command = actions.add_parser(verb, help=doc)
+        command.add_argument("file", type=Path)
+        if verb == "pin":
+            command.add_argument("--as", dest="alias", help="Name this reference for --gguf @NAME")
     args = parser.parse_args(argv)
     try:
         if args.action == "inspect":
@@ -264,7 +274,7 @@ def main(argv):
             print(library.reconnect(args.old, args.new))
             return 0
         if args.action == "pin":
-            print(library.pin(args.file, confirm=True))
+            print(library.pin(args.file, confirm=True, alias=args.alias))
             return 0
         if args.action == "forget":
             library.forget(args.file)
@@ -296,6 +306,9 @@ def main(argv):
                 except (OSError, ValueError):
                     continue
         print("GGUF · modai storage add FOLDER · modai storage copy FILE VOLUME · modai storage path NAME")
+        print("MODAI ·", Path.home()/".local/share/modai/models")
+        for ref, size, count, saved in library.inventory():
+            print(f"{ref} · {library.detail((ref, size, count, saved))}")
         for path, status, volume in libraries():
             print(f"{status} · {path}")
         return 0

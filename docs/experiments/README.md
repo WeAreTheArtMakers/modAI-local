@@ -1,5 +1,7 @@
 # MODAI Local · 12–21 Aralık 2026 deney raporu
 
+[6.38 · DeepSeek, SSD uzman önbelleği ve KV kurtarma](residency638.md)
+
 [6.37 · DeepSeek, uzman erişimi ve oturum kurtarma](expert-learning.md)
 
 [6.36 geliştirme sürümü · DeepSeek, taşınabilir kitaplık ve onarım maliyeti](deepseek-memory.md)

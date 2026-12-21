@@ -129,6 +129,11 @@ int main() {
     p.learn(-1, {4}, 1, 1);
     p.learn(1, {22}, 1, 1);
     assert(p.factor(-1)==1 && p.factor(100)==1);
+    assert(p.window(1)==1);
+    for (int i=0; i<12; i++) p.learn(1, {1,4}, 0, 1);
+    assert(p.window(1)==8 && p.window(0)==1 && p.factor(14)<0.1);
+    for (int i=0; i<16; i++) p.learn(1, {7,8}, 2, 1);
+    assert(p.window(1)==1 && p.factor(14)==1);
 }
 ''')
     includes = Path(__file__).resolve().parents[1]/"scripts"/"predictive"

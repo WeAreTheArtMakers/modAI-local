@@ -25,7 +25,12 @@ def instrument(path):
         ("        if (!uploads.empty()) {", ahead + "\n        if (!uploads.empty()) {"),
         ("struct moe_cache_lru {", header + "\nstruct moe_cache_lru {\n    modai_predictor policy;"),
         ("this->n_expert = n_expert;", "this->n_expert = n_expert;\n        policy.init(n_layer, n_expert);"),
-        ("std::ldexp((double) age, -c);", "std::ldexp((double) age, -c) * policy.factor(key);"),
+        ("std::ldexp((double) age, -c);", "std::ldexp((double) age + (policy.experts ? 1 : 0), -c) * policy.factor(key);"),
+        ("            const int32_t s = candidate(c, il);", """            int remaining = policy.window(il);
+            for (int32_t s = candidate(c, il); s >= 0 && remaining > 0; s = next[s]) {
+            --remaining;
+            if (is_selected(il, key_of[s])) continue;"""),
+        ("                res_score = score;", "                res_score = score;\n            }"),
         ("clock[il] += n_tokens;", "policy.learn(il, uniq, (int) n_hit, (int) n_tokens);\n        clock[il] += n_tokens;"),
         ("bool in_graph = trace == nullptr", "bool in_graph = !modai_predictor::enabled() && trace == nullptr"),
     ]:
@@ -38,6 +43,7 @@ def instrument(path):
     guarded = """    if (ml.use_mmap && !use_mlock && getenv("MODAI_MOE_PREDICT") &&
             getenv("LLAMA_MOE_CACHE_DIRECT_IO")) {
         prefetch = false;
+        LLAMA_LOG_INFO("MODAI: adaptive residency v1\\n");
         LLAMA_LOG_INFO("MODAI: demand-paged mmap with direct expert I/O requested\\n");
     }
 """

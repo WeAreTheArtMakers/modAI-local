@@ -89,10 +89,14 @@ def boundary_feedback(examples, hints):
         notes.append("Check each value against the stated range before computing. Negative integers parse successfully.")
     if failed:
         notes.append("Print errors to standard output. Never use sys.stderr.")
+    valid = [r for i, r in enumerate(examples, 1) if f"example {i}" in hints and not r["exit"]]
+    if valid and all(any(any(c.isspace() for c in arg) for arg in r["args"]) for r in valid):
+        notes.append("All failing valid inputs contain whitespace inside an argument. "
+                     "Check each argument for internal whitespace before combining the results.")
     return " ".join(notes)
 
 
-def prompt(spec, hints, *, retry=0):
+def prompt(spec, hints, *, retry=0, compact=False):
     name = spec["target"]
     if spec["kind"] == "argv":
         task = f"Write one Python file {name} using only the standard library. {spec['task']}"
@@ -143,6 +147,8 @@ def prompt(spec, hints, *, retry=0):
                 task += "\n" + boundary_feedback(spec["examples"], hints)
     if spec["kind"] == "file-digest":
         return task + "\nNo functions, no markdown, no assert, no explanations. Only code."
+    if compact and not hints:
+        return task + "\nShort top-level Python only. No functions, comments, markdown or prose."
     return task + "\nNo markdown or explanations. Only the complete code."
 
 
@@ -252,6 +258,7 @@ def check(program, spec, deadline):
         baseline = snapshot(folder)
         script = program.read_bytes()
         failed = []
+        diagnostics = {}
         for row in cases:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -275,4 +282,10 @@ def check(program, spec, deadline):
                 or result.stderr.strip()
             ):
                 failed.append(row.name)
-        return dict(total=len(cases), passed=len(cases) - len(failed), failed=failed)
+                if spec["kind"] == "argv":
+                    from .execution_repair import diagnose
+                    diagnostics[row.name] = diagnose(result, row)
+        checks = dict(total=len(cases), passed=len(cases) - len(failed), failed=failed)
+        if diagnostics:
+            checks["diagnostics"] = diagnostics
+        return checks

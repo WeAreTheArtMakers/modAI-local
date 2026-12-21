@@ -297,6 +297,7 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
             info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
             if info["architecture"] == "deepseek2":
                 info["prefill_policy"] = lite_admission(info)
+                info["predictive_prefill"] = lite_admission(info, LEARNING_UBATCH)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             error = str(exc)[:250]
     if error:

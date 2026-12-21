@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -60,6 +61,27 @@ def branch(root):
     return name
 
 
+def contributors(repo):
+    """Read the same statistics as the graph including credited co-authors."""
+    if not re.fullmatch(r"[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+", repo):
+        raise ValueError("Use OWNER/REPO")
+    result = subprocess.run(["gh", "api", f"repos/{repo}/stats/contributors"],
+                            stdout=subprocess.PIPE, check=True, text=True, timeout=20)
+    rows = json.loads(result.stdout or "{}")
+    print(f"https://github.com/{repo}/graphs/contributors")
+    if not isinstance(rows, list):
+        print("Statistics pending. Retry after GitHub finishes computing them.")
+        return 2
+    for row in rows:
+        author = (row.get("author") or {}) if isinstance(row, dict) else {}
+        if (isinstance(author, dict) and author.get("login") == BOT
+                and author.get("id") == 371922123 and author.get("type") == "Bot"):
+            print(f"{BOT} · {row['total']} · {author.get('avatar_url')}")
+            return 0
+    print("MODAI has not appeared in these contributor statistics yet.")
+    return 1
+
+
 def main(argv, workspace):
     parser = argparse.ArgumentParser(prog="modai github", description="Publish explicitly staged work with MODAI attribution.")
     actions = parser.add_subparsers(dest="action", required=True)
@@ -72,11 +94,15 @@ def main(argv, workspace):
     pr.add_argument("--title", required=True)
     pr.add_argument("--body", default="")
     actions.add_parser("identity", help="Show the co-author and pull request footer")
+    stats = actions.add_parser("contributors", help="Check MODAI in the public GitHub contributors graph")
+    stats.add_argument("--repo", required=True, metavar="OWNER/REPO")
     args = parser.parse_args(argv)
     root = Path(workspace)
     try:
         if args.action == "identity":
             print(TRAILER, BADGE, sep="\n")
+        elif args.action == "contributors":
+            return contributors(args.repo)
         elif args.action == "commit":
             print(commit(root, args.message))
         elif args.action == "push":
