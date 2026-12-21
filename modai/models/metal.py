@@ -48,7 +48,7 @@ def idle_cpu():
 
 def wait_for_room(
     deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0,
-    continuous=False, wait_until_deadline=False, eco=False,
+    continuous=False, wait_until_deadline=False, eco=False, bounded_prefill=False,
 ):
     start = clock()
     end = deadline if wait_until_deadline else min(start + 360, deadline)
@@ -64,6 +64,10 @@ def wait_for_room(
             snap = probe(sample_swap=True)
             status = f"{snap.free_percent}% free, {snap.swapout_pages_per_second} swap pages/s"
             minimum = 35 if busy or eco else 25
+            if bounded_prefill and continuous and eco and not busy and size and snap.total_bytes:
+                # A two-token direct-I/O microbatch gets a separate 2 GiB
+                # system reserve. Keep the idle, swap, heat and load gates.
+                minimum = max(30, (100 * (size + (2 << 30)) + snap.total_bytes - 1) // snap.total_bytes)
             if size and snap.total_bytes:
                 # A rolling percentage is only a preflight signal. Check measured
                 # paging as well and keep observing the process after launch.
@@ -220,6 +224,19 @@ class ResidentGGUF:
         self.stage = "load"
         self.watcher = None
 
+    def enable_learning(self):
+        from modai.models.gguf_info import lite_admission, LEARNING_UBATCH
+        info = self.receipt["ssd"]
+        if not self.client.expert_cache_mib:
+            raise ValueError("Expert learning needs a nonzero SSD expert cache")
+        self.client.predictive = True
+        if info["architecture"] == "deepseek2":
+            policy = info["prefill_policy"] = lite_admission(info, LEARNING_UBATCH)
+            self.preflight_bytes = policy["admission_mib"] << 20
+        self.key = hashlib.sha256((self.key + ":learn-v2:" + str(LEARNING_UBATCH)).encode()).hexdigest()
+        self.cache = self.cache.with_name(self.key + ".json")
+        self.receipt["key"] = self.key
+
     def _cool(self, proc):
         return cool_owned_server(proc, stop=self.stop, deadline=self.deadline,
                                  receipt=self.receipt, stage=self.stage)
@@ -268,7 +285,10 @@ class ResidentGGUF:
                 report=lambda message: print(message, flush=True),
                 size=self.preflight_bytes,
                 continuous=self.client.ssd_profile,
+                wait_until_deadline=getattr(self, "wait_until_deadline", False),
                 eco=getattr(self.client, "ssd_architecture", "") == "deepseek2",
+                bounded_prefill=getattr(self.client, "predictive", False) is True
+                and self.receipt.get("ssd", {}).get("prefill_policy", {}).get("ubatch") == 2,
             )
         finally:
             self.receipt["wait_s"] = round(time.monotonic() - started, 3)
@@ -282,6 +302,10 @@ class ResidentGGUF:
             info = self.client.stats
             if not info.get("metal_detected") or not info.get("layers_offloaded"):
                 raise InferencePaused("The local server did not confirm Metal GPU offload")
+            if self.client.predictive and not all(info.get(k) for k in (
+                "direct_io_confirmed", "predictive_active", "demand_paged"
+            )):
+                raise ValueError("Use the MODAI predictive llama.cpp build with direct expert I/O")
             return self
         except BaseException:
             self.close()
@@ -294,6 +318,8 @@ class ResidentGGUF:
         if self.watcher:
             self.watcher.join(timeout=4)
         self.client.close()
+        if getattr(self.client, "predictive", False):
+            self.receipt["expert_learning"] = dict(self.client.prediction)
 
     def __exit__(self, *_):
         self.close()

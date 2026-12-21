@@ -48,15 +48,39 @@ def delivery_cost(state, hardware=None):
         if isinstance(guard, dict):
             for key in ("sampled_peak_rss", "child_read_bytes", "sampled_peak_swap_pages_s"):
                 costs[key] = measured(guard.get(key))
+        # Native counts describe routes, not bytes actually transferred by macOS.
+        trace = state.get("prediction")
+        if isinstance(trace, dict) and trace.get("active") is True:
+            routes, hits = trace.get("routes"), trace.get("cache_hits")
+            if (isinstance(routes, int) and not isinstance(routes, bool)
+                    and isinstance(hits, int) and not isinstance(hits, bool)
+                    and 0 <= hits <= routes <= 10**12 and routes):
+                costs["uncached_routes"] = routes - hits
+                costs["expert_routes"] = routes
         costs["interventions"] = measured(state.get("interventions"))
     return costs
 
 
 def per_delivery(costs, wins):
-    if not costs or type(wins) is not int or wins <= 0:
+    if not costs or not isinstance(wins, int) or isinstance(wins, bool) or wins <= 0:
         return {}
     return {k: round(sum(row[k] for row in costs) / wins, 6)
             for k in costs[0] if all(row.get(k) is not None for row in costs)}
+
+
+def local_evidence(points):
+    """Recent same-host tails and cache burden. Absence of telemetry stays unknown."""
+    if len(points) < 2:
+        return {}
+    result = {}
+    for metric in ("sampled_peak_swap_pages_s", "sampled_peak_rss", "child_read_bytes", "seconds"):
+        values = [cost.get(metric) for _, _, cost in points]
+        if all(value is not None for value in values):
+            result["p90_" + metric] = sorted(values)[math.ceil(.9 * len(values)) - 1]
+    if all("expert_routes" in c for _, _, c in points):
+        total = sum(c["expert_routes"] for _, _, c in points)
+        result["expert_miss_ratio"] = round(sum(c["uncached_routes"] for _, _, c in points) / total, 6)
+    return result
 
 
 class ProjectExperience:
@@ -196,6 +220,7 @@ class ProjectExperience:
                         score=round((wins + 1) / (len(points) + 2), 6),
                         median_non_delivery_seconds=median(times) if times else None,
                         per_delivery=per_delivery([p[2] for p in points], wins),
+                        resource_history={} if self.cloud else local_evidence(points),
                     )
                 )
             # Use an axis only if every competing writer with equal support
@@ -208,8 +233,17 @@ class ProjectExperience:
                     return ()
                 peers = [p for p in rows_snapshot if (p["passed"], p["attempts"]) ==
                          (row["passed"], row["attempts"])]
-                return tuple(row["per_delivery"][key] for key in axes
-                             if all(key in p["per_delivery"] for p in peers))
+                costs = tuple(row["per_delivery"][key] for key in axes
+                              if all(key in p["per_delivery"] for p in peers))
+                if self.cloud:
+                    return costs
+                # Lower tail risk inside an equal-quality, equal-support cohort.
+                # Cache miss ratios cannot compare experts of unequal sizes.
+                priority = ("p90_sampled_peak_swap_pages_s", "p90_sampled_peak_rss",
+                            "p90_child_read_bytes", "p90_seconds")
+                tail = tuple(row["resource_history"][key] for key in priority
+                             if all(key in p["resource_history"] for p in peers))
+                return tail + costs
             rows_snapshot = tuple(rows)
             rows.sort(
                 key=lambda r: (

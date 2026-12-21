@@ -7,6 +7,10 @@ struct modai_predictor {
     std::vector<bucket> history;
     std::vector<int> previous;
     std::vector<unsigned char> likely;
+    // A second, bounded sketch learns co-activation even when the leading
+    // expert changes. Suggestions never change routing or cache slot count.
+    std::vector<std::array<follower, 2>> peers;
+    std::vector<int> suggested, scores, observed, correct;
     int experts = 0;
     static bool enabled() {
         static const bool on = std::getenv("MODAI_MOE_PREDICT") != nullptr;
@@ -18,6 +22,11 @@ struct modai_predictor {
         previous.assign(layers, -1);
         history.resize(size_t(layers)*width);
         likely.resize(history.size());
+        peers.resize(history.size());
+        suggested.assign(layers, -1);
+        scores.assign(layers, 0);
+        observed.assign(layers, 0);
+        correct.assign(layers, 0);
         report(0, 0, 0, 0, 0);
     }
     // Only aggregate counts go to the private directory of this server.
@@ -38,12 +47,14 @@ struct modai_predictor {
         }
     }
     void learn(int layer, const std::vector<int32_t> & selected, int hits, int tokens) {
-        if (!experts || selected.empty()) return;
+        if (!experts || layer < 0 || layer >= (int)previous.size() || selected.empty()) return;
+        for (int id : selected) if (id < 0 || id >= experts) return;
         const int base = layer * experts;
         int & anchor = previous[layer];
         if (tokens != 1) {
             std::fill_n(likely.begin() + base, experts, 0);
             anchor = -1;
+            suggested[layer] = -1;
             return;
         }
         int guesses = 0, matches = 0;
@@ -68,6 +79,40 @@ struct modai_predictor {
                 }
             }
         }
+        if (guesses) {
+            observed[layer] += guesses;
+            correct[layer] += matches;
+            if (observed[layer] >= 64) {
+                observed[layer] /= 2;
+                correct[layer] /= 2;
+            }
+        }
+        // Include the last suggested co-activation in the rolling feedback.
+        if (suggested[layer] >= 0) {
+            scores[layer] = scores[layer] * 7 / 8 +
+                (std::find(selected.begin(), selected.end(), suggested[layer]) != selected.end() ? 8 : -4);
+            scores[layer] = std::max(-32, scores[layer]);
+        }
+        suggested[layer] = -1;
+        int best = 15;
+        if (selected.size() <= 16) for (int a : selected) {
+            auto & pair = peers[base + a];
+            for (auto & v : pair) {
+                if (v.id < 0) continue;
+                v.count = v.count * 7 / 8;
+                if (std::find(selected.begin(), selected.end(), v.id) != selected.end())
+                    v.count += 8;
+                else if (v.count > best) {
+                    best = v.count;
+                    suggested[layer] = v.id;
+                }
+            }
+            for (int b : selected) {
+                if (a == b || pair[0].id == b || pair[1].id == b) continue;
+                auto & weak = pair[pair[0].count > pair[1].count];
+                if (weak.count < 6) weak = {b, 8};
+            }
+        }
         anchor = selected.front();
         for (auto v : history[base + anchor])
             if (v.count >= 15) likely[base + v.id] = 1;
@@ -78,7 +123,10 @@ struct modai_predictor {
         return hints;
     }
     int ahead(int layer, const int32_t * slots, int n_slots) const {
-        if (!experts || previous[layer] < 0) return -1;
+        if (!experts || layer < 0 || layer >= (int)previous.size() || !slots || previous[layer] < 0) return -1;
+        int peer = suggested[layer];
+        if (peer >= 0 && scores[layer] >= 12 && slots[peer] >= n_slots) return peer;
+        if (observed[layer] >= 16 && 3 * correct[layer] < observed[layer]) return -1;
         int best = -1, threshold = 31;
         for (auto v : history[layer * experts + previous[layer]]) {
             if (v.count > threshold && slots[v.id] >= n_slots) {
@@ -89,6 +137,9 @@ struct modai_predictor {
         return best;
     }
     double factor(int key) const {
-        return experts && likely[key] ? 0.25 : 1.0;
+        if (!experts || key < 0 || key >= (int)likely.size()) return 1.0;
+        const int layer = key / experts;
+        if (scores[layer] >= 12 && suggested[layer] == key % experts) return 0.5;
+        return likely[key] && (observed[layer] < 16 || 3*correct[layer] >= observed[layer]) ? 0.25 : 1.0;
     }
 };

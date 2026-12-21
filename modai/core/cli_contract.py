@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from datetime import datetime
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import time
 
 from modai.models.metal import ResidentGGUF
+from modai.orchestration.scheduler import InferencePaused
+from modai.core.cli_continuity import checkpoint, recover
 from modai.security import redact, secure_atomic_text
 
 
@@ -49,6 +52,9 @@ def dispatch(args, defaults, runs):
                 "cycles",
                 "no_project_memory",
                 "low_memory",
+                "predictive_cache",
+                "resume",
+                "resume_automatically",
             }
         )
     if any(v != getattr(defaults, k) for k, v in vars(args).items() if k not in common):
@@ -58,7 +64,14 @@ def dispatch(args, defaults, runs):
     if not (0.1 <= hours <= 168 and 60 <= timeout <= 3600 and 1 <= args.cycles <= 12):
         raise ValueError("Check --max-hours, --model-timeout and --cycles")
     ctx = args.context_size if args.context_size is not None else 1024
-    session = ResidentGGUF(args.gguf, ctx, time.monotonic() + hours * 3600, timeout=timeout, ssd=args.ssd, cache_mib=args.expert_cache_mib)
+    deadline = time.monotonic() + hours * 3600
+    def make_session():
+        session = ResidentGGUF(args.gguf, ctx, deadline, timeout=timeout, ssd=args.ssd, cache_mib=args.expert_cache_mib)
+        session.wait_until_deadline = args.resume_automatically
+        if args.predictive_cache:
+            session.enable_learning()
+        return session
+    session = make_session()
     if args.calibrate:
         print(f"Metal · {Path(args.gguf).name} · ctx {ctx} · checking capacity", flush=True)
         try:
@@ -67,7 +80,19 @@ def dispatch(args, defaults, runs):
         finally:
             print(json.dumps(session.receipt, indent=2))
         return 0
-    return execute(args, runs, session)
+    prior = args.resume
+    for retry in range(3):
+        try:
+            return execute(args, runs, session, prior=prior)
+        except InferencePaused as exc:
+            previous = getattr(exc, "cli_run", None)
+            if (not args.resume_automatically or not previous or retry == 2
+                    or "pressure" not in str(exc) or deadline - time.monotonic() < 90):
+                raise
+            prior = previous
+            print(f"CLI · pressure pause · {prior} · rechecking capacity", flush=True)
+            time.sleep(8 * (retry + 1))
+            session = make_session()
 
 
 def candidate(raw, target, diagnostics=None, *, stopped=False):
@@ -104,7 +129,7 @@ def candidate(raw, target, diagnostics=None, *, stopped=False):
     return text.strip() + "\n" if tree.body else None
 
 
-def execute(args, runs, session):
+def execute(args, runs, session, *, prior=None):
     import hashlib
     import sys
     import tempfile
@@ -178,20 +203,23 @@ def execute(args, runs, session):
             known = memory.cli_rejections([*labels, "complete Python syntax"])
         hints = next(iter(known.values()), [])
         state["remembered_failures"] = len(known)
-        with session:
-            session.calibrate()
-            print(
-                "Metal ·",
-                session.receipt["calibration"]["source"],
-                "·",
-                len(labels),
-                "acceptance cases",
-                flush=True,
-            )
+        saved = None
+        if prior is not None:
+            failed, saved = recover(runs, prior, state, labels)
+            hints = failed or hints
+            print(f"CLI · continuing {prior} · {'rechecking program' if saved else 'retrying generation'}", flush=True)
+        checkpoint(run, state, "pending", hints)
+        save()
+        with (session if saved is None else nullcontext()):
+            if saved is None:
+                session.calibrate()
+                print("Metal ·", session.receipt["calibration"]["source"], "·", len(labels),
+                      "acceptance cases", flush=True)
             for turn in range(args.cycles):
-                state["phase"] = "generation"
+                state["phase"] = "generation" if saved is None else "recheck"
                 save()
-                raw = session.ask("candidate", cli.prompt(spec, hints), min(512, session.context // 2))
+                raw = saved if saved is not None else session.ask(
+                    "candidate", cli.prompt(spec, hints), min(512, session.context // 2))
                 row = dict(turn=turn + 1, hints=hints[:4])
                 calls = session.receipt["calls"]
                 text = candidate(raw, spec["target"], row, stopped=bool(calls and calls[-1]["complete"]))
@@ -208,6 +236,8 @@ def execute(args, runs, session):
                         result = cli.check(program, spec, session.deadline)
                         row.update(result, status="rejected" if result["failed"] else "accepted")
                         if not result["failed"]:
+                            checkpoint(run, state, "accepted", program=program)
+                            save()
                             print(f"Acceptance · {result['passed']}/{len(labels)}", flush=True)
                             break
                         known[digest] = result["failed"]
@@ -215,6 +245,10 @@ def execute(args, runs, session):
                             memory.remember_cli(digest, result["failed"])
                         program.unlink()
                 hints = row["failed"]
+                checkpoint(run, state, "pending", hints)
+                if saved is not None:
+                    state.update(status="needs_attention", phase="recheck_failed")
+                    return 1
                 print(f"Trial {turn+1} · {row['status']} · {', '.join(hints[:4])}", flush=True)
                 save()
             else:
@@ -249,6 +283,8 @@ def execute(args, runs, session):
         return 0
     except Exception as exc:
         state["reason"] = redact(str(exc))[:400]
+        if isinstance(exc, InferencePaused):
+            exc.cli_run = run.name
         raise
     finally:
         if state["status"] == "running":

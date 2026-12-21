@@ -224,10 +224,11 @@ class LlamaCppClient(ChatCompletions):
             ]
             if self.metal_profile:
                 if self.ssd_profile and self.ssd_architecture == "deepseek2":
-                    from modai.models.gguf_info import LITE_UBATCH
+                    from modai.models.gguf_info import LEARNING_UBATCH, LITE_UBATCH
                     # Six of 64 experts per row. Limit simultaneous cold routes.
                     cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
-                                "--ubatch-size", str(LITE_UBATCH), "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
+                                "--ubatch-size", str(LEARNING_UBATCH if self.predictive else LITE_UBATCH),
+                                "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 elif self.ssd_profile and self.ssd_eco:
                     # A wide prefill can touch hundreds of distinct experts per layer.
                     cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
@@ -327,6 +328,7 @@ class LlamaCppClient(ChatCompletions):
                                         if self.predictive:
                                             self.read_prediction()
                                             self.stats["predictive_active"] = self.prediction.get("active", False)
+                                            self.stats["demand_paged"] = "MODAI: demand-paged mmap" in startup
                                 if self._library_load:
                                     from .metal import settle_ssd_server
                                     if not self.stats.get("metal_detected") or not self.stats.get("layers_offloaded"):

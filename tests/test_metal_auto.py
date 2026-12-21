@@ -348,3 +348,64 @@ def test_metal_preflight_refuses_oversized_model(monkeypatch):
             size=200,
             probe=lambda **_: NS(total_bytes=150, free_percent=80, swapout_pages_per_second=0),
         )
+
+
+def test_cli_resume_rechecks_accepted_program_without_loading_weights(project, monkeypatch):
+    from modai.quality import delivery
+    args, runs = project
+    with monkeypatch.context() as m:
+        def interrupt(*a, **kw):
+            raise metal.InferencePaused("synthetic pressure after acceptance")
+        m.setattr(delivery, "replay", interrupt)
+        with pytest.raises(metal.InferencePaused):
+            flow.execute(args, runs, Trial(GOOD))
+    first = next(runs.glob("*/state.json"))
+    data = json.loads(first.read_text())
+    assert data["status"] == "paused" and data["checkpoint"]["stage"] == "accepted"
+    saved = first.read_bytes()
+    second = Trial()
+    assert flow.execute(args, runs, second, prior=first.parent.name) == 0
+    assert not second.prompts and not second.closed
+    assert first.read_bytes() == saved and receipts(runs)[-1]["resumed_from"] == first.parent.name
+    assert receipts(runs)[-1]["delivery"]["verdict"] == "PASS"
+    (first.parent / "accepted.py.txt").write_text(BAD)
+    with pytest.raises(ValueError, match="integrity"):
+        flow.execute(args, runs, Trial(), prior=first.parent.name)
+    assert len(list(runs.glob("*/changes.patch"))) == 1
+
+
+def test_cli_resume_lost_candidate_and_changed_base(project):
+    args, runs = project
+    class Interrupted(Trial):
+        def ask(self, *a):
+            raise metal.InferencePaused("memory pressure during generation")
+    with pytest.raises(metal.InferencePaused):
+        flow.execute(args, runs, Interrupted())
+    first = next(runs.glob("*/state.json")).parent
+    assert not (first / "accepted.py.txt").exists()
+    assert not (first / "changes.patch").exists()
+    assert flow.execute(args, runs, Trial(GOOD), prior=first.name) == 0
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org",
+                    "commit", "-q", "--allow-empty", "-m", "new base"], cwd=args.workspace, check=True)
+    with pytest.raises(ValueError, match="base commit"):
+        flow.execute(args, runs, Trial(), prior=first.name)
+
+
+def test_cli_automatic_retry_preserves_deadline_and_is_bounded(monkeypatch):
+    from orchestrator import build_parser
+    parser = build_parser()
+    args = parser.parse_args(("--metal --auto-mode --gguf m.gguf --allow-write --trust-project-commands "
+                              "--cli-contract c.json --no-internet --resume-automatically").split())
+    calls = []
+    monkeypatch.setattr(flow, "ResidentGGUF", lambda path, ctx, deadline, **k: NS(deadline=deadline))
+    def interrupt(args, runs, session, *, prior):
+        calls.append((session.deadline, prior))
+        exc = metal.InferencePaused("memory pressure")
+        exc.cli_run = str(len(calls))
+        raise exc
+    monkeypatch.setattr(flow, "execute", interrupt)
+    monkeypatch.setattr(flow.time, "sleep", lambda s: None)
+    with pytest.raises(metal.InferencePaused):
+        flow.dispatch(args, parser.parse_args([]), None)
+    assert len({d for d, _ in calls}) == 1
+    assert [name for _, name in calls] == [None, "1", "2"]

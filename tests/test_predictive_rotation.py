@@ -117,6 +117,18 @@ int main() {
     assert(p.ahead(0, slots, 5)==-1);
     p.learn(0, {1,3}, 1, 2);
     assert(p.factor(1)==1);
+    // The previous leading route no longer predicts the next one.
+    // A missing member of a learned pair still earns a single read hint.
+    for (int i=0; i<16; i++) {
+        p.learn(1, {2,3}, 1, 1);
+        p.learn(1, {2}, 1, 1);
+    }
+    assert(p.scores[1]>=12 && p.suggested[1]==3 && p.ahead(1,slots,4)==3);
+    p.learn(1, {2,3}, 1, 3);
+    assert(p.ahead(1,slots,4)==-1 && p.factor(13)==1);
+    p.learn(-1, {4}, 1, 1);
+    p.learn(1, {22}, 1, 1);
+    assert(p.factor(-1)==1 && p.factor(100)==1);
 }
 ''')
     includes = Path(__file__).resolve().parents[1]/"scripts"/"predictive"

@@ -4496,6 +4496,7 @@ HELP_TR = """Komutlar:
   /compact [KOŞU_ID]       Oturum bağlamını güvenle sıkıştır
   /resume [KOŞU_ID]        Duraklatılmış göreve devam et
   /status                  Geçerli yapılandırma
+  /commit MESAJ            Hazırlanmış dosyaları MODAI ortak yazarıyla kaydet
   /clear                   Ekranı temizle
   /exit                    Çık
 """
@@ -4555,6 +4556,7 @@ HELP_EN = """Commands:
   /compact [RUN_ID]        Safely compact the session context
   /resume [RUN_ID]         Resume a paused task
   /status                  Current configuration
+  /commit MESSAGE          Commit staged files with MODAI as co-author
   /clear                   Clear screen
   /exit                    Quit
 """
@@ -5129,6 +5131,9 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
             return "menu" if return_to_menu else "exit"
         if command == "/help":
             print(help_text(orchestrator.settings.language))
+        elif command == "/commit":
+            from modai.core.contribution import main as contribution
+            contribution(["commit", "--message=" + value], get_workspace())
         elif command == "/ask":
             if value.strip():
                 interactive_request(orchestrator, ui, editor, value.strip(), ask=True)
@@ -5986,6 +5991,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, *, on_run=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     command = argv[2:] if argv[:1] == ["--workspace"] else argv
+    if command[:1] in (["github"], ["commit"]):
+        from modai.core.contribution import main as contribution
+        return contribution(command[1:] if command[0] == "github" else command,
+                            argv[1] if argv[:1] == ["--workspace"] else Path.cwd())
     if command[:1] == ["storage"]:
         from modai.models.storage import main as storage
         return storage(command[1:])
@@ -6058,7 +6067,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         planner_request = None
         if args.planner_seconds is not None and (not args.planner_gguf or not 30 <= args.planner_seconds <= 900):
             raise ValueError("Use --planner-seconds 30–900 with --planner-gguf")
-        if args.predictive_cache and not (args.ssd and args.auto_mode and args.task and not args.cli_contract
+        if args.predictive_cache and not (args.ssd and args.auto_mode and (args.task or args.cli_contract)
                                          and args.expert_cache_mib != 0):
             raise ValueError("Use --predictive-cache with --ssd --auto-mode and a nonzero expert cache")
         if args.planner_gguf is not None:

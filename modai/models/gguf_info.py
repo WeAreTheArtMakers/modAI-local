@@ -5,6 +5,7 @@ import re
 import struct
 
 LITE_UBATCH = 16
+LEARNING_UBATCH = 2
 
 
 def index(path, full_size=None, *, expert_spans=None, first=None):
@@ -232,15 +233,15 @@ def inspect_indexes(paths, *, full_sizes=None, expert_spans=None):
     )
 
 
-def lite_admission(info):
+def lite_admission(info, ubatch=LITE_UBATCH):
     """Plan for a cold microbatch as well as Metal allocations on shared memory."""
     import math
 
     # Approximate unique routes if each token chose independently. This is
     # an admission margin, not an assertion about physical residency or I/O.
     missed = 1 - info["experts_used"] / info["expert_count"]
-    cold = math.ceil(info["tensor_bytes"]["experts"] * (1 - missed**LITE_UBATCH) / (1 << 20))
-    return dict(ubatch=LITE_UBATCH, cold_experts_mib=cold,
+    cold = math.ceil(info["tensor_bytes"]["experts"] * (1 - missed**ubatch) / (1 << 20))
+    return dict(ubatch=ubatch, cold_experts_mib=cold,
                 admission_mib=info["estimate"]["metal_mib"] + 1024 + cold)
 
 
