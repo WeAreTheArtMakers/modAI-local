@@ -464,3 +464,64 @@ def test_argv_feedback_includes_several_failures_within_utf8_budget():
     assert not any(s in prompt for s in ('"ok"', "☀", '"five"'))
     assert len(b"".join(b"\n" + s.encode() for s in prompt.splitlines() if s.startswith("argv "))) <= 240
     assert '["first"]' not in cli.prompt(spec, [])
+
+
+def test_repeated_program_changes_approach_without_changing_examples(project):
+    args, runs = project
+    first = Trial(BAD, BAD)
+    assert flow.execute(args, runs, first) == 1
+    trial = Trial(BAD, GOOD)
+    assert flow.execute(args, runs, trial) == 0
+    assert [row["status"] for row in receipts(runs)[-1]["attempts"]] == ["duplicate", "accepted"]
+    assert trial.prompts[0] != trial.prompts[1]
+    for text in trial.prompts:
+        assert 'argv ["abc"] -> stdout "ABC", exit 0' in text
+        assert BAD.strip() not in text
+
+
+def test_interrupted_retry_keeps_last_behavioral_checks(project):
+    args, runs = project
+    args.cycles = 3
+    trial = Trial(BAD, None, GOOD)
+    assert flow.execute(args, runs, trial) == 0
+    assert "complete Python syntax" in trial.prompts[2]
+    assert 'argv ["hi"] -> stdout "HI", exit 0' in trial.prompts[2]
+
+
+def test_boundary_guidance_uses_only_failing_contract_rows():
+    spec = dict(ARGV, examples=[dict(args=[], output="missing", exit=1),
+                                dict(args=["-10"], output="low", exit=3),
+                                dict(args=["-2"], output="OK", exit=0)])
+    assert cli.boundary_feedback(spec["examples"], ["example 3"]) == ""
+    direct = cli.prompt(spec, [])
+    assert "sys.stderr" not in direct
+    empty = cli.prompt(spec, ["example 1"], retry=1)
+    assert "empty argument list" in empty and "Negative integers" not in empty
+    numeric = cli.prompt(spec, ["example 2"], retry=2)
+    assert "Negative integers" in numeric and "empty argument list" not in numeric
+    assert "Never use sys.stderr" in numeric
+
+
+def test_local_import_needed_by_module_entry_point_replays_cleanly(project):
+    args, runs = project
+    text = ('"""description"""\nfrom __future__ import annotations\n'
+            'def main():\n    import sys\n    print(sys.argv[1].upper())\n'
+            'if __name__ == "__main__":\n    sys.exit(main())\n')
+    trial = Trial(text)
+    assert flow.execute(args, runs, trial) == 0
+    state, = receipts(runs)
+    attempt, = state["attempts"]
+    assert attempt["repair"]["module"] == "sys"
+    assert attempt["repair"]["source_sha256"] != attempt["sha256"]
+    assert state["delivery"]["cli_acceptance"]["passed"] == 2
+    assert "from __future__ import annotations\n+import sys" in Path(state["patch"]).read_text()
+
+
+@pytest.mark.parametrize("name, binding", [
+    ("custom_io", ""), ("sys", "sys = object()\n"), ("sys", "import sys\n"),
+    ("sys", "from module import *\n"), ("sys", "from os import path as sys\n"),
+])
+def test_import_repair_preserves_existing_bindings_and_project_imports(name, binding):
+    text = f"{binding}def main():\n    import {name}\nprint({name})\n"
+    row = {}
+    assert flow.restore_cli_import(text, row) == text and not row

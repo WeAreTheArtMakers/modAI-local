@@ -38,9 +38,13 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 **Recover an offline Python CLI job.** Add `--resume RUN_ID` to the original `--auto-mode --cli-contract` command. MODAI checks the project, base commit, model path and contract in a fresh isolated checkout. It discards interrupted model output. A saved program that passed acceptance is checked again before independent replay. `--resume-automatically` permits up to two resource-pressure retries within the same deadline. It does not install a background service.
 
+**Learn from a rejected program.** For argument-based CLI jobs, MODAI remembers failed checks across interrupted replies. It uses up to four failing examples, flags input and output mistakes, and asks for a different implementation when the same approach fails. A known rejected program is skipped before running the tests again. [Download the trial receipts](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/results.json).
+
 **Choose a local writer from project experience.** For equally successful writers with equal evidence, Auto Mode considers observed swap spikes, peak memory, reads and duration. Missing measurements do not count as zero. Explicit model choices still win.
 
 **Expert Access Learning** uses a separately built llama.cpp worker. It learns which experts tend to recur together, checks its guesses and can issue a bounded disk read hint. The native table lives only for that worker's lifetime. The local receipt retains aggregate counts. The [setup guide](docs/experiments/expert-learning.md) includes the build and full command. SSD inference still needs working RAM.
+
+[DiskPlan sample](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/diskplan.zip) · On a 16 GiB M1 Pro, a DeepSeek Coder V2 Lite response failed all seven examples because of an import scoped to a function. On replay MODAI added one missing module-level import. All 21 inputs passed. The [report](docs/experiments/expert-learning.md) separates generation, automated repair and verification.
 
 ### Credit MODAI on GitHub
 
@@ -1697,7 +1701,11 @@ Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrolle
 
 Çevrimdışı Python komut satırı görevinde özgün komuta `--resume KOŞU_ID` ekleyin. MODAI temiz bir kopyada aynı proje sürümünü, model yolunu ve görev koşullarını denetler. Yarım kodu atar. Kabul testlerinden geçen bir dosya kaydedildiyse yeniden doğrular. `--resume-automatically` aynı zaman bütçesinde kaynak baskısından sonra en fazla iki ek denemeye izin verir.
 
+MODAI, kesilen yanıttan sonra önceki test hatalarını korur. Komut satırı programlarında en fazla dört başarısız örneği kullanır ve modele farklı bir uygulama yaklaşımı önerir. Daha önce reddedilen kodu tanıyıp aynı testleri tekrar çalıştırmaz. [Deneme kayıtlarını indir](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/results.json).
+
 Otomatik seçim, doğrulanmış başarı oranı ve kanıt miktarı eşit yerel modellerin takas, RAM, okuma ve süre ölçümlerini karşılaştırır. Uzman erişimlerini öğrenen SSD motoru ayrı derlenir. Normal kurulum için bu ek motor gerekmez.
+
+[DiskPlan örneği](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/diskplan.zip) · 16 GiB M1 Pro'da DeepSeek Coder V2 Lite'ın ürettiği program ilk yedi kontrolde başarısız oldu. Kayıtlı yanıtı tekrar işleyen MODAI, fonksiyon içindeki bir modülün dosya düzeyinde eksik olduğunu saptadı. Tek satırlık otomatik düzeltmeden sonra 21 girdinin tamamı geçti.
 
 GitHub'da katkı göstermek için önce dosyaları kendiniz seçip `git add` ile hazırlayın. `git diff --cached` ile denetleyin. `modai commit -m "Düzeltme ve test"` veya etkileşimli `/commit Düzeltme ve test` kendi Git kimliğinizi koruyarak MODAI Harness hesabını ortak yazar olarak ekler. `modai github push --remote origin` aynı adlı dala gönderir. `modai github pr --repo SAHİP/DEPO --title "Düzeltme"` oturum açılmış GitHub CLI ile logolu taslak PR oluşturur. Sıradan Git işlemleriniz değişmez.
 

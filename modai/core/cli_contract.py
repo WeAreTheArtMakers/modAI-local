@@ -129,6 +129,46 @@ def candidate(raw, target, diagnostics=None, *, stopped=False):
     return text.strip() + "\n" if tree.body else None
 
 
+def restore_cli_import(text, row):
+    """A function-local import does not bind a module-level CLI entry point."""
+    import ast
+    import hashlib
+    import symtable
+
+    tree = ast.parse(text)
+    if any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
+           for n in tree.body):
+        return text
+    symbols = symtable.symtable(text, "<candidate>", "exec")
+    local = {
+        alias.name for fn in tree.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for stmt in fn.body if isinstance(stmt, ast.Import)
+        for alias in stmt.names if alias.asname is None
+    }
+    missing = sorted(s.get_name() for s in symbols.get_symbols()
+                     if s.get_name() in local & {"sys", "argparse", "json", "math", "re"}
+                     and s.is_referenced() and not (s.is_imported() or s.is_assigned() or s.is_declared_global()))
+    if len(missing) != 1:
+        return text
+    # Preserve the docstring and any required future imports. Never promote
+    # project modules, aliases or code from an incomplete response.
+    after = 0
+    for i, stmt in enumerate(tree.body):
+        if ((i == 0 and isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant)
+             and isinstance(stmt.value.value, str))
+                or (isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__")):
+            after = stmt.end_lineno
+        else:
+            break
+    lines = text.split("\n")
+    lines.insert(after, "import " + missing[0])
+    repaired = "\n".join(lines)
+    compile(repaired, "<candidate>", "exec")
+    row["repair"] = dict(kind="module_scope_import", module=missing[0],
+                         source_sha256=hashlib.sha256(text.encode()).hexdigest())
+    return repaired
+
+
 def execute(args, runs, session, *, prior=None):
     import hashlib
     import sys
@@ -219,7 +259,8 @@ def execute(args, runs, session, *, prior=None):
                 state["phase"] = "generation" if saved is None else "recheck"
                 save()
                 raw = saved if saved is not None else session.ask(
-                    "candidate", cli.prompt(spec, hints), min(512, session.context // 2))
+                    "candidate", cli.prompt(spec, hints, retry=turn + int(bool(state["remembered_failures"]))),
+                    min(512, session.context // 2))
                 row = dict(turn=turn + 1, hints=hints[:4])
                 calls = session.receipt["calls"]
                 text = candidate(raw, spec["target"], row, stopped=bool(calls and calls[-1]["complete"]))
@@ -227,6 +268,8 @@ def execute(args, runs, session, *, prior=None):
                 if text is None:
                     row.update(status="discarded", failed=["complete Python syntax"])
                 else:
+                    if saved is None and spec["kind"] == "argv":
+                        text = restore_cli_import(text, row)
                     digest = hashlib.sha256(text.encode()).hexdigest()
                     row["sha256"] = digest
                     if digest in known:
@@ -244,7 +287,12 @@ def execute(args, runs, session, *, prior=None):
                         if memory:
                             memory.remember_cli(digest, result["failed"])
                         program.unlink()
-                hints = row["failed"]
+                # A truncated response has no new behavioral evidence. Keep
+                # the last observed failures for the next valid program.
+                if text is None:
+                    hints = list(dict.fromkeys([*row["failed"], *hints]))[:32]
+                else:
+                    hints = row["failed"]
                 checkpoint(run, state, "pending", hints)
                 if saved is not None:
                     state.update(status="needs_attention", phase="recheck_failed")

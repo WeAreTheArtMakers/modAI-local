@@ -46,6 +46,21 @@ The final guard can yield the predictive Lite worker after two consecutive high 
 
 During a later trial four early yields preserved the same request. It produced 90 tokens in 97.423 s, including prefill and pauses. The script passed four of seven examples. The empty, invalid and negative inputs failed. A subsequent interrupted generation left those three labels in the next run's checkpoint. We found that the retry prompt used only the first expected result. The revised feedback can include all three cases without increasing the original example budget. See the release receipts for subsequent outcomes.
 
+## DiskPlan and verified repair
+
+The same rejected script returned three times even with counterexamples and varying temperatures. Reusing it would have wasted tests. Subsequent retries varied the requested program structure. The final feedback also identifies empty argument lists, negative input and the distinction between stdout and stderr from failing examples. A syntax error no longer replaces the previous behavioral failures.
+
+A live DeepSeek call returned a complete 135-token program in 202.332 s. Its entry point called `sys.exit` but `import sys` existed only inside a function. The raw script failed all seven checks. A separate lab replay used that exact completed response, checked against its recorded SHA-256. MODAI's scope check inserted one line, `import sys`, at module level. It did not change the program's logic. Replaying the same reply required no further model inference.
+
+| Check | Result |
+| --- | --- |
+| Normalized generated script SHA-256 | `aceab375bf12b6018db79a8285fc663aa701543f8870514e77fddaba7999614a` |
+| Repaired script SHA-256 | `5b1d075e16c240cc00aa60b62f7321c8c9ae151e82376244c9eb48c8f3f5417e` |
+| Initial acceptance and clean delivery | 7/7 each, project pytest passed |
+| Separate subprocess checks | 7 contract examples, 4 independent inputs, 10 additional cases, all passed |
+
+The repair is limited to a single missing module binding from a small standard-library allowlist already imported locally by the model. It leaves existing bindings, aliases and unknown modules alone. The ordinary acceptance and delivery requirements still apply. The recorded-response result demonstrates repair and verification. Live run outcomes are reported separately in the [release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.37.0). [Download DiskPlan](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.37.0/diskplan.zip).
+
 ## Evidence for model selection
 
 The project router compares equally supported local candidates after checking task relevance and verified delivery history. It considers the 90th percentile of measured swap activity, peak resident memory, child reads and elapsed time only when comparable values are available. A missing sample cannot win by looking free. Tests cover this tie-breaker with controlled observations. A run with one explicit GGUF cannot measure whether the router would have picked a better model.
