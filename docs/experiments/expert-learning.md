@@ -4,7 +4,7 @@
 
 ## Reproduce the task
 
-The test uses a 16 GiB M1 Pro and the 6,430,464,768-byte DeepSeek Coder V2 Lite Instruct Q2_K GGUF from the previous experiment. The task is to make a Python CLI sum byte counts and reject missing, invalid or negative input. The small Git repository contains a [contract with seven examples](../../scripts/lab/deepseek636/contract.json) and [one independent test with four more inputs](../../scripts/lab/deepseek636/holdout.py). The first generation sees the requested behavior. A failed example can be included on a retry. The four independent inputs stay out of the generation prompt.
+The test uses a 16 GiB M1 Pro and the 6,430,464,768-byte DeepSeek Coder V2 Lite Instruct Q2_K GGUF from the previous experiment. The task is to make a Python CLI sum byte counts and reject missing, invalid or negative input. The small Git repository contains a [contract with seven examples](../../scripts/lab/deepseek636/contract.json) and [one independent test with four more inputs](../../scripts/lab/deepseek636/holdout.py). The first generation sees the requested behavior. A retry can show up to four failed examples in a shared 240-byte feedback budget. The four independent inputs stay out of the generation prompt.
 
 Use native Apple Silicon macOS, Git, Xcode command line tools, CMake, Ninja, Python 3 with pytest and MODAI. Run the following in the MODAI source checkout. The optional build downloads the pinned llama.cpp b13513 source and checks its SHA-256 before applying the instrumentation. Choose an unused destination. The release also provides the same build files in `predictive-ssd-kit.zip`. Existing engines are left in place.
 
@@ -43,6 +43,8 @@ With 26 routed blocks and six selected experts out of 64, a cold prompt can touc
 The first 6.37 attempt waited 362.769 s without starting a model. With the bounded profile the worker confirmed direct I/O, demand paging and 28 Metal layers. Startup took 1.605 s. Two calibration probes passed in 12.441 s and 7.704 s. The initial generation reached first content in 51.493 s. After two cooldowns the pressure guard interrupted it at 116.281 s. No program was exported. The worker reported 281 correct guesses out of 774, 88 cache hits over 11,904 routes and 17 accepted read hints.
 
 The final guard can yield the predictive Lite worker after two consecutive high swap readings. A yield requires two quiet samples before resuming, with at most four 12-second windows per worker. Critical heat, overload and low free memory still stop the worker. This does not stop unrelated applications. Host paging includes other workloads. Automated pressure retries share one deadline, with at most two extra launches.
+
+During a later trial four early yields preserved the same request. It produced 90 tokens in 97.423 s, including prefill and pauses. The script passed four of seven examples. The empty, invalid and negative inputs failed. A subsequent interrupted generation left those three labels in the next run's checkpoint. We found that the retry prompt used only the first expected result. The revised feedback can include all three cases without increasing the original example budget. See the release receipts for subsequent outcomes.
 
 ## Evidence for model selection
 

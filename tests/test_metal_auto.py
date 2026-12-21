@@ -452,3 +452,15 @@ def test_predictive_lite_hard_stop_precedes_pacing(tmp_path, monkeypatch):
     session._watch()
     assert "pacing" not in session.receipt
     assert signals == ["kill"]
+
+
+def test_argv_feedback_includes_several_failures_within_utf8_budget():
+    rows = [{"args": [s], "output": "bad", "exit": 2}
+            for s in ("ok", "☀" * 100, "first", "two", "three", "four", "five")]
+    spec = dict(ARGV, examples=rows)
+    prompt = cli.prompt(spec, ["example " + str(i) for i in range(2, 8)])
+    assert 'argv ["first"] -> stdout "bad", exit 2' in prompt
+    assert 'argv ["three"]' in prompt and 'argv ["four"]' in prompt
+    assert not any(s in prompt for s in ('"ok"', "☀", '"five"'))
+    assert len(b"".join(b"\n" + s.encode() for s in prompt.splitlines() if s.startswith("argv "))) <= 240
+    assert '["first"]' not in cli.prompt(spec, [])
