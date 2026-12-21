@@ -32,6 +32,33 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.39 · Replay real expert routes on Apple Silicon
+
+[Download the macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.39.0) · [Method and setup](docs/experiments/expert639.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.39.0/results.json) · [Türkçe](#639--ssd-ve-uzman-önbelleği)
+
+Use a model in place, inspect its GGUF table of contents and check the estimated SSD profile before loading it. The index reader now skips unneeded tokenizer arrays using a 64 KiB window. The alias below is an example. Weights are a separate download.
+
+```bash
+modai storage pin "/path/to/deepseek-coder-v2-lite-agent-Q4_K_M.gguf" --as deepseek-agent
+modai --ssd-plan @deepseek-agent --num-ctx 1024 --expert-cache-mib auto
+```
+
+For a trusted offline Python CLI project, build the optional [6.39 worker](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.39.0/predictive-ssd-kit.zip) and create the [sample project](docs/experiments/expert639.md). From the project folder run
+
+```bash
+modai --auto-mode --cli-contract distinct.json --gguf @deepseek-agent \
+  --metal --ssd --predictive-cache --expert-trace --expert-cache-mib auto \
+  --num-ctx 1024 --low-memory --allow-write --trust-project-commands --no-internet
+modai --replay-experts RUN_ID
+modai --expert-history argv
+```
+
+- **Expert Trace Replay** checks the worker’s per-batch hits before comparing 6.38, 6.39 and alternate slot counts. It runs without loading model weights. Replace `RUN_ID` with the printed ID. Traces are opt-in, local and potentially sensitive.
+- **Adaptive Cache Budget** adjusts the next worker’s budget when you select `auto`. It can back off after pressure or increase by one step within the measured host limit. If two tokens would overflow the expert banks, the predictive worker processes one at a time. The small DeepSeek worker also halves the read staging allocation to 32 MiB per device at 128 or 256 MiB cache settings.
+- **Neural Memory Engine** compares local outcomes for the same project and task family. It verifies patch digests and delivery checks, tracks rejected attempts and pressure pauses, and recommends a profile only after repeated success. Explicit model, context and cache choices take precedence.
+
+SSD offload still needs RAM. The 10.37 GB Agent Q4_K_M is a community derivative of DeepSeek Coder V2 Lite. The [experiment](docs/experiments/expert639.md) separates measured live generation from cache simulation.
+
 ## MODAI 6.38 · Resume local coding with a saved prompt
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.38.0) · [Setup, measurements and limitations](docs/experiments/residency638.md) · [Türkçe](#638--model-kitaplığı-ve-görev-kurtarma)
@@ -1723,6 +1750,18 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.39 · SSD ve uzman önbelleği
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.39.0) · [Kurulum ve deney yöntemi](docs/experiments/expert639.md) · [Deney verisi](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.39.0/results.json)
+
+`modai storage pin "/modelin/yolu.gguf" --as deepseek-agent` dosyayı kopyalamadan kaydeder. `modai --ssd-plan @deepseek-agent --num-ctx 1024 --expert-cache-mib auto` ile çalıştırmadan önce tahmini bellek gereksinimini inceleyebilirsin.
+
+- Yeni 6.39 Apple Silicon işçisiyle çevrimdışı CLI görevine `--expert-trace` eklersen uzman seçimleri yerel koşu klasörüne kaydedilir. Kayıtları özel tut. `modai --replay-experts KOŞU_ID` aynı seçimleri modeli açmadan tekrar oynatır.
+- `--expert-cache-mib auto` sonraki çalıştırmada bellek baskısı ve doğrulanmış proje deneyimini değerlendirir. İki tokenın seçebileceği uzmanlar ayrılan alana sığmıyorsa MODAI bunları tek tek işler. Elle verdiğin MiB değeri korunur.
+- `modai --expert-history argv` bulunduğun projedeki model, bağlam, önbellek, süre ve okuma miktarlarını gösterir. `--no-project-memory` ile deneyim aktarımı ve uzman kaydı kapatılır.
+
+SSD kullanımı RAM ihtiyacını azaltabilir. Daha az okuma her zaman daha hızlı kod üretimi anlamına gelmez. Deneydeki 10,37 GB Agent modeli topluluk tarafından V2 Lite üzerine eğitilmiş bir sürümdür.
 
 ### 6.38 · Model kitaplığı ve görev kurtarma
 

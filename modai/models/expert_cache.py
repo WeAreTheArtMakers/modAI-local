@@ -66,6 +66,7 @@ def choose(snapshot, io, cap=None):
         reasons.append("limited_headroom")
     # Favour a smaller cache on fast media, keep more experts on slow media
     # only within the host budget. Never treat a zero cache as a smaller one.
+    safe_limit = min(ceiling, cap) if cap is not None else ceiling
     latency = io["p95_ms"]
     if latency is not None and latency <= 1 and ceiling > 128:
         ceiling //= 2
@@ -73,7 +74,7 @@ def choose(snapshot, io, cap=None):
     if cap is not None:
         ceiling = min(ceiling, cap)
         reasons.append("pressure_retry")
-    return dict(selected_mib=ceiling, host_mib=total, free_percent=free, swap_pages_s=rate,
+    return dict(selected_mib=ceiling, ceiling_mib=safe_limit, host_mib=total, free_percent=free, swap_pages_s=rate,
                 probe=io, reasons=reasons or ["host_budget"])
 
 

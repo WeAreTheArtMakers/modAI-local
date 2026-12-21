@@ -25,7 +25,7 @@ def server_binary(*, ssd=False):
     """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
     configured = os.getenv("MODAI_LLAMA_SERVER")
     if ssd and not configured:
-        for engine in ("llama-b13513-modai638", "llama-b13513"):
+        for engine in ("llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
             pinned = Path.home() / ".local/share/modai/runtimes" / engine / "llama-server"
             if pinned.is_file() and os.access(pinned, os.X_OK):
                 return str(pinned)
@@ -34,8 +34,10 @@ def server_binary(*, ssd=False):
 
 def bundled_residency():
     """Use the opt-in locally built worker only, respecting an explicit override."""
-    path = Path.home() / ".local/share/modai/runtimes/llama-b13513-modai638/llama-server"
-    return server_binary(ssd=True) == str(path) and path.is_file() and os.access(path, os.X_OK)
+    binary = server_binary(ssd=True)
+    return any(binary == str(path) and path.is_file() and os.access(path, os.X_OK)
+               for path in (Path.home()/".local/share/modai/runtimes"/engine/"llama-server"
+                            for engine in ("llama-b13513-modai639", "llama-b13513-modai638")))
 
 
 def metal_stats(startup):
@@ -114,6 +116,8 @@ class LlamaCppClient(ChatCompletions):
         self.predictive = False
         self.persist_kv = False
         self.prediction = {}
+        self.trace_run = None
+        self.trace_summary = None
         self.expert_cache_mib = 0
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
@@ -170,6 +174,9 @@ class LlamaCppClient(ChatCompletions):
                 self._library_load = self.ssd_profile = self.metal_profile = self.ssd_eco = False
             if self._directory:
                 self.read_prediction()
+                if self.trace_run is not None and self.trace_summary is None:
+                    from .expert_trace import collect
+                    self.trace_summary = collect(self._directory.name, self.trace_run)
                 self._directory.cleanup()
                 self._directory = None
 
@@ -239,7 +246,8 @@ class LlamaCppClient(ChatCompletions):
                     from modai.models.gguf_info import LEARNING_UBATCH, LITE_UBATCH
                     # Six of 64 experts per row. Limit simultaneous cold routes.
                     cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
-                                "--ubatch-size", str(LEARNING_UBATCH if self.predictive else LITE_UBATCH),
+                                "--ubatch-size", str(getattr(self, "predictive_ubatch", LEARNING_UBATCH)
+                                                      if self.predictive else LITE_UBATCH),
                                 "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 elif self.ssd_profile and self.ssd_eco:
                     # A wide prefill can touch hundreds of distinct experts per layer.
@@ -280,6 +288,10 @@ class LlamaCppClient(ChatCompletions):
                 if self.predictive:
                     self.prediction.clear()
                     env["MODAI_MOE_PREDICT"] = "1"
+                    if self.trace_run is not None:
+                        env["MODAI_MOE_TRACE"] = "1"
+                    if self.ssd_architecture == "deepseek2" and self.expert_cache_mib <= 256:
+                        env["MODAI_SMALL_IO"] = "1"
             if self.cpu_only and sys.platform == "darwin":
                 # --gpu-layers 0 still initializes the Metal library on recent
                 # Homebrew builds. Limit this setting to our CPU-only child.
@@ -335,6 +347,9 @@ class LlamaCppClient(ChatCompletions):
                                     self.stats.update(metal_stats(startup))
                                     if self.ssd_profile:
                                         self.stats["direct_io_confirmed"] = "reading the uploaded experts with direct I/O" in startup
+                                        staging = re.search(r"(\d+) pinned slots of (\d+) MiB per device", startup)
+                                        if staging:
+                                            self.stats["read_buffer_mib"] = int(staging[1]) * int(staging[2])
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib
                                         self.stats["lookup_requested"] = self.ssd_lookup
                                         if self.predictive:

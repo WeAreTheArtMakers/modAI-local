@@ -5871,6 +5871,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--metal", action="store_true", help="Use Apple Silicon GGUF with --calibrate, --cli-contract or --ssd --auto-mode")
     parser.add_argument("--planner-gguf", metavar="FILE", help="One offline SSD planner, then release it before the --gguf writer")
     parser.add_argument("--planner-seconds", type=int, help="Planner budget including wait and load (30–900 seconds, default 180)")
+    parser.add_argument("--expert-trace", action="store_true", help="Save bounded private MoE routes for offline CLI replay")
+    parser.add_argument("--replay-experts", metavar="RUN_ID", help="Compare cache policies on an existing routing trace without loading weights")
+    parser.add_argument("--expert-history", choices=["argv", "file-digest"], help="Show verified local model and budget evidence for this project")
     parser.add_argument("--predictive-cache", action="store_true", help="Request the optional b13513 expert retention extension for SSD mode")
     parser.add_argument("--persist-kv", action="store_true", help="Save an offline CLI prompt slot for verified recovery on the same task")
     parser.add_argument("--ssd-lookup", action="store_true",
@@ -6019,6 +6022,22 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     explicit_dynamic = args.dynamic_load
     explicit_context = args.context_size is not None
     try:
+        if args.replay_experts is not None or args.expert_history:
+            action = "replay_experts" if args.replay_experts is not None else "expert_history"
+            if any(getattr(args, k) != v for k, v in vars(parser.parse_args([])).items()
+                   if k not in (action, "workspace", "no_color", "no_internet", "language")):
+                raise ValueError("Run one expert inspection at a time")
+            if action == "replay_experts":
+                from modai.models.expert_trace import inspect
+                result = inspect(RUNS, args.replay_experts)
+            else:
+                from modai.models.expert_memory import report
+                result = report(RUNS, Path(args.workspace or ".").expanduser().resolve(), args.expert_history)
+            print(json.dumps(result, indent=2))
+            return 0
+        if args.expert_trace and not (args.cli_contract and args.auto_mode and args.predictive_cache
+                                      and args.ssd and args.no_internet and not args.no_project_memory):
+            raise ValueError("--expert-trace needs an offline predictive SSD CLI contract with project memory")
         if args.gguf and args.gguf.startswith("@"):
             from modai.models.storage import model_path
             args.gguf = model_path(args.gguf)

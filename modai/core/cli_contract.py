@@ -53,6 +53,7 @@ def dispatch(args, defaults, runs):
                 "no_project_memory",
                 "low_memory",
                 "predictive_cache",
+                "expert_trace",
                 "persist_kv",
                 "resume",
                 "resume_automatically",
@@ -226,6 +227,9 @@ def execute(args, runs, session, *, prior=None):
             phase="calibration",
             task="Create Python CLI " + spec["target"],
         )
+        if getattr(args, "predictive_cache", False) and not args.no_project_memory:
+            from modai.models.expert_memory import prepare
+            prepare(session, runs, source, spec["kind"], args.expert_cache_mib)
         program = checkout / spec["target"]
         save()
         with tempfile.TemporaryDirectory() as scratch:
@@ -251,6 +255,12 @@ def execute(args, runs, session, *, prior=None):
             hints = failed or hints
             print(f"CLI · continuing {prior} · {'rechecking program' if saved else 'retrying generation'}", flush=True)
         checkpoint(run, state, "pending", hints)
+        if saved is None and getattr(args, "expert_trace", False):
+            from modai.models.expert_trace import companion
+            from modai.models.llamacpp import server_binary
+            if not companion().is_file() or server_binary(ssd=True) != str(companion().with_name("llama-server")):
+                raise ValueError("Build the 6.39 predictive worker before using --expert-trace")
+            session.client.trace_run = run
         if saved is None and getattr(args, "persist_kv", False):
             from modai.models.slot_checkpoint import PromptSlot
             session.client.persist_kv = True

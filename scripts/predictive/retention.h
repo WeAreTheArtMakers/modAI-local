@@ -15,6 +15,15 @@ struct modai_predictor {
     std::vector<unsigned short> reuse;
     std::vector<int> missed;
     int experts = 0;
+    // In offline replay, reproduce the previous release on exactly the same routes.
+    bool legacy = false;
+    double eviction(int key, float frequency, int64_t age, int c) const {
+        const double original = std::ldexp((double) age + (experts ? 1 : 0), -c) * factor(key);
+        if (!experts || legacy || window(key / experts) == 1) return original;
+        // Distinguish routes in the same log-frequency class. A short reuse burst
+        // alone must not displace the recurrent experts of all other layers.
+        return original * std::ldexp(1.0, c) / std::max(1.0f, frequency);
+    }
     static bool enabled() {
         static const bool on = std::getenv("MODAI_MOE_PREDICT") != nullptr;
         return on;
@@ -36,6 +45,9 @@ struct modai_predictor {
     }
     // Only aggregate counts go to the private directory of this server.
     static void report(int calls, int routed, int hits, int guesses, int matches) {
+#ifdef MODAI_OFFLINE_REPLAY
+        return;
+#endif
         static std::mutex lock;
         static long long totals[5] = {};
         std::lock_guard<std::mutex> scope(lock);

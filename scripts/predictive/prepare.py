@@ -19,19 +19,32 @@ def instrument(path):
         raise ValueError("Expected unmodified llama.cpp b13513 src/llama-model.cpp")
     code = data.decode()
     header = Path(__file__).with_name("retention.h").read_text()
+    header = Path(__file__).with_name("trace.h").read_text() + "\n" + header
     ahead = Path(__file__).with_name("advise.inc").read_text()
     # Keep selected-slot protection, free-slot preference and actual transfers intact.
     for needle, replacement in [
         ("        if (!uploads.empty()) {", ahead + "\n        if (!uploads.empty()) {"),
-        ("struct moe_cache_lru {", header + "\nstruct moe_cache_lru {\n    modai_predictor policy;"),
+        ("struct moe_cache_lru {", header + "\nstruct moe_cache_lru {\n    modai_predictor policy;\n    modai_trace routes;"),
         ("this->n_expert = n_expert;", "this->n_expert = n_expert;\n        policy.init(n_layer, n_expert);"),
-        ("std::ldexp((double) age, -c);", "std::ldexp((double) age + (policy.experts ? 1 : 0), -c) * policy.factor(key);"),
+        ("std::ldexp((double) age, -c);", "policy.eviction(key, crf[key], age, c);"),
         ("            const int32_t s = candidate(c, il);", """            int remaining = policy.window(il);
             for (int32_t s = candidate(c, il); s >= 0 && remaining > 0; s = next[s]) {
             --remaining;
             if (is_selected(il, key_of[s])) continue;"""),
         ("                res_score = score;", "                res_score = score;\n            }"),
-        ("clock[il] += n_tokens;", "policy.learn(il, uniq, (int) n_hit, (int) n_tokens);\n        clock[il] += n_tokens;"),
+        ("n_slots*slot_size + pad", "read_slots()*slot_size + pad"),
+        ("i < n_slots; ++i) {\n                st.slots", "i < read_slots(); ++i) {\n                st.slots"),
+        ("n_threads, n_slots, slot_size/1024", "n_threads, read_slots(), slot_size/1024"),
+        ("static constexpr int32_t n_threads = 8;", """static constexpr int32_t n_threads = 8;
+    static int32_t read_slots() {
+        return std::getenv("MODAI_SMALL_IO") ? 2*n_threads : n_slots;
+    }"""),
+        ("            if (n < 0 && errno == EINTR)", """            if (n > 0 && modai_trace::enabled())
+                modai_trace::reads().fetch_add(n, std::memory_order_relaxed);
+            if (n < 0 && errno == EINTR)"""),
+        ("g.lru.reset_slots(g.n_slots);", """g.lru.routes.record((int) g.lru.clock.size(), g.lru.n_expert, g.n_slots, -1, 0, 0, {});
+        g.lru.reset_slots(g.n_slots);"""),
+        ("clock[il] += n_tokens;", "routes.record((int) clock.size(), n_expert, n_slots, il, (int) n_tokens, (int) n_hit, uniq);\n        policy.learn(il, uniq, (int) n_hit, (int) n_tokens);\n        clock[il] += n_tokens;"),
         ("bool in_graph = trace == nullptr", "bool in_graph = !modai_predictor::enabled() && trace == nullptr"),
     ]:
         if code.count(needle) != 1:
@@ -52,6 +65,10 @@ def instrument(path):
         raise ValueError("Unexpected model loader layout")
     loader.write_text(text.replace(at, guarded + at))
     path.write_text(code)
+    # The standalone replay tool and the server use the same compiled eviction logic.
+    path.with_name("modai-policy.h").write_text(
+        code[code.index("struct modai_trace {"):code.index("using llama_moe_cache_scales =")]
+    )
 
 
 if __name__ == "__main__":
