@@ -167,7 +167,7 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     return info, key, required
 
 
-def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limit=None):
+def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limit=None, window=None):
     """Yield our child during paging. Keep the original request and wall deadline."""
     pauses = receipt.setdefault("pacing" if early else "cooldowns", [])
     if len(pauses) >= (limit or (4 if early else 2)) or not callable(getattr(proc, "send_signal", None)):
@@ -178,7 +178,7 @@ def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limi
     proc.send_signal(signal.SIGSTOP)
     try:
         quiet = 0
-        end = min(started + (12 if early else 24), deadline)
+        end = min(started + (window or (12 if early else 24)), deadline)
         while time.monotonic() < end:
             if stop.wait(1) or proc.poll() is not None:
                 return False
@@ -259,12 +259,23 @@ class ResidentGGUF:
         self.receipt["key"] = self.key
 
     def _cool(self, proc, *, early=False):
+        if notice := getattr(self, "notice", None):
+            notice()
         return cool_owned_server(proc, stop=self.stop, deadline=self.deadline,
                                  receipt=self.receipt, stage=self.stage, early=early,
-                                 limit=self._pause_limit() if self._pause_limit() > 4 else None)
+                                 limit=self._pause_limit() if self._pause_limit() > 4 else None,
+                                 window=60 if getattr(self, "text_saved", None) is not None else None)
+
+    def saved(self):
+        """The caller stored the text so far. Count recovered pauses again from here."""
+        self.text_saved = len(self.receipt.get("cooldowns", ()))
 
     def _pause_limit(self):
         """Saved windows make a further recovered pause safe. An unrecovered one still stops."""
+        if (saved := getattr(self, "text_saved", None)) is not None:
+            # Other programs can page in waves for hours. Freezing the worker keeps it loaded,
+            # and a restart would read it all again. Stop only if 24 pauses bring no new text.
+            return saved + 24
         return 24 if getattr(self, "journal", None) is not None else 4
 
     def _watch(self):

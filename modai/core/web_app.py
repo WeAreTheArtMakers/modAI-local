@@ -518,6 +518,9 @@ def asker(session):
         started, count, text, last = time.monotonic(), 0, [start] if start else [], None
         live = sys.stdout.isatty()
         session.stage = "candidate"
+        session.saved()
+        session.notice = (lambda: print(f"\r\033[KWeb · {stage} · {count} tokens · frozen while the Mac is busy",
+                                        end="", flush=True)) if live else None
         messages = [dict(role="system", content="You are a senior front-end developer. Output code only, "
                          "no explanation and no code fences."), dict(role="user", content=prompt)]
         if start:
@@ -532,8 +535,9 @@ def asker(session):
                     if live and count % 8 == 0:
                         rate = count / max(time.monotonic() - started, 0.1)
                         print(f"\r\033[KWeb · {stage} · {count} tokens · {rate:.1f} tokens/s", end="", flush=True)
-                    if count % 64 == 0:
+                    if count % 32 == 0:
                         keep("".join(text))
+                        session.saved()
                 if chunk.get("done_reason"):
                     last = chunk
         except InferencePaused:

@@ -312,3 +312,34 @@ def test_a_build_continues_as_long_as_each_restart_adds_text(tmp_path, monkeypat
     assert web.build(tmp_path, "web.json", "m.gguf", tmp_path / "state") == 1
     assert Model.starts == starts
     assert ("Paused" in capsys.readouterr().out) is not grows
+
+
+def test_paging_waves_freeze_the_worker_and_only_a_stuck_one_is_closed(monkeypatch):
+    from types import SimpleNamespace as NS
+    from modai.models import metal
+    session = object.__new__(metal.ResidentGGUF)
+    session.receipt, session.stop, session.deadline, session.stage = {}, None, 0, "candidate"
+    assert session._pause_limit() == 4
+    seen = []
+    monkeypatch.setattr(metal, "cool_owned_server", lambda proc, **k: seen.append(k) or True)
+    session.saved()
+    session.notice = lambda: seen.append("notice")
+    assert session._cool(NS())
+    assert seen[0] == "notice" and seen[1]["limit"] == 24 and seen[1]["window"] == 60
+    session.receipt["cooldowns"] = [{}] * 23
+    assert session._pause_limit() == 24
+    session.saved()  # new text was stored, so 24 more pauses are allowed
+    assert session._pause_limit() == 47
+
+
+def test_streamed_text_is_reported_as_saved():
+    calls = []
+
+    def chat(**_k):
+        for n in range(70):
+            yield dict(message=dict(content="x"), **({"done_reason": "stop"} if n == 69 else {}))
+    from types import SimpleNamespace as NS
+    session = NS(client=NS(chat=chat), model="m", context=8192, reason="", saved=lambda: calls.append(1))
+    kept = []
+    reply = web.asker(session)("style", "p", 100, 0.2, "", kept.append)
+    assert len(reply["text"]) == 70 and [len(k) for k in kept] == [32, 64] and len(calls) == 3
