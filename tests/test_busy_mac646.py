@@ -32,9 +32,9 @@ def wait(mac, rows, **extra):
                                wait_until_deadline=True, **extra)
 
 
-def test_one_quiet_moment_starts_the_model_after_a_long_wait(mac):
-    rows = [snap(33, 9000)] * 60 + [snap(33, 0)] + [snap(33, 9000)] * 500
-    assert 60 <= wait(mac, rows, between_waves=True) <= 62
+def test_a_short_quiet_moment_starts_the_model_after_a_long_wait(mac):
+    rows = [snap(33, 9000)] * 60 + [snap(33, 0)] + [snap(33, 9000)] * 9 + [snap(33, 0), snap(33, 80)] + [snap(33, 9000)] * 500
+    assert 70 <= wait(mac, rows, between_waves=True) <= 73  # one quiet sample alone is not enough
     mac.now = 0
     with pytest.raises(InferencePaused):
         wait(mac, rows)

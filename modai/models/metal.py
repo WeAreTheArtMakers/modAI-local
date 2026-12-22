@@ -56,11 +56,11 @@ def wait_for_room(
 ):
     """Wait for free memory without paging. The share of free memory is never negotiable.
 
-    Other programs can page for hours on a full Mac. With between_waves, one quiet second is enough
-    after WAVES seconds of waiting, and a slightly warm Mac may start. The live limits still apply."""
+    Other programs can page for hours on a full Mac. With between_waves, two quiet samples are
+    enough after WAVES seconds of waiting, and a slightly warm Mac may start. The live limits still apply."""
     start = clock()
     end = deadline if wait_until_deadline else min(start + 360, deadline)
-    quiet = 0
+    quiet = calm = 0
     snap, advised = None, False
     progress = start + 15
     while clock() < end:
@@ -106,10 +106,11 @@ def wait_for_room(
                 status += f", CPU idle {idle:.0f}% (need 40%)"
                 available = idle >= 40
             quiet = quiet + 1 if available else 0
-            if (between_waves and not busy and clock() - start >= WAVES and clock() < end
-                    and (snap.free_percent or 0) >= minimum and snap.swapout_pages_per_second is not None
-                    and snap.swapout_pages_per_second < 512
-                    and (heat or sample(snap)["thermal"]) in ("nominal", "fair")):
+            trough = (between_waves and not busy and (snap.free_percent or 0) >= minimum
+                      and snap.swapout_pages_per_second is not None and snap.swapout_pages_per_second < 512
+                      and (heat or sample(snap)["thermal"]) in ("nominal", "fair"))
+            calm = calm + 1 if trough else 0
+            if calm >= 2 and clock() - start >= WAVES and clock() < end:
                 if report:
                     report(f"Metal · started between two paging waves of other programs after {int(clock() - start)}s")
                 return round(clock() - start, 3)
@@ -308,10 +309,10 @@ class ResidentGGUF:
         rows = self.receipt.get("cooldowns") or [{}]
         if done and extra and rows[-1].get("others"):
             # Pausing did not lower the paging. Test again later, each time after a longer run.
-            self.not_ours = min(getattr(self, "not_ours", 15) * 2, 120)
+            self.not_ours = min(getattr(self, "not_ours", 7.5) * 2, 120)
             self.grace = time.monotonic() + self.not_ours
         elif done:
-            self.not_ours = 15
+            self.not_ours = 7.5
         return done
 
     def saved(self):

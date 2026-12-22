@@ -48,4 +48,4 @@ MODAI halves the cache at 512 swapped pages per second or below 20% free memory.
 
 - **Read-ahead from a look-ahead router.** It needs changes in the model graph. We have not measured it.
 - **Its kernels and cost model.** They replace llama.cpp. That would be another engine.
-- **Its pressure rule for the start gate.** MODAI still waits until macOS does not swap at all. On a busy Mac this can take many minutes.
+- **Its pressure rule for the start gate.** MODAI has its own rule for a busy Mac. [How we measured it](ssd646.md#when-other-programs-fill-the-memory).
