@@ -436,7 +436,9 @@ def main(argv, *, workspace, runs, run_main, language="en"):
     page.add_argument("--minutes", type=int, choices=range(5, 181), default=45, metavar="5-180",
                       help=tx("Süre sınırı", "Time limit"))
     page.add_argument("--fresh", action="store_true", help=tx("Kayıtlı aşamaları kullanma", "Ignore saved stages"))
-    page.add_argument("--change", metavar="TEXT", help=tx("Bitmiş sayfada bir şeyi düzelt", "Correct something in the finished page"))
+    page.add_argument("--change", metavar="TEXT", action="append",
+                      help=tx("Bitmiş sayfada bir şeyi düzelt. Birkaç kez yazılabilir",
+                              "Correct something in the finished page. Can be repeated"))
     page.add_argument("--undo", action="store_true", help=tx("Son düzeltmeyi geri al", "Undo the last change"))
     use = actions.add_parser("apply", help=tx("Doğrulanmış son yamayı göster ve uygula",
                                               "Show and apply the last verified patch"))

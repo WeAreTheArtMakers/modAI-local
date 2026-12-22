@@ -503,3 +503,16 @@ def test_a_long_script_still_shows_the_style_step_its_elements():
     spec = dict(task="A page", design="Calm")
     for prompt in (style_prompt(spec, "<ul></ul>", script), polish_prompt(spec, "<ul></ul>", "p{}", script)):
         assert "className = 'time'" in prompt and "count += 1" not in prompt
+
+
+def test_several_changes_share_one_model_and_each_can_be_undone(tmp_path, monkeypatch, capsys):
+    where, target, seen = finished(tmp_path, monkeypatch, "css", "h1{color:blue}", "javascript",
+                                   *["function bump() {\n  bad();\n}"] * 3, "css", "p{margin:0}")
+    loads, single = [], web.with_model
+    monkeypatch.setattr(web, "with_model", lambda *args: loads.append(1) or single(*args))
+    assert web.change(*where, ["Make the title blue", "Count in steps of two", "Remove the margins"]) == 1
+    page, out = target.read_text(), capsys.readouterr().out
+    assert len(loads) == 1 and "color:blue" in page and "p{margin:0}" in page and "bad()" not in page
+    assert out.count("PASS") == 2 and out.count("not changed") == 1
+    assert web.undo(*where) == 0 and "p{margin:0}" not in target.read_text()
+    assert web.undo(*where) == 0 and "color:blue" not in target.read_text()

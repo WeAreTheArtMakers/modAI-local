@@ -841,28 +841,38 @@ def saved_page(workspace, name, model, root):
 
 
 def change(workspace, name, model, root, request, *, minutes=45, tx=lambda tr, en: en):
-    """Correct a finished page. The new version is written only if every check still passes."""
-    request = request.strip()
-    if not 8 <= len(request) <= 1000:
+    """Correct a finished page. Several requests share one loaded model. Each one is checked and written on its own."""
+    waiting = [r.strip() for r in ([request] if isinstance(request, str) else request)]
+    if not waiting or any(not 8 <= len(r) <= 1000 for r in waiting):
         raise ValueError("Describe the change in 8 to 1000 characters")
     if not browser_ready():
         raise ValueError("A change needs the browser checks. Install the browser: python -m playwright install chromium")
     spec, target, folder, _ = saved_page(workspace, name, model, root)
     print(f"MODAI SSD · {Path(model).name} · {spec['target']} · " + tx("düzeltme", "change"), flush=True)
     started = time.monotonic()
-    result = with_model(model, spec, folder, started + minutes * 60, minutes, lambda b: b.change(request), tx)
-    if result is None:
+    refusals = []
+
+    def corrections(builder):
+        # A pause runs this again with a new worker. Finished requests are no longer in the list.
+        while waiting:
+            begun = time.monotonic()
+            part, report, refused = builder.change(waiting[0])
+            waiting.pop(0)
+            if refused:
+                refusals.append(refused)
+                print(tx("Sayfa değiştirilmedi · ", "The page was not changed · ") + refused, flush=True)
+                continue
+            deliver(folder, spec, target)
+            builder.state["delivered"] = hashlib.sha256(target.read_bytes()).hexdigest()
+            word = "PASS" if not report["problems"] else tx("Değişti", "Changed")
+            print(f"Web · {word} · {report['passed']}/{report['total']} " + tx("tarayıcı denetimi", "browser checks")
+                  + f" · {part} · {time.monotonic() - begun:.0f} s", flush=True)
+        return True
+
+    if with_model(model, spec, folder, started + minutes * 60, minutes, corrections, tx) is None:
         return 1
-    part, report, refused = result
-    if refused:
-        print(tx("Sayfa değiştirilmedi · ", "The page was not changed · ") + refused)
-        return 1
-    deliver(folder, spec, target)
-    word = "PASS" if not report["problems"] else tx("Değişti", "Changed")
-    print(f"Web · {word} · {report['passed']}/{report['total']} " + tx("tarayıcı denetimi", "browser checks")
-          + f" · {part} · {time.monotonic() - started:.0f} s")
-    print(tx("Geri al · modai ssd web --undo", "Undo · modai ssd web --undo"))
-    return 0
+    print(tx("Geri al · modai ssd web --undo", "Undo · modai ssd web --undo") + f" · {time.monotonic() - started:.0f} s")
+    return 1 if refusals else 0
 
 
 def undo(workspace, name, model, root, tx=lambda tr, en: en):
