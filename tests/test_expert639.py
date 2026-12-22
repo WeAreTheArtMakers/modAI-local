@@ -261,9 +261,9 @@ def test_priority_of_new_worker_and_explicit_override(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "size,bank,expected", [(128, 11534336, 1), (256, 11534336, 2), (128, 3514368, 2)]
+    "size,bank,decode", [(128, 11534336, 1), (256, 11534336, 2), (128, 3514368, 2)]
 )
-def test_select_batch_by_weight_geometry(size, bank, expected):
+def test_select_batch_by_weight_geometry(size, bank, decode):
     info = dict(
         expert_cache_mib=size,
         expert_bank_bytes_per_route=bank,
@@ -273,9 +273,11 @@ def test_select_batch_by_weight_geometry(size, bank, expected):
         estimate={"metal_mib": 840},
     )
     policy = gguf_info.predictive_admission(info)
-    assert policy["ubatch"] == expected
+    # 6.43 evaluates prompts in wide passes. The bank geometry limits generation.
+    assert (policy["ubatch"], policy["policy"]) == (128, "layer_pass")
+    assert policy["decode_banks"] == ("single_token" if decode == 1 else "bounded_pair")
     assert policy["two_token_min_bytes"] == 12 * bank
-    if expected == 1:
+    if decode == 1:
         assert (
             policy["admission_mib"] < gguf_info.lite_admission(info, 2)["admission_mib"]
         )

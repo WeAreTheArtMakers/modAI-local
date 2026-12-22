@@ -57,6 +57,10 @@ def recover(runs: Path, name, state, labels):
         raise ValueError("Missing acceptance checkpoint")
     hints = [s for s in record.get("failed", []) if s in [*labels, "complete Python syntax"]][:32]
     state["resumed_from"] = name
+    metal = old.get("metal")
+    if isinstance(metal, dict) and isinstance(metal.get("journal"), dict):
+        plan = metal.get("io_governor")
+        state["resumed_expression"] = "yes" if isinstance(plan, dict) and plan.get("expression") else "no"
     if record.get("stage") != "accepted":
         reason = str(old.get("reason", ""))
         if "resource pressure" in reason or reason.startswith(("SSD worker read budget", "SSD read budget insufficient")):

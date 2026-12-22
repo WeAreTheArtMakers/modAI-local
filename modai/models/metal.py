@@ -161,10 +161,10 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     return info, key, required
 
 
-def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False):
+def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limit=None):
     """Yield our child during paging. Keep the original request and wall deadline."""
     pauses = receipt.setdefault("pacing" if early else "cooldowns", [])
-    if len(pauses) >= (4 if early else 2) or not callable(getattr(proc, "send_signal", None)):
+    if len(pauses) >= (limit or (4 if early else 2)) or not callable(getattr(proc, "send_signal", None)):
         return False
     started = time.monotonic()
     row = {"stage": stage, "resumed": False}
@@ -252,7 +252,12 @@ class ResidentGGUF:
 
     def _cool(self, proc, *, early=False):
         return cool_owned_server(proc, stop=self.stop, deadline=self.deadline,
-                                 receipt=self.receipt, stage=self.stage, early=early)
+                                 receipt=self.receipt, stage=self.stage, early=early,
+                                 limit=self._pause_limit() if self._pause_limit() > 4 else None)
+
+    def _pause_limit(self):
+        """Saved windows make a further recovered pause safe. An unrecovered one still stops."""
+        return 24 if getattr(self, "journal", None) is not None else 4
 
     def _watch(self):
         hot = 0
@@ -286,18 +291,22 @@ class ResidentGGUF:
                 or (snap.free_percent or 0) < 15
                 or os.getloadavg()[0] >= 4 * (os.cpu_count() or 1)
             )
+            if stage == "hold" and not critical:
+                # The journal is waiting between windows. No request is running.
+                hot = 0
+                continue
             # During a predictive Lite decode, yield before the third paging
             # sample. No extra recovery for critical heat or missing telemetry.
             early = (
                 hot == 2 and rate is not None and stage == "candidate"
                 and getattr(self.client, "predictive", False) is True
                 and self.receipt.get("ssd", {}).get("architecture") == "deepseek2"
-                and len(self.receipt.get("pacing", ())) < 4
+                and len(self.receipt.get("pacing", ())) < self._pause_limit()
             )
             governor = self.receipt.get("io_governor")
             if governor and not critical and stage == "candidate" and not hot:
                 from .io_governor import pace
-                if len(self.receipt.get("pacing", ())) < 4 and pace(
+                if len(self.receipt.get("pacing", ())) < self._pause_limit() and pace(
                     governor, self.receipt["io"].get("child_read_bytes"),
                     time.monotonic(), snap.free_percent, rate
                 ):
@@ -329,7 +338,8 @@ class ResidentGGUF:
                 wait_until_deadline=getattr(self, "wait_until_deadline", False),
                 eco=getattr(self.client, "ssd_architecture", "") == "deepseek2",
                 bounded_prefill=getattr(self.client, "predictive", False) is True
-                and self.receipt.get("ssd", {}).get("prefill_policy", {}).get("ubatch") in (1, 2),
+                and self.receipt.get("ssd", {}).get("prefill_policy", {}).get("policy")
+                in ("layer_pass", "single_token_banks", "bounded_pair"),
             )
         finally:
             self.receipt["wait_s"] = round(time.monotonic() - started, 3)
@@ -431,15 +441,20 @@ class ResidentGGUF:
         if self.receipt.get("ssd"):
             observe_child(self.client, before)
         try:
-            reply = self.client.chat(
-                model=self.model,
-                messages=messages,
-                stream=self.client.ssd_profile,
-                think=False,
-                options=dict(num_ctx=self.context, temperature=temperature, num_predict=cap),
-            )
-            if self.client.ssd_profile:
-                reply = measure_stream(reply, row, started)
+            if stage == "candidate" and getattr(self, "journal", None) is not None:
+                reply = self.journal.ask(messages, cap, temperature)
+            else:
+                reply = self.client.chat(
+                    model=self.model,
+                    messages=messages,
+                    stream=self.client.ssd_profile,
+                    think=False,
+                    options=dict(num_ctx=self.context, temperature=temperature, num_predict=cap),
+                )
+                if self.client.ssd_profile:
+                    reply = measure_stream(reply, row, started)
+        except InferencePaused:
+            raise
         except Exception:
             if self.reason:
                 raise InferencePaused(self.reason) from None

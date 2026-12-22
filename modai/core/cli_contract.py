@@ -291,6 +291,18 @@ def execute(args, runs, session, *, prior=None):
             from modai.models.slot_checkpoint import PromptSlot
             session.client.persist_kv = True
             session.prompt_slot = PromptSlot(session, state, run.name)
+        elif (saved is None and getattr(args, "predictive_cache", False) and not args.no_project_memory
+              and session.receipt.get("ssd", {}).get("prefill_policy", {}).get("policy") == "layer_pass"):
+            # Other architectures keep their earlier transport until measured.
+            from modai.models.cost_forecast import predict
+            from modai.models.inference_journal import InferenceJournal
+            session.client.journal = True
+            session.journal = InferenceJournal(
+                session, state, fresh=getattr(args, "fresh_inference", False),
+                forecast=lambda tokens: predict(session, tokens, runs))
+            if state.get("resumed_expression") and not hints and session.receipt["io_governor"].get("compact_first"):
+                # A journal only matches the exact request of the paused run.
+                session.receipt["io_governor"]["expression"] = state["resumed_expression"] == "yes"
         save()
         with (session if saved is None else nullcontext()):
             if saved is None:
@@ -425,6 +437,8 @@ def execute(args, runs, session, *, prior=None):
             state["status"] = "paused"
         if getattr(session, "prompt_slot", None) is not None:
             session.prompt_slot.finish(state["status"] == "paused")
+        if getattr(session, "journal", None) is not None:
+            session.journal.finish(state["status"] == "paused")
         if "verified_reuse" in state and state["status"] != "completed":
             state["verified_reuse"]["status"] = "invalidated"
             verified_cli.invalidate(state)
