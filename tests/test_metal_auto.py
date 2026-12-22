@@ -556,3 +556,23 @@ def test_internal_whitespace_feedback_only_on_relevant_cases():
     cases = [dict(args=["a b"], output="A B", exit=0), dict(args=["b"], output="B", exit=0)]
     assert "internal whitespace" in cli.boundary_feedback(cases, ["example 1"])
     assert "internal whitespace" not in cli.boundary_feedback(cases, ["example 2"])
+
+
+@pytest.mark.parametrize("expired", [True, False])
+def test_worker_eof_only_becomes_a_budget_pause_at_the_deadline(tmp_path, monkeypatch, expired):
+    session = measured(tmp_path, monkeypatch)
+    session.process = session.client._process = object()
+    monkeypatch.setattr(session.client, "_running", lambda: True)
+
+    def interrupted(**kwargs):
+        if expired:
+            session.deadline = time.monotonic() - .01
+        raise OSError("peer closed")
+
+    monkeypatch.setattr(session.client, "chat", interrupted)
+    with pytest.raises(metal.InferencePaused if expired else OSError,
+                       match="time limit reached" if expired else "peer closed"):
+        session.ask("candidate", "hello", 12)
+    call = session.receipt["calls"][-1]
+    assert call["complete"] is False
+    assert (call.get("stop") == "deadline") is expired

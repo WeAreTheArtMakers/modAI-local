@@ -11,21 +11,35 @@ LEARNING_UBATCH = 2
 def index(path, full_size=None, *, expert_spans=None, first=None):
     stat = path.stat()
     size = full_size or stat.st_size
-    with path.open("rb") as f:
+    # Keep one small sequential window. Skip unneeded tokenizer values and
+    # numeric arrays, even when a single metadata entry spans many MiB.
+    with path.open("rb", buffering=0) as f:
+        offset, base, window = 0, 0, b""
+        limit = min(64 << 20, stat.st_size)
 
-        def read(n):
-            if n < 0 or f.tell() + n > min(64 << 20, stat.st_size):
+        def take(n, keep=True):
+            nonlocal offset, base, window
+            if n < 0 or offset + n > limit:
                 raise ValueError("Incomplete or oversized GGUF index")
-            data = f.read(n)
-            if len(data) != n:
+            pos = offset
+            offset += n
+            if not keep:
+                return
+            if n > 65536:
+                raise ValueError("Oversized GGUF index key")
+            if pos + n > base + len(window):
+                f.seek(pos)
+                base = pos
+                window = f.read(min(65536, limit - pos))
+            if offset > base + len(window):
                 raise ValueError("Incomplete GGUF")
-            return data
+            return window[pos-base:offset-base]
 
         def num(fmt):
-            return struct.unpack("<" + fmt, read(struct.calcsize("<" + fmt)))[0]
+            return struct.unpack("<" + fmt, take(struct.calcsize("<" + fmt)))[0]
 
         def string(keep=True):
-            data = read(num("Q"))
+            data = take(num("Q"), keep)
             return data.decode() if keep else None
 
         def value(t, keep=True, depth=0):
@@ -49,7 +63,10 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
                 if count > 2_000_000:
                     raise ValueError("Excessive metadata array")
                 if elem in formats:
-                    read(count * struct.calcsize("<" + formats[elem]))
+                    take(count * struct.calcsize("<" + formats[elem]), False)
+                elif elem == 8:
+                    for _ in range(count):
+                        take(num("Q"), False)
                 else:
                     for _ in range(count):
                         value(elem, False, depth + 1)
@@ -58,7 +75,7 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
                 raise ValueError("Unknown GGUF type")
             return num(formats[t])
 
-        if read(4) != b"GGUF" or num("I") != 3:
+        if take(4) != b"GGUF" or num("I") != 3:
             raise ValueError("Expected GGUF v3")
         n, count = num("Q"), num("Q")
         if not 0 < n < 100000 or count > 20000:
@@ -66,7 +83,13 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
         meta = {}
         for _ in range(count):
             key = string()
-            meta[key] = value(num("I"), not key.startswith("tokenizer"))
+            needed = key in ("general.architecture", "general.alignment", "split.no",
+                             "split.count", "split.tensors.count") or key.endswith((
+                ".block_count", ".expert_count", ".expert_used_count", ".nextn_predict_layers",
+                ".context_length", ".ple.ngram_size"))
+            entry = value(num("I"), needed)
+            if needed:
+                meta[key] = entry
         alignment = meta.get("general.alignment", 32)
         if not isinstance(alignment, int) or not (0 < alignment <= 4096):
             raise ValueError("Invalid tensor alignment")
@@ -78,7 +101,7 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
             shape = [num("Q") for _ in range(rank)]
             typ = num("I")
             tensors.append((num("Q"), name, shape, typ))
-        start = (f.tell() + alignment - 1) // alignment * alignment
+        start = (offset + alignment - 1) // alignment * alignment
     tensors.sort()
     if tensors[0][0] != 0:
         raise ValueError("Unexpected first tensor offset")
@@ -222,11 +245,18 @@ def inspect_indexes(paths, *, full_sizes=None, expert_spans=None):
         expert_tensors=sum(row["expert_tensors"] for row in rows),
         shards=len(paths),
         model_bytes=sum(r["size"] for r in rows),
+        index_bytes=sum(r["data_start"] for r in rows),
         tensor_bytes=spans,
         ngram_order=rows[0]["ngram_order"],
         expert_bytes_per_token_no_cache=active,
         context_declared=rows[0]["context"],
         expert_count=rows[0]["experts_per_layer"],
+        # Different layer byte widths cannot share one homogeneous slot bank.
+        # Equal widths may still have different types, so this is a lower bound.
+        expert_bank_bytes_per_route=(
+            sum(width // count for width in set(rows[0]["expert_layers"].values()))
+            if deepseek_lite else None
+        ),
         experts_used=rows[0]["active_per_layer"],
         supports_ssd=bool(full_sizes is None and (deepseek_lite or
                           (arch == "qwen4exp" and spans["ngram"] and spans["experts"]))),
@@ -243,6 +273,16 @@ def lite_admission(info, ubatch=LITE_UBATCH):
     cold = math.ceil(info["tensor_bytes"]["experts"] * (1 - missed**ubatch) / (1 << 20))
     return dict(ubatch=ubatch, cold_experts_mib=cold,
                 admission_mib=info["estimate"]["metal_mib"] + 1024 + cold)
+
+
+def predictive_admission(info):
+    """Avoid a host fallback when a two-token batch cannot fit the expert banks."""
+    row_bytes = info.get("expert_bank_bytes_per_route") or 0
+    minimum = LEARNING_UBATCH * info["experts_used"] * row_bytes
+    small = minimum > (info["expert_cache_mib"] << 20)
+    chosen = lite_admission(info, 1 if small else LEARNING_UBATCH)
+    return dict(chosen, two_token_min_bytes=minimum,
+                policy="single_token_banks" if small else "bounded_pair")
 
 
 def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_cap=None):
@@ -297,7 +337,7 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
             info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
             if info["architecture"] == "deepseek2":
                 info["prefill_policy"] = lite_admission(info)
-                info["predictive_prefill"] = lite_admission(info, LEARNING_UBATCH)
+                info["predictive_prefill"] = predictive_admission(info)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             error = str(exc)[:250]
     if error:

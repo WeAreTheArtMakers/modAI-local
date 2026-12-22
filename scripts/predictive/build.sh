@@ -5,7 +5,7 @@ umask 077
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo 'Apple Silicon macOS required' >&2; exit 1; }
 for tool in curl cmake ninja python3 xcrun; do command -v "$tool" >/dev/null; done
 here="$(cd "$(dirname "$0")" && pwd)"
-dest="${1:-$HOME/.local/share/modai/runtimes/llama-b13513-predictive}"
+dest="${1:-$HOME/.local/share/modai/runtimes/llama-b13513-modai639}"
 [[ ! -e "$dest" && ! -L "$dest" ]] || { echo "Choose an unused destination" >&2; exit 1; }
 work="$(mktemp -d "${TMPDIR:-/tmp}/modai-build.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
@@ -23,6 +23,8 @@ cmake -G Ninja -S "$src" -B "$work/native" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH=@loader_path
 nice -n 15 cmake --build "$work/native" -j 2 --target llama-server llama-fit-params
 "$work/native/bin/llama-server" --version
+xcrun clang++ -std=c++17 -O2 -I "$src/src" "$here/replay.cpp" -o "$work/native/bin/modai-expert-replay"
+python3 "$here/verify_replay.py" "$work/native/bin/modai-expert-replay"
 mkdir -p "$(dirname "$dest")"
 mkdir "$dest"
 cp -RP "$work/native/bin/." "$dest/"

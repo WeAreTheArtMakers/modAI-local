@@ -15,7 +15,7 @@ import time
 
 from modai.models.llamacpp import LlamaCppClient, identifier, PREFIX, server_binary
 from modai.orchestration.scheduler import InferencePaused, mac_resource_snapshot
-from modai.orchestration.telemetry import host_overload, sample
+from modai.orchestration.telemetry import host_overload, sample, observe_child
 from modai.security import secure_atomic_text
 
 
@@ -65,7 +65,7 @@ def wait_for_room(
             status = f"{snap.free_percent}% free, {snap.swapout_pages_per_second} swap pages/s"
             minimum = 35 if busy or eco else 25
             if bounded_prefill and continuous and eco and not busy and size and snap.total_bytes:
-                # A two-token direct-I/O microbatch gets a separate 2 GiB
+                # A bounded direct-I/O microbatch gets a separate 2 GiB
                 # system reserve. Keep the idle, swap, heat and load gates.
                 minimum = max(30, (100 * (size + (2 << 30)) + snap.total_bytes - 1) // snap.total_bytes)
             if size and snap.total_bytes:
@@ -152,6 +152,7 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     required = (info["estimate"]["metal_mib"] + 1024) << 20
     if getattr(client, "predictive", False) is True and "predictive_prefill" in info:
         info["prefill_policy"] = info["predictive_prefill"]
+        client.predictive_ubatch = info["prefill_policy"]["ubatch"]
     if "prefill_policy" in info:
         required = max(required, info["prefill_policy"]["admission_mib"] << 20)
     if not client.expert_cache_mib:
@@ -219,6 +220,7 @@ class ResidentGGUF:
         self.client.metal_profile = True
         self.key = fingerprint(self.model, context, self.client.gpu_layers, ssd=ssd)
         self.preflight_bytes = Path(self.model.removeprefix(PREFIX)).stat().st_size
+        self.engine_key = self.key
         if ssd:
             info, self.key, self.preflight_bytes = configure_ssd(
                 self.client, context, cache_mib, self.key
@@ -233,15 +235,17 @@ class ResidentGGUF:
         self.watcher = None
 
     def enable_learning(self):
-        from modai.models.gguf_info import lite_admission, LEARNING_UBATCH
+        from modai.models.gguf_info import predictive_admission, LEARNING_UBATCH
         info = self.receipt["ssd"]
         if not self.client.expert_cache_mib:
             raise ValueError("Expert learning needs a nonzero SSD expert cache")
         self.client.predictive = True
+        batch = LEARNING_UBATCH
         if info["architecture"] == "deepseek2":
-            policy = info["prefill_policy"] = lite_admission(info, LEARNING_UBATCH)
+            policy = info["prefill_policy"] = predictive_admission(info)
+            batch = self.client.predictive_ubatch = policy["ubatch"]
             self.preflight_bytes = policy["admission_mib"] << 20
-        self.key = hashlib.sha256((self.key + ":learn-v2:" + str(LEARNING_UBATCH)).encode()).hexdigest()
+        self.key = hashlib.sha256((self.key + ":learn-v2:" + str(batch)).encode()).hexdigest()
         self.cache = self.cache.with_name(self.key + ".json")
         self.receipt["key"] = self.key
 
@@ -256,6 +260,7 @@ class ResidentGGUF:
             snap = mac_resource_snapshot(sample_swap=True)
             if self.stop.is_set():
                 return
+            self._measure()
             stage = self.stage
             if previous != stage:
                 hot = 0
@@ -304,7 +309,7 @@ class ResidentGGUF:
                 wait_until_deadline=getattr(self, "wait_until_deadline", False),
                 eco=getattr(self.client, "ssd_architecture", "") == "deepseek2",
                 bounded_prefill=getattr(self.client, "predictive", False) is True
-                and self.receipt.get("ssd", {}).get("prefill_policy", {}).get("ubatch") == 2,
+                and self.receipt.get("ssd", {}).get("prefill_policy", {}).get("ubatch") in (1, 2),
             )
         finally:
             self.receipt["wait_s"] = round(time.monotonic() - started, 3)
@@ -329,11 +334,18 @@ class ResidentGGUF:
                 raise InferencePaused(self.reason) from None
             raise
 
+    def _measure(self):
+        if self.receipt.get("ssd"):
+            observe_child(self.client, self.receipt.setdefault("io", {}))
+
     def close(self):
         self.stop.set()
         if self.watcher:
             self.watcher.join(timeout=4)
+        self._measure()
         self.client.close()
+        if getattr(self.client, "trace_summary", None):
+            self.receipt["expert_trace"] = self.client.trace_summary
         if getattr(self.client, "predictive", False):
             self.receipt["expert_learning"] = dict(self.client.prediction)
 
@@ -371,6 +383,9 @@ class ResidentGGUF:
         temperature = min(3, retries + 1) / 10 if stage == "candidate" else 0
         row = dict(stage=stage, reused=bool(self.receipt["calls"]), complete=False)
         self.receipt["calls"].append(row)
+        before = {}
+        if self.receipt.get("ssd"):
+            observe_child(self.client, before)
         try:
             reply = self.client.chat(
                 model=self.model,
@@ -384,9 +399,19 @@ class ResidentGGUF:
         except Exception:
             if self.reason:
                 raise InferencePaused(self.reason) from None
+            # The hard deadline terminates our worker even mid-stream. Preserve
+            # the actual stop reason instead of exposing a transport error.
+            if time.monotonic() >= self.deadline:
+                row["stop"] = "deadline"
+                raise InferencePaused("Metal time limit reached during " + stage) from None
             raise
         finally:
             row["seconds"] = round(time.monotonic() - started, 3)
+            if "child_read_bytes" in before:
+                after = {}
+                observe_child(self.client, after)
+                if "child_read_bytes" in after:
+                    row["child_read_bytes"] = max(0, after["child_read_bytes"] - before["child_read_bytes"])
             self.stage = "idle"
         if self.reason or self.client._process is not self.process or time.monotonic() >= self.deadline:
             raise InferencePaused(self.reason or "Generation interrupted")
