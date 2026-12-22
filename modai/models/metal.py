@@ -240,6 +240,8 @@ class ResidentGGUF:
         self.receipt = dict(key=self.key, context=context, starts=0, calls=[], pressure=[], offline=True)
         if ssd:
             self.receipt["ssd"] = info
+            # A size the user pinned stays pinned.
+            self.client.live_cache = cache_mib == "auto"
         self.cache = Path.home() / ".modai" / "metal-v1" / (self.key + ".json")
         self.stop = threading.Event()
         self.reason = None
@@ -281,6 +283,18 @@ class ResidentGGUF:
             return saved + 24
         return 24 if getattr(self, "journal", None) is not None else 4
 
+    def _fit_cache(self, snap):
+        """Give cache memory back before a pause is needed. Only the 6.46 worker can do this."""
+        client = self.client
+        if not getattr(client, "live_cache_active", False) or client._directory is None:
+            return
+        if getattr(self, "live", None) is None:
+            from .live_cache import LiveCache
+            self.live = LiveCache(client.expert_cache_mib, client._directory.name)
+            self.receipt["live_cache"] = self.live.log
+        if (size := self.live.step(snap, time.monotonic())) and (tell := getattr(self, "resized", None)):
+            tell(size)
+
     def _watch(self):
         hot = 0
         previous = None
@@ -306,6 +320,7 @@ class ResidentGGUF:
             samples.append(dict(stage=stage, free=snap.free_percent, swap_pages_s=rate, thermal=heat))
             del samples[:-80]
             hot = hot + 1 if rate is None or rate >= 512 else 0
+            self._fit_cache(snap)
             # A cold load can cause transient paging. Never keep a process
             # across sustained paging, low headroom, critical heat or overload.
             critical = (

@@ -11,7 +11,7 @@ modai ssd setup      # download the checked worker once, no build tools needed
 modai ssd web        # build the page described in web.json
 ```
 
-READMEEN
+On a busy 16 GiB M1 Pro, a designed observatory page took 37 minutes and passed 5 of 5 checks. A habit tracker took 12.5 minutes and passed 7 of 7, after an earlier attempt had failed because of a MODAI fault that is now fixed.
 
 - **Cache sized from free memory.** A new worker uses up to 2 GB for experts when the Mac has room and 128 MiB when it does not. 
 - **Faster writing with Qwen4.** The model guesses two tokens ahead and checks them in one pass. In our runs this gave 11 to 50% more tokens per second, without more SSD reads per token.

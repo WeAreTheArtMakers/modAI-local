@@ -1,4 +1,4 @@
-"""Choose an expert cache before fork. No direct device access or live resizing."""
+"""Choose an expert cache before fork. No direct device access. live_cache.py changes it later."""
 from __future__ import annotations
 
 import math
@@ -56,7 +56,7 @@ WORKER_MIB = 1536   # shared weights, KV cache and compute buffers
 def choose(snapshot, io, cap=None):
     """Size a new worker from memory that is free now. Final admission still samples the host.
 
-    The bank is allocated once per worker. A later worker can use more or less.
+    This is the size at the start. The 6.46 worker can change it while it runs.
     """
     total = (snapshot.total_bytes or 0) // MIB
     free = snapshot.free_percent

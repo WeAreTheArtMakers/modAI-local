@@ -124,7 +124,7 @@ def test_status_names_the_next_step_and_starts_nothing(lab, monkeypatch, capsys)
     monkeypatch.setattr(ssd_cli, "worker", lambda: "642")
     assert call(lab, "status", "--model", str(lab[2]))[0] == 0
     out = capsys.readouterr().out
-    assert "6.45 is faster" in out and out.rstrip().endswith("modai ssd run")
+    assert f"{ssd_cli.LABEL} is faster" in out and out.rstrip().endswith("modai ssd run")
 
 
 def test_status_suggests_new_for_a_project_without_a_task(lab, capsys):

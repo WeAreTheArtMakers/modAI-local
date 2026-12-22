@@ -25,7 +25,7 @@ def server_binary(*, ssd=False):
     """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
     configured = os.getenv("MODAI_LLAMA_SERVER")
     if ssd and not configured:
-        for engine in ("llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
+        for engine in ("llama-b13513-modai646", "llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
             pinned = Path.home() / ".local/share/modai/runtimes" / engine / "llama-server"
             if pinned.is_file() and os.access(pinned, os.X_OK):
                 return str(pinned)
@@ -37,7 +37,7 @@ def bundled_residency():
     binary = server_binary(ssd=True)
     return any(binary == str(path) and path.is_file() and os.access(path, os.X_OK)
                for path in (Path.home()/".local/share/modai/runtimes"/engine/"llama-server"
-                            for engine in ("llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
+                            for engine in ("llama-b13513-modai646", "llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
 
 
 def metal_stats(startup):
@@ -124,6 +124,7 @@ class LlamaCppClient(ChatCompletions):
         self.trace_policy = "639"
         self.storage_profile = {}
         self.expert_cache_mib = 0
+        self.live_cache = False
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
             raise ValueError("MODAI_LLAMA_GPU_LAYERS must be auto or a nonnegative layer count")
@@ -301,7 +302,7 @@ class LlamaCppClient(ChatCompletions):
                     self.prediction.clear()
                     env["MODAI_MOE_PREDICT"] = "1"
                     from .expert_trace import runtime
-                    direct = next((v for v in ("645", "644") if binary == str(runtime(v) / "llama-server")), None)
+                    direct = next((v for v in ("646", "645", "644") if binary == str(runtime(v) / "llama-server")), None)
                     tiered = direct or binary == str(runtime("642") / "llama-server")
                     modern = tiered or binary == str(runtime("641") / "llama-server")
                     if modern or binary == str(runtime("640") / "llama-server"):
@@ -316,9 +317,12 @@ class LlamaCppClient(ChatCompletions):
                         if direct and self.direct_bank:
                             # Reader threads place experts in the shared bank. No transfer buffer per read.
                             env["MODAI_DIRECT_BANK"] = "1"
-                        if direct == "645":
+                        if direct in ("646", "645"):
                             # Prompt blocks below 32 tokens otherwise run on the CPU through page faults.
                             env["GGML_OP_OFFLOAD_MIN_BATCH"] = "2"
+                        if direct == "646" and self.live_cache and self.trace_run is None:
+                            # The host may change the size of the expert cache while this worker runs.
+                            env["MODAI_LIVE_CACHE"] = "1"
                         if modern:
                             env.update(MODAI_MOE_GRAPH="1", MODAI_PACKED_EXPERTS="1")
                     if self.trace_run is not None:
@@ -333,6 +337,7 @@ class LlamaCppClient(ChatCompletions):
                     # Keep the file-backed layout instead of allocating a
                     # second set of packed CPU weights on supported builds.
                     env["LLAMA_ARG_REPACK"] = "0"
+            self.live_cache_active = "MODAI_LIVE_CACHE" in env
             atexit.register(self.close)
             try:
                 with (directory / "startup.log").open("w+b") as log:

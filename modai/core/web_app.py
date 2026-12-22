@@ -676,6 +676,7 @@ def asker(session):
         session.saved()
         session.notice = (lambda: print(f"\r\033[KWeb · {stage} · {count} tokens · frozen while the Mac is busy",
                                         end="", flush=True)) if live else None
+        session.resized = lambda mib: print(("\r\033[K" if live else "") + f"SSD · expert cache now {mib} MiB", flush=True)
         messages = [dict(role="system", content="You are a senior front-end developer. Output code only, "
                          "no explanation and no code fences."), dict(role="user", content=prompt)]
         if start:
@@ -791,11 +792,13 @@ def with_model(model, spec, folder, deadline, minutes, job, tx, prepare=lambda s
         except InferencePaused as exc:
             paused = exc
             builder.state["paused"] = any(word in str(exc) for word in ("pressure", "capacity unavailable"))
+            if live := getattr(session, "live", None):
+                builder.state["cache_mib"] = live.size  # the next worker starts from the size that was left
         finally:
             builder.state.setdefault("sessions", []).append(dict(
                 cache_mib=plan["selected_mib"], free_percent=plan["free_percent"], paused=str(paused or ""),
                 seconds=round(time.monotonic() - begun, 1), io=session.receipt.get("io"),
-                cooldowns=len(session.receipt.get("cooldowns", ())), pressure=session.receipt["pressure"][-6:]))
+                cooldowns=len(session.receipt.get("cooldowns", ())), resizes=session.receipt.get("live_cache"), pressure=session.receipt["pressure"][-6:]))
             builder.save()
         if paused is None:
             return result

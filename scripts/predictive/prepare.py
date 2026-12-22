@@ -7,6 +7,29 @@ SOURCE = "9b690f6462a11bbeb9bdf29648a56f5336d352da8d187fedf146f7d56df1ea4d"
 
 
 MODEL = "217061debf48140480df2f9ae41089fbbc20dfbf39e746895a99188e228c056c"
+CONTEXT = "e37c27682134ef42d6405522aff281a610603bd9aeaedefacfe849dbef16dd5f"
+CONTEXT_H = "c63b27802e421303134d112ad6cc2f66edf4321ab1a9567fffd1b8c6a85e2477"
+
+
+def live_cache(context):
+    """Let the context change the size of its expert cache between two decode calls."""
+    header = context.with_suffix(".h")
+    for path, digest in ((context, CONTEXT), (header, CONTEXT_H)):
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Expected unmodified llama.cpp b13513 src/{path.name}")
+    code, decode = context.read_text(), "int llama_context::decode(const llama_batch_ext & batch_inp) {\n"
+    first = decode + """    if (!memory) {
+        LLAMA_LOG_DEBUG("%s: cannot decode batches with this context (calling encode() instead)\\n", __func__);
+        return encode(batch_inp);
+    }
+"""
+    member = "    llm_graph_result * get_gf_res_prev();\n"
+    text = header.read_text()
+    if code.count(first) != 1 or text.count(member) != 1:
+        raise ValueError("Unexpected context layout")
+    resize = Path(__file__).with_name("resize.inc").read_text()
+    context.write_text(code.replace(first, resize + first + "\n    modai_resize_cache();\n"))
+    header.write_text(text.replace(member, member + "    void modai_resize_cache();\n"))
 
 
 def instrument(path):
@@ -128,6 +151,8 @@ def instrument(path):
         with cmake.open("a") as f:
             f.write('\nif(APPLE)\n    target_link_libraries(llama PRIVATE compression z)\nendif()\n')
     path.write_text(code)
+    if path.with_name("llama-context.cpp").is_file():
+        live_cache(path.with_name("llama-context.cpp"))
     # The standalone replay tool and the server use the same compiled eviction logic.
     path.with_name("modai-policy.h").write_text(
         code[code.index("struct modai_trace {"):code.index("using llama_moe_cache_scales =")]

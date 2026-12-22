@@ -9,7 +9,7 @@ import tarfile
 HERE = Path(__file__).resolve().parent
 
 
-def pack(folder, out, tag, version="645", macos=14):
+def pack(folder, out, tag, version="646", macos=14):
     """Same input files give the same archive. Links stay links inside the folder."""
     name = f"modai-ssd-worker-{version}-arm64.tar.gz"
     out.mkdir(parents=True, exist_ok=True)

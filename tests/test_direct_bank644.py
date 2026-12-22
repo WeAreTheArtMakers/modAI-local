@@ -10,7 +10,7 @@ from test_metal_auto import Trial, project, receipts  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("version,direct,expected", [("645", True, "1"), ("644", True, "1"), ("644", False, None), ("642", True, None)])
+@pytest.mark.parametrize("version,direct,expected", [("646", True, "1"), ("645", True, "1"), ("644", True, "1"), ("644", False, None), ("642", True, None)])
 def test_only_the_new_worker_receives_direct_bank_writes(tmp_path, monkeypatch, version, direct, expected):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("MODAI_LLAMA_SERVER", raising=False)
@@ -38,14 +38,14 @@ def test_only_the_new_worker_receives_direct_bank_writes(tmp_path, monkeypatch, 
     assert seen["binary"] == str(server.resolve())
     assert seen.get("MODAI_DIRECT_BANK") == expected
     # Only the worker measured with small GPU blocks receives that setting.
-    assert seen.get("GGML_OP_OFFLOAD_MIN_BATCH") == ("2" if version == "645" else None)
+    assert seen.get("GGML_OP_OFFLOAD_MIN_BATCH") == ("2" if version in ("645", "646") else None)
     assert seen["MODAI_HOST_TIER"] == "1" and seen["MODAI_MOE_GRAPH"] == "1"
 
 
 def test_new_worker_is_preferred_with_its_replay_tool(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("MODAI_LLAMA_SERVER", raising=False)
-    for version in ("642", "644", "645"):
+    for version in ("642", "644", "645", "646"):
         folder = expert_trace.runtime(version)
         folder.mkdir(parents=True)
         for name in ("llama-server", "modai-expert-replay"):

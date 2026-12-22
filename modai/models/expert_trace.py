@@ -21,7 +21,7 @@ def runtime(version):
 
 
 def companion():
-    for version in ("645", "644", "642", "641", "640"):
+    for version in ("646", "645", "644", "642", "641", "640"):
         latest = runtime(version) / "modai-expert-replay"
         if latest.is_file():
             return latest
@@ -48,7 +48,7 @@ def replay(data, policy="639"):
     ):
         raise ValueError("Invalid expert trace")
     tool = companion()
-    extra = ("641", "640") if tool.parent in (runtime("645"), runtime("644"), runtime("642"), runtime("641")) else (
+    extra = ("641", "640") if tool.parent in (runtime("646"), runtime("645"), runtime("644"), runtime("642"), runtime("641")) else (
         ("640",) if tool.parent == runtime("640") else ()
     )
     if policy not in ("639", "640", "641"):

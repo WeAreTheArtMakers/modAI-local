@@ -1,7 +1,7 @@
 {
- "version": "645",
+ "version": "646",
  "macos": 14,
- "size": 11208220,
- "sha256": "f341af6755fa2983694358451a16e0e420d76374c2e92e2e1decbea32f37da84",
- "url": "https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.46.0/modai-ssd-worker-645-arm64.tar.gz"
+ "size": 11204864,
+ "sha256": "d3e9bc520d6241ee7bf7b8db92f7862953f4e2cacea316c745ce307f9e85611f",
+ "url": "https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.46.0/modai-ssd-worker-646-arm64.tar.gz"
 }

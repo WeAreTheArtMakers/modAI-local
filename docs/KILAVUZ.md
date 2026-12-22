@@ -19,7 +19,7 @@ modai ssd setup      # denetlenen worker’ı bir kez indir, derleme aracı gere
 modai ssd web        # web.json dosyasındaki sayfayı üret
 ```
 
-READMETR
+Başka işlerle meşgul 16 GB’lık bir M1 Pro’da tasarımlı bir gözlemevi sayfası 37 dakikada bitti ve 5 denetimin 5’inden geçti. Bir alışkanlık takipçisi 12,5 dakikada bitti ve 7 denetimin 7’sinden geçti. Takipçinin önceki denemesi, artık düzeltilen bir MODAI hatası yüzünden başarısız olmuştu.
 
 - **Boş belleğe göre önbellek.** Yeni worker, Mac’te yer varsa uzmanlar için 2 GB’a kadar, yoksa 128 MiB kullanır.
 - **Yoğun Mac’te iş sürer.** Başka programlar macOS’u takasa zorladığında MODAI modeli dondurur, dalga geçince sürdürür. Eskiden modeli kapatıp yeniden yüklüyordu. `modai ssd` belleği dolduran programın adını yazar.

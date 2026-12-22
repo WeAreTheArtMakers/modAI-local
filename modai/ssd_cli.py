@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 
-WORKER = "645"
+WORKER = "646"
 LABEL = "6." + WORKER[1:]
 MIN_FREE = 512 << 20
 
@@ -56,7 +56,7 @@ def worker():
     from modai.models.expert_trace import runtime
     from modai.models.llamacpp import server_binary
     binary = server_binary(ssd=True)
-    for version in (WORKER, "644", "642", "641", "640", "639"):
+    for version in (WORKER, "645", "644", "642", "641", "640", "639"):
         if binary == str(runtime(version) / "llama-server"):
             return version
     return None
