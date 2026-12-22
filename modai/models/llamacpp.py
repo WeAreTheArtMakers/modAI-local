@@ -25,7 +25,7 @@ def server_binary(*, ssd=False):
     """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
     configured = os.getenv("MODAI_LLAMA_SERVER")
     if ssd and not configured:
-        for engine in ("llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
+        for engine in ("llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
             pinned = Path.home() / ".local/share/modai/runtimes" / engine / "llama-server"
             if pinned.is_file() and os.access(pinned, os.X_OK):
                 return str(pinned)
@@ -37,7 +37,7 @@ def bundled_residency():
     binary = server_binary(ssd=True)
     return any(binary == str(path) and path.is_file() and os.access(path, os.X_OK)
                for path in (Path.home()/".local/share/modai/runtimes"/engine/"llama-server"
-                            for engine in ("llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
+                            for engine in ("llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
 
 
 def metal_stats(startup):
@@ -116,6 +116,7 @@ class LlamaCppClient(ChatCompletions):
         self.predictive = False
         self.persist_kv = False
         self.journal = False
+        self.direct_bank = True
         self.prediction = {}
         self.trace_run = None
         self.trace_summary = None
@@ -296,7 +297,8 @@ class LlamaCppClient(ChatCompletions):
                     self.prediction.clear()
                     env["MODAI_MOE_PREDICT"] = "1"
                     from .expert_trace import runtime
-                    tiered = binary == str(runtime("642") / "llama-server")
+                    direct = binary == str(runtime("644") / "llama-server")
+                    tiered = direct or binary == str(runtime("642") / "llama-server")
                     modern = tiered or binary == str(runtime("641") / "llama-server")
                     if modern or binary == str(runtime("640") / "llama-server"):
                         from .io_governor import native_options, worker_profile
@@ -307,6 +309,9 @@ class LlamaCppClient(ChatCompletions):
                         self.trace_policy = "641" if modern else "640"
                         if tiered:
                             env["MODAI_HOST_TIER"] = "1"
+                        if direct and self.direct_bank:
+                            # Reader threads place experts in the shared bank. No transfer buffer per read.
+                            env["MODAI_DIRECT_BANK"] = "1"
                         if modern:
                             env.update(MODAI_MOE_GRAPH="1", MODAI_PACKED_EXPERTS="1")
                     if self.trace_run is not None:
@@ -375,7 +380,8 @@ class LlamaCppClient(ChatCompletions):
                                         if self.predictive:
                                             self.stats["expert_policy"] = self.trace_policy
                                             if "MODAI_HOST_TIER" in env:
-                                                self.stats["native_worker"] = "642"
+                                                self.stats["native_worker"] = "644" if direct else "642"
+                                                self.stats["direct_bank_requested"] = "MODAI_DIRECT_BANK" in env
                                         if staging:
                                             self.stats["read_buffer_mib"] = int(staging[1]) * int(staging[2])
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib

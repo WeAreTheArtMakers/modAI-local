@@ -282,10 +282,10 @@ def execute(args, runs, session, *, prior=None):
             from modai.models.expert_trace import runtime
             binary = server_binary(ssd=True)
             if not companion().is_file() or binary not in {
-                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642")
+                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642", "644")
                 if (runtime(v) / "modai-expert-replay").is_file()
             }:
-                raise ValueError("Build the 6.42 predictive worker before using --expert-trace")
+                raise ValueError("Build the 6.44 predictive worker before using --expert-trace")
             session.client.trace_run = run
         if saved is None and getattr(args, "persist_kv", False):
             from modai.models.slot_checkpoint import PromptSlot
@@ -351,6 +351,7 @@ def execute(args, runs, session, *, prior=None):
                     else:
                         secure_atomic_text(program, text)
                         result = cli.check(program, spec, session.deadline)
+                        original = None
                         if result["failed"] and spec["kind"] == "argv" and saved is None:
                             from modai.quality.execution_repair import propose
                             repair = propose(text, spec, result)
@@ -358,9 +359,7 @@ def execute(args, runs, session, *, prior=None):
                                 replacement, evidence = repair
                                 new_digest = hashlib.sha256(replacement.encode()).hexdigest()
                                 if new_digest not in known and new_digest != digest:
-                                    known[digest] = result["failed"]
-                                    if memory:
-                                        memory.remember_cli(digest, result["failed"])
+                                    original = (digest, result["failed"])
                                     secure_atomic_text(program, replacement)
                                     row.update(execution_repair=evidence, sha256=new_digest)
                                     digest = new_digest
@@ -374,9 +373,12 @@ def execute(args, runs, session, *, prior=None):
                             save()
                             print(f"Acceptance · {result['passed']}/{len(labels)}", flush=True)
                             break
-                        known[digest] = result["failed"]
-                        if memory:
-                            memory.remember_cli(digest, result["failed"])
+                        # A model answer counts as rejected only if its local repair
+                        # fails too. A repaired success must not steer later prompts.
+                        for rejected, failed in filter(None, (original, (digest, result["failed"]))):
+                            known[rejected] = failed
+                            if memory:
+                                memory.remember_cli(rejected, failed)
                         program.unlink()
                 # A truncated response has no new behavioral evidence. Keep
                 # the last observed failures for the next valid program.
