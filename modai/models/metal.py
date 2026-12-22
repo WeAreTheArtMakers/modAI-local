@@ -206,11 +206,12 @@ def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limi
 class ResidentGGUF:
     """Retain only our private socket and one child across calibration, trials and feedback."""
 
-    def __init__(self, path, context, deadline, *, timeout=120, ssd=False, cache_mib=None):
+    def __init__(self, path, context, deadline, *, timeout=120, ssd=False, cache_mib=None,
+                 cache_cap=None):
         if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
             raise ValueError("Metal needs native Apple Silicon macOS")
-        if context not in (1024, 2048, 4096):
-            raise ValueError("Choose 1024, 2048 or 4096 for Metal")
+        if context not in (1024, 2048, 4096, 8192):
+            raise ValueError("Choose 1024, 2048, 4096 or 8192 for Metal")
         self.model = identifier(str(path))
         self.context = context
         self.deadline = deadline
@@ -224,7 +225,8 @@ class ResidentGGUF:
         self.engine_key = self.key
         if ssd:
             info, self.key, self.preflight_bytes = configure_ssd(
-                self.client, context, cache_mib, self.key
+                self.client, context, cache_mib, self.key,
+                **({"cache_cap": cache_cap} if cache_cap is not None else {})
             )
         self.receipt = dict(key=self.key, context=context, starts=0, calls=[], pressure=[], offline=True)
         if ssd:

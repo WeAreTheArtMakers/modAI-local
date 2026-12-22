@@ -171,10 +171,21 @@ def status(runs, workspace, contract, model, tx):
         note = tx(" · yoğun, MODAI sakin bir an bekler", " · busy, MODAI waits for a quiet moment") if busy else ""
         share = "?" if snap.free_percent is None else snap.free_percent
         add(None if busy else True, "Memory", tx(f"%{share} kullanılabilir", f"{share}% available") + note)
+    page = contract == "task.json" and not (workspace / contract).exists()
     try:
+        if page:
+            if (workspace / "web.json").is_file():
+                from modai.core.web_app import load
+                spec = load(workspace, "web.json")
+                add(True, "Project", f"web.json → {spec['target']}")
+            else:
+                add(None, "Project", tx("henüz görev yok", "no task yet"))
+            raise LookupError
         spec = project(workspace, contract)
         add(True, "Project", f"{contract} → {spec['target']}")
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+    except LookupError:
+        pass
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         missing = (workspace / ".git").exists() and not (workspace / contract).exists()
         add(False, "Project", str(exc), "modai ssd new" + (
             "" if contract == "task.json" else " " + shlex.quote(contract)) if missing else None)
@@ -186,7 +197,9 @@ def status(runs, workspace, contract, model, tx):
     ready = all(ok is not False for ok, *_ in rows)
     step = next((s for ok, _, _, s in rows if s and ok is False), None)
     if ready:
-        step = "modai ssd resume" if waiting else "modai ssd run" + (
+        step = "modai ssd resume" if waiting else "modai ssd web" if page and (workspace / "web.json").is_file() else tx(
+            "modai ssd web (sayfa veya uygulama) · modai ssd new (komut satırı programı)",
+            "modai ssd web (page or app) · modai ssd new (command line program)") if page else "modai ssd run" + (
             "" if contract == "task.json" else " " + shlex.quote(contract))
     if step:
         print(tx("\nSıradaki adım · ", "\nNext · ") + step)
@@ -309,13 +322,76 @@ def apply(runs, workspace, yes, tx):
     return 0
 
 
-def setup(tx, yes):
+def install(tx, target, info, opener=None):
+    """Unpack the pinned worker archive after its checksum matches. Never replace an existing folder."""
+    import hashlib
+    import tarfile
+    import tempfile
+    import urllib.request
+    if not re.fullmatch(r"https://github\.com/WeAreTheArtMakers/modAI-local/releases/download/[\w./-]+", info["url"]):
+        raise ValueError("Unexpected worker address")
+    if target.exists() or target.is_symlink():
+        raise ValueError(f"{target} already exists. Move it first")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".modai-worker-", dir=target.parent) as tmp:
+        archive, folder = Path(tmp) / "worker.tar.gz", Path(tmp) / "worker"
+        digest, size = hashlib.sha256(), 0
+        with (opener or urllib.request.urlopen)(info["url"], timeout=60) as reply, archive.open("wb") as out:
+            while block := reply.read(1 << 20):
+                size += len(block)
+                if size > info["size"]:
+                    break
+                digest.update(block)
+                out.write(block)
+        if size != info["size"] or digest.hexdigest() != info["sha256"]:
+            raise ValueError("The worker download does not match its checksum. Nothing was installed")
+        folder.mkdir()
+        with tarfile.open(archive) as package:
+            package.extractall(folder, filter="data")
+        try:
+            check = subprocess.run([str(folder / "llama-server"), "--version"], capture_output=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            check = None
+        if check is None or check.returncode:
+            raise ValueError(tx(
+                "macOS hazır worker'ı başlatmadı. Paket Apple imzası taşımaz. README'deki Apple ve Sentinel "
+                "açıklamasına bak ya da bu Mac'te derle: modai ssd setup --build",
+                "macOS did not start the prebuilt worker. It has no Apple signature. See the Apple and Sentinel "
+                "notes in the README, or build it on this Mac: modai ssd setup --build"))
+        folder.rename(target)
+    print(tx("Worker kuruldu · ", "Worker installed · ") + LABEL + " · SHA-256 " + info["sha256"][:12])
+
+
+def prebuilt():
+    """The pinned archive for this MODAI version, if this macOS can run it."""
+    path = Path(__file__).resolve().parents[1] / "scripts/predictive/worker.json"
+    try:
+        info = json.loads(path.read_text(encoding="utf-8"))
+        have = tuple(int(n) for n in platform.mac_ver()[0].split(".")[:1])
+        return info if info["version"] == WORKER and have >= (info["macos"],) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def setup(tx, yes, build=False):
     from modai.models.expert_trace import runtime
     if worker() == WORKER:
         print(f"Worker · {LABEL} · " + tx("hazır", "ready"))
         return 0
     if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
         raise ValueError("The worker needs an Apple Silicon Mac")
+    info = None if build else prebuilt()
+    if info:
+        if not yes:
+            if not (sys.stdin.isatty() and sys.stdout.isatty()):
+                raise ValueError("Add --yes to download the prebuilt worker")
+            confirm(tx(f"Hazır worker GitHub'dan indirilip SHA-256 ile doğrulanacak ({info['size'] / 1e6:.0f} MB). "
+                       "Apple imzası yok. Bu Mac'te derlemek için --build kullan. Devam?",
+                       f"This downloads the prebuilt worker from GitHub and checks its SHA-256 ({info['size'] / 1e6:.0f} MB). "
+                       "It has no Apple signature. Use --build to compile it on this Mac. Continue?"), False, tx)
+        install(tx, runtime(WORKER), info)
+        print(tx("\nSıradaki adım · modai ssd", "\nNext · modai ssd"))
+        return 0
     missing = [t for t in ("cmake", "ninja", "xcrun") if shutil.which(t) is None]
     if missing:
         raise ValueError("Install the build tools first: xcode-select --install, then brew install cmake ninja"
@@ -350,10 +426,19 @@ def main(argv, *, workspace, runs, run_main, language="en"):
     create = actions.add_parser("new", help=tx("Sorularla yeni görev dosyası hazırla",
                                                "Prepare a task file by answering questions"))
     create.add_argument("contract", nargs="?", default="task.json")
+    page = actions.add_parser("web", help=tx("Tek dosyalık web uygulaması üret ve tarayıcıda dene",
+                                             "Build a single-file web app and try it in a browser"))
+    page.add_argument("contract", nargs="?", default="web.json")
+    page.add_argument("--model", help="@alias, name or GGUF path")
+    page.add_argument("--minutes", type=int, choices=range(5, 181), default=45, metavar="5-180",
+                      help=tx("Süre sınırı", "Time limit"))
+    page.add_argument("--fresh", action="store_true", help=tx("Kayıtlı aşamaları kullanma", "Ignore saved stages"))
     use = actions.add_parser("apply", help=tx("Doğrulanmış son yamayı göster ve uygula",
                                               "Show and apply the last verified patch"))
     use.add_argument("--yes", action="store_true", help=tx("Sormadan uygula", "Apply without asking"))
     build.add_argument("--yes", action="store_true", help=tx("Sormadan kur", "Build without asking"))
+    build.add_argument("--build", action="store_true",
+                       help=tx("Hazır paketi indirme, bu Mac'te derle", "Compile on this Mac instead of downloading"))
     for command in (check, start):
         command.add_argument("contract", nargs="?", default="task.json")
         command.add_argument("--model", help="@alias, name or GGUF path")
@@ -370,9 +455,13 @@ def main(argv, *, workspace, runs, run_main, language="en"):
         if args.action in (None, "status"):
             return status(runs, workspace, getattr(args, "contract", "task.json"), getattr(args, "model", None), tx)
         if args.action == "setup":
-            return setup(tx, args.yes)
+            return setup(tx, args.yes, args.build)
         if args.action == "new":
             return new(workspace, args.contract, tx)
+        if args.action == "web":
+            from modai.core.web_app import build as build_page
+            return build_page(workspace, args.contract, choose_model(args.model, runs), runs.parent / "web",
+                              minutes=args.minutes, fresh=args.fresh, tx=tx)
         if args.action == "apply":
             return apply(runs, workspace, args.yes, tx)
         prior = None

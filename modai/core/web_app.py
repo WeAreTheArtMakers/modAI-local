@@ -1,0 +1,668 @@
+"""Build one offline web page in small saved stages with a local model, then try it in a browser."""
+from __future__ import annotations
+
+import hashlib
+import json
+from html.parser import HTMLParser
+from pathlib import Path
+import re
+import sys
+import time
+
+from modai.quality.web_page import VOID, inspect
+
+CONTEXT = 8192
+REPAIRS = 5
+RESTARTS = 6
+STEPS = {"fill": 3, "choose": 3, "click": 2, "press": 3, "text": 3, "no_text": 3, "visible": 2, "hidden": 2,
+         "drawn": 2, "download": 3, "reload": 1}
+BASE = """:root{--bg:#f7f5f0;--card:#fff;--ink:#22252b;--soft:#646a73;--line:#e0dcd3;--accent:#a3472a;--on-accent:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#16181c;--card:#20242a;--ink:#eceae5;--soft:#a5abb4;--line:#343941;--accent:#e58a68;--on-accent:#1b1210}}
+*{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}
+body>:not(script){width:min(1080px,100% - 2rem);margin-inline:auto}header,footer{padding:1.25rem 0}main{padding-bottom:3rem}
+h1,h2,h3{line-height:1.15;letter-spacing:-.015em}h1{font-size:clamp(1.9rem,5vw,3.2rem)}
+a{color:var(--accent)}nav{display:flex;flex-wrap:wrap;gap:1rem}img,canvas,svg{max-width:100%}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:.6rem;padding:.55rem .8rem;max-width:100%}
+button{cursor:pointer;font-weight:600;min-width:max-content;min-height:max-content}button[type=submit],.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}form{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}
+label{display:grid;gap:.25rem;font-size:.9rem;color:var(--soft)}
+.primary{display:inline-block;padding:.55rem .9rem;border-radius:.6rem;text-decoration:none;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem}
+table{border-collapse:collapse;width:100%;display:block;overflow-x:auto}th,td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--line)}
+ul,ol{padding-left:1.2rem}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}"""
+
+
+def load(workspace, name):
+    """Read a task file. Element ids and browser steps are the acceptance, not the model's opinion."""
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*\.json", name):
+        raise ValueError("Use a simple file name such as web.json")
+    path = workspace / name
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{name} is missing. See docs/experiments/ssd646.md for an example")
+    if path.stat().st_size > 32_000:
+        raise ValueError(f"{name} is larger than 32 KB")
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    return validate(spec)
+
+
+def check_steps(check, elements):
+    if not isinstance(check, dict) or set(check) != {"name", "steps"} or not isinstance(check["name"], str):
+        raise ValueError("Each check needs a name and steps")
+    if not isinstance(check["steps"], list) or not 0 < len(check["steps"]) <= 40:
+        raise ValueError(f"{check['name']}: use 1 to 40 steps")
+    for step in check["steps"]:
+        if (not isinstance(step, list) or not step or STEPS.get(step[0]) != len(step)
+                or not all(isinstance(v, str) for v in step)):
+            raise ValueError(f"{check['name']}: invalid step {json.dumps(step)[:100]}")
+        if len(step) > 1 and step[1] not in elements:
+            raise ValueError(f"{check['name']}: {step[1]!r} is not listed in elements")
+
+
+def validate(spec):
+    if not isinstance(spec, dict) or spec.get("kind") != "web":
+        raise ValueError('The task file needs "kind": "web"')
+    if set(spec) - {"kind", "target", "task", "design", "elements", "checks"}:
+        raise ValueError("Use only kind, target, task, design, elements and checks")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*\.html", str(spec.get("target", ""))):
+        raise ValueError("target must be an HTML file name such as index.html")
+    task, elements, checks = spec.get("task"), spec.get("elements", {}), spec.get("checks", [])
+    if not isinstance(task, str) or not 10 <= len(task) <= 2000:
+        raise ValueError("Describe the task in 10 to 2000 characters")
+    if not isinstance(spec.get("design", ""), str) or len(spec.get("design", "")) > 1200:
+        raise ValueError("Describe the design in up to 1200 characters")
+    if (not isinstance(elements, dict) or len(elements) > 40 or not all(
+            re.fullmatch(r"[A-Za-z][\w-]{0,40}", k) and isinstance(v, str) and len(v) <= 200 for k, v in elements.items())):
+        raise ValueError("elements maps up to 40 ids to short descriptions")
+    if not isinstance(checks, list) or len(checks) > 20:
+        raise ValueError("Use up to 20 checks")
+    for check in checks:
+        check_steps(check, elements)
+    return dict(spec, elements=elements, checks=checks)
+
+
+PASSIVE = {"text", "no_text", "visible", "hidden"}
+
+
+def opening(spec):
+    """Checks on the untouched page. They describe the HTML, not the script."""
+    rows = []
+    for check in spec["checks"]:
+        for step in check["steps"]:
+            if step[0] not in PASSIVE:
+                break
+            rows.append(" ".join([step[0], "#" + step[1], *(json.dumps(v, ensure_ascii=False) for v in step[2:])]))
+    return list(dict.fromkeys(rows))
+
+
+# Prompts ----------------------------------------------------------------
+def brief(spec):
+    ids = "\n".join(f"- {k}: {v}" for k, v in spec["elements"].items())
+    return spec["task"] + (f"\n\nRequired element ids:\n{ids}" if ids else "")
+
+
+def markup_prompt(spec, problems=()):
+    text = (brief(spec) + "\n\nWrite only the HTML that goes inside <body>: header, main and footer. "
+            "Real, specific text. No <style>, no <script>, no style or on... attributes, no external files. "
+            "Give every element the script needs an id. Label every input. "
+            "Available classes: card, grid, primary. Leave lists that the script fills empty.")
+    if spec.get("design"):
+        text += ("\n\nDesign: " + spec["design"] + "\nStructure the HTML for this design. Use inline SVG for small "
+                 "illustrations. Do not describe the design in the visible text.")
+    if shown := opening(spec):
+        text += "\n\nBefore any click, the page must already satisfy:\n- " + "\n- ".join(shown)
+    if problems:
+        text += "\n\nYour previous version had these problems:\n- " + "\n- ".join(problems)
+    return text
+
+
+def style_prompt(spec, markup, script=""):
+    wish = "\n\nDesign: " + spec["design"] if spec.get("design") else ""
+    made = "\n\nThe script that adds elements:\n" + script if script and len(script) < 6000 else ""
+    return ("Task: " + spec["task"] + "\n\nHTML:\n" + markup + made + wish + "\n\nWrite only extra CSS for this page, at most 60 short "
+            "rules. Base styles for body, buttons, inputs, forms, tables, .card and .grid already exist. Use the variables "
+            "--bg, --card, --ink, --soft, --line, --accent, --on-accent for every color. Make a distinct, polished "
+            "layout that also works at 380px width. Buttons show words, so never give them a fixed width or height. No @import, no url().")
+
+
+def polish_prompt(spec, markup, style):
+    return ("Design: " + spec["design"] + "\n\nHTML:\n" + markup + "\n\nCurrent CSS:\n" + style
+            + "\n\nImprove this page like an art director. Write only additional CSS, at most 45 rules: hierarchy and "
+            "spacing, depth, the signature visual of the design, hover and focus states, one restrained entrance "
+            "animation, and rules for 380px width. Keep strong text contrast. Content must be visible without the "
+            "animation. No @import, no url().")
+
+
+def script_prompt(spec, markup):
+    checks = "\n".join(f"- {c['name']}: " + ", ".join(" ".join(s) for s in c["steps"]) for c in spec["checks"])
+    return (brief(spec) + ("\n\nDesign: " + spec["design"] if spec.get("design") else "") + "\n\nHTML:\n" + markup
+            + ("\n\nThe page will be tried with these steps:\n" + checks if checks else "")
+            + "\n\nWrite only the JavaScript for this page. Plain browser JavaScript, no libraries, no network. "
+            "Use named top-level function declarations that start at column 0, and addEventListener. The script runs after "
+            "the HTML is parsed. Use textContent for user text. Elements are shown and hidden with the hidden "
+            "attribute. Buttons created by the script need visible text. Keep it compact, without comments.")
+
+
+def repair_prompt(spec, markup, script, problems, tried=""):
+    if tried:
+        problems = [*problems, "This earlier change did not solve it, so the cause is elsewhere:\n" + tried[:1500]]
+    return (brief(spec) + "\n\nHTML:\n" + markup + "\n\nJavaScript:\n" + script + "\n\nProblems found:\n- "
+            + "\n- ".join(problems) + "\n\nFind the cause. Return only the complete corrected top-level functions or addEventListener "
+            "statements, and new functions if needed. Do not repeat unchanged code. No explanation.")
+
+
+def content_prompt(spec, element, problem):
+    return (spec["task"] + "\n\nThis part of the HTML is wrong:\n" + element + "\n\nProblem: " + problem
+            + "\n\nReturn only this element, complete and corrected in the HTML itself. Keep its id, the other ids and "
+            "the correct text. No script, no style, no explanation.")
+
+
+# Text handling ----------------------------------------------------------
+def unfence(text):
+    """Keep the code of a reply. A small model often adds fences although asked not to."""
+    blocks = re.findall(r"^```[\w-]*\s*\n(.*?)(?:^```\s*$|\Z)", text, re.S | re.M)
+    return ("\n".join(blocks) if blocks else text).strip()
+
+
+def clean_markup(text):
+    text = unfence(text)
+    if found := re.search(r"<body[^>]*>(.*?)(?:</body>|\Z)", text, re.S | re.I):
+        text = found[1]
+    text = re.sub(r"<(script|style)\b.*?(?:</\1\s*>|\Z)", "", text, flags=re.S | re.I)
+    return re.sub(r"</?(?:html|head|body|!doctype)[^>]*>", "", text, flags=re.I).strip()
+
+
+def clean_style(text):
+    text = re.sub(r"</?style[^>]*>", "", unfence(text), flags=re.I)
+    text = re.sub(r"@import[^;]*;|url\([^)]*\)", "", text).replace("</", "")
+    # Drop an unfinished last rule instead of breaking the page.
+    depth = end = 0
+    for i, c in enumerate(text):
+        depth += (c == "{") - (c == "}")
+        if depth < 0:
+            break
+        if c == "}" and not depth:
+            end = i + 1
+    return text[:end].strip()
+
+
+def clean_script(text):
+    return re.sub(r"</?script[^>]*>", "", unfence(text), flags=re.I).strip()
+
+
+FUNCTION = re.compile(r"^(?:async )?function\s*\*?\s*([\w$]+)\s*\(.*?^\}", re.S | re.M)
+LISTENER = re.compile(r"^([\w$][^\n;{}]*?\.addEventListener\(\s*['\"]\w+['\"])\s*,(?:[^\n]*\);[ \t]*$|.*?^\}\s*(?:,[^\n]*)?\);?)",
+                      re.S | re.M)
+
+
+def blocks(script):
+    """Top-level functions and event listeners, by function name or by element and event."""
+    found = {m[1]: m for m in FUNCTION.finditer(script)}
+    for m in LISTENER.finditer(script):
+        found.setdefault(re.sub(r"\s+", "", m[1]).replace('"', "'"), m)
+    return found
+
+
+def splice(script, reply):
+    """Replace whole blocks. Return None if the reply holds none."""
+    changes = {name: m[0] for name, m in blocks(clean_script(reply)).items()}
+    if not changes:
+        return None
+    for name, code in changes.items():
+        old = blocks(script).get(name)
+        if old:
+            script = script[:old.start()] + code + script[old.end():]
+        else:
+            script = script + "\n\n" + code if "addEventListener" in name else code + "\n\n" + script
+    return script
+
+
+class Finder(HTMLParser):
+    """Source range of the element with one id."""
+
+    def __init__(self, source, wanted):
+        super().__init__()
+        self.lines = [0]
+        for line in source.splitlines(keepends=True):
+            self.lines.append(self.lines[-1] + len(line))
+        self.source, self.wanted, self.tag, self.depth, self.range = source, wanted, None, 0, None
+        self.feed(source)
+
+    def at(self):
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag, attrs):
+        if self.range is None and self.tag is None and dict(attrs).get("id") == self.wanted:
+            self.tag, self.start = tag, self.at()
+            if tag in VOID:
+                self.range = (self.start, self.start + len(self.get_starttag_text()))
+        if tag == self.tag and self.range is None:
+            self.depth += 1
+
+    def handle_endtag(self, tag):
+        if tag == self.tag and self.range is None:
+            self.depth -= 1
+            if not self.depth:
+                self.range = (self.start, self.source.index(">", self.at()) + 1)
+
+
+def element(markup, name):
+    found = Finder(markup, name).range
+    return markup[slice(*found)] if found else None
+
+
+def replace_element(markup, name, reply):
+    """Swap one element. Refuse a reply that loses it or any id inside it."""
+    old, new = element(markup, name), element(clean_markup(reply), name)
+    if not old or not new or not set(inspect(old)[0].ids) <= set(inspect(new)[0].ids):
+        return None
+    return markup.replace(old, new, 1)
+
+
+def assemble(spec, parts):
+    heading = re.search(r"<h1[^>]*>(.*?)</h1>", parts["markup"], re.S | re.I)
+    title = re.sub(r"<[^>]+>|\s+", " ", heading[1]).strip() if heading else Path(spec["target"]).stem
+    script = re.sub(r"</(?=script)", r"<\\/", parts.get("script", ""), flags=re.I)
+    return ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            f"<title>{title[:80]}</title>\n<style>\n{BASE}\n{parts.get('style', '')}\n</style>\n</head>\n<body>\n"
+            f"{parts['markup']}\n<script>\n{script}\n</script>\n</body>\n</html>\n")
+
+
+# Browser ----------------------------------------------------------------
+def act(page, step):
+    """Run one contract step. Raise AssertionError with a plain description."""
+    from playwright.sync_api import Error
+    kind, *rest = step
+    if kind == "reload":
+        page.reload()
+        return
+    item = page.locator(f"[id='{rest[0]}']")
+    try:
+        if kind == "fill":
+            item.fill(rest[1])
+        elif kind == "choose":
+            item.select_option(rest[1])
+        elif kind == "click":
+            item.click()
+        elif kind == "press":
+            item.get_by_role("button", name=rest[1]).first.click()
+        elif kind == "download":
+            with page.expect_download() as saved:
+                item.click()
+            body = Path(saved.value.path()).read_text(errors="replace")
+            assert rest[1] in body, f"the file from #{rest[0]} does not contain {rest[1]!r}. It contains {body[:200]!r}"
+        else:
+            deadline = time.monotonic() + 1.5
+            while True:
+                if kind == "drawn":
+                    good = item.evaluate("e=>{const b=document.createElement('canvas');b.width=e.width;b.height=e.height;"
+                                         "return e.width>0&&e.toDataURL()!==b.toDataURL()}")
+                elif kind in ("visible", "hidden"):
+                    good = item.is_visible() == (kind == "visible")
+                else:
+                    seen = item.evaluate("e=>'value' in e&&e.tagName!=='LI'&&e.tagName!=='BUTTON'?e.value:e.innerText")
+                    good = (rest[1].casefold() in seen.casefold()) == (kind == "text")
+                if good or time.monotonic() > deadline:
+                    break
+                page.wait_for_timeout(100)
+            if not good:
+                shown = f". It shows {seen[:160]!r}" if kind in ("text", "no_text") else ""
+                wanted = {"text": "should contain", "no_text": "should not contain", "visible": "should be visible",
+                          "hidden": "should be hidden", "drawn": "canvas is still empty"}[kind]
+                raise AssertionError(f"#{rest[0]} {wanted} {rest[1] if len(rest) > 1 else ''}".strip() + shown)
+    except Error as exc:
+        raise AssertionError(f"could not {kind} #{' '.join(rest)}: {str(exc).splitlines()[0][:160]}") from None
+
+
+CLIPPED = """()=>[...document.querySelectorAll('button')].filter(e=>e.offsetParent&&
+(e.scrollWidth>e.clientWidth+2||e.scrollHeight>e.clientHeight+2)).map(e=>e.innerText.trim().slice(0,30))[0]"""
+
+
+def try_page(path, spec, shots=None):
+    """Load the page offline in a fresh browser profile per check. None means no browser is installed."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        return None
+    problems, passed = [], 0
+    with sync_playwright() as play:
+        try:
+            browser = play.chromium.launch(headless=True)
+        except Error:
+            return None
+        try:
+            for check in [dict(name="page load", steps=[]), *spec["checks"]]:
+                context = browser.new_context(viewport=dict(width=1100, height=800), accept_downloads=True, offline=True)
+                page, errors = context.new_page(), []
+                page.set_default_timeout(2500)
+                page.route(re.compile(r"^(?!file:|data:|blob:)"), lambda route: route.abort())
+                page.on("pageerror", lambda exc, errors=errors: errors.append(str(exc).splitlines()[0][:200]))
+                page.on("dialog", lambda dialog: dialog.accept())
+                failure = None
+                try:
+                    page.goto(path.resolve().as_uri())
+                    for number, step in enumerate(check["steps"], 1):
+                        try:
+                            act(page, step)
+                        except AssertionError as exc:
+                            still = all(s[0] in PASSIVE for s in check["steps"][:number])
+                            failure = (f"{'Content' if still else 'Check'} {check['name']!r}, step {number} "
+                                       f"({' '.join(step)}): {exc}")
+                            break
+                    if label := page.evaluate(CLIPPED):
+                        # Overflowing text can cover the button of another row.
+                        failure = f"Layout: the text of the button {label!r} does not fit inside it"
+                    if not check["steps"]:
+                        if shots:
+                            page.screenshot(path=str(shots / "desktop.png"), full_page=True)
+                        page.set_viewport_size(dict(width=380, height=780))
+                        if page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):
+                            failure = "Layout: the page scrolls sideways at 380px width"
+                        if shots:
+                            page.screenshot(path=str(shots / "mobile.png"), full_page=True)
+                except Error as exc:
+                    failure = f"Check {check['name']!r}: {str(exc).splitlines()[0][:200]}"
+                if errors:
+                    failure = f"{failure or 'Check ' + repr(check['name'])}. JavaScript error: {errors[0]}"
+                if failure:
+                    problems.append(failure)
+                else:
+                    passed += 1
+                context.close()
+        finally:
+            browser.close()
+    return dict(passed=passed, total=1 + len(spec["checks"]), problems=problems)
+
+
+def evaluate(folder, spec, parts):
+    """Static problems first. A page that cannot parse is not worth a browser."""
+    source = assemble(spec, parts)
+    path = folder / "draft.html"
+    path.write_text(source, encoding="utf-8")
+    page, problems = inspect(source)
+    missing = [f"Required element #{i} is missing from the HTML" for i in spec["elements"]
+               if i not in page.ids and i not in parts.get("script", "")]
+    report = dict(passed=0, total=1 + len(spec["checks"]), problems=missing + problems, browser=False)
+    if not report["problems"]:
+        tried = try_page(path, spec, folder)
+        if tried is not None:
+            report = dict(tried, browser=True)
+    return report
+
+
+# Building ---------------------------------------------------------------
+class Builder:
+    """Each finished stage is saved. The same command continues after a pause."""
+
+    def __init__(self, spec, folder, ask, say=print):
+        self.spec, self.folder, self.ask, self.say = spec, folder, ask, say
+        self.file = folder / "state.json"
+        try:
+            self.state = json.loads(self.file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.state = dict(parts={}, calls=[], repairs=0)
+
+    def save(self):
+        from modai.security import secure_atomic_text
+        secure_atomic_text(self.file, json.dumps(self.state, ensure_ascii=False, indent=1))
+
+    def call(self, stage, prompt, limit, retry=0):
+        """Text written before a pause is kept, and the model continues after its last word."""
+        key = hashlib.sha256(f"{stage}\0{retry}\0{prompt}".encode()).hexdigest()
+        kept = self.state.get("partial") or {}
+        start = kept["text"] if kept.get("key") == key else ""
+
+        def keep(text):
+            self.state["partial"] = dict(key=key, text=text)
+            self.save()
+        if start:
+            self.say(f"Web · {stage} · continues after {len(start)} saved characters")
+        reply = self.ask(stage, prompt, limit, min(0.2 + 0.15 * retry, 0.7), start, keep)
+        self.state.pop("partial", None)
+        self.state["calls"].append(dict(stage=stage, **{k: reply[k] for k in ("tokens", "seconds", "stop")}))
+        return reply["text"]
+
+    def stage(self, name, prompt, limit, clean, retry=0):
+        parts = self.state["parts"]
+        if name not in parts:
+            value = clean(self.call(name, prompt, limit, retry))
+            if not value:
+                raise ValueError(f"The model returned no {name}")
+            parts[name] = value
+            self.save()
+        else:
+            self.say(f"Web · {name} · saved")
+
+    def content(self, problem):
+        """The element named by a failure on the untouched page, if the HTML holds it."""
+        found = re.match(r"Content .*?, step \d+ \(\w+ ([\w-]+)", problem)
+        return found[1] if found and element(self.state["parts"]["markup"], found[1]) else None
+
+    def run(self):
+        spec, parts = self.spec, self.state["parts"]
+        for retry in range(3):
+            self.stage("markup", markup_prompt(spec, self.state.get("markup_problems", ())),
+                       2600 if spec.get("design") else 1800, clean_markup, retry)
+            page, _ = inspect(assemble(spec, dict(markup=parts["markup"])))
+            missing = [f"#{i} is missing" for i in spec["elements"] if i not in page.ids]
+            wrong = missing + [f"#{i} is used twice" for i in sorted({i for i in page.ids if page.ids.count(i) > 1})]
+            if not wrong or retry == 2:
+                break
+            self.say("Web · markup rejected · " + ", ".join(wrong[:4]))
+            self.state["markup_problems"] = wrong[:8]
+            del parts["markup"]
+        self.stage("script", script_prompt(spec, parts["markup"]), 3600, clean_script)
+        self.stage("style", style_prompt(spec, parts["markup"], parts["script"]), 1600, clean_style)
+        report = evaluate(self.folder, spec, parts)
+        if spec.get("design") and not self.state.get("polished"):
+            self.stage("polish", polish_prompt(spec, parts["markup"], parts["style"]), 1600, clean_style)
+            trial = dict(parts, style=parts["style"] + "\n" + parts["polish"])
+            result = evaluate(self.folder, spec, trial)
+            # A nicer page that breaks a check is not better.
+            if len(result["problems"]) <= len(report["problems"]) and result["passed"] >= report["passed"]:
+                parts["style"], report = trial["style"], result
+            else:
+                self.say("Web · polish rejected · " + result["problems"][0])
+            self.state["polished"] = True
+            self.save()
+        tried = ""
+        while report["problems"] and self.state["repairs"] < REPAIRS:
+            self.say(f"Web · {report['passed']}/{report['total']} · " + report["problems"][0])
+            self.state["repairs"] += 1
+            retry = self.state["repairs"]
+            trial = dict(parts)
+            layout = [p for p in report["problems"] if p.startswith("Layout")]
+            if layout:
+                reply = self.call("repair", style_prompt(spec, parts["markup"], parts["script"]) + "\n\nExisting CSS:\n" + parts["style"]
+                                  + "\n\nProblem: " + layout[0] + ". Return only additional rules that fix it.",
+                                  500, retry)
+                trial["style"] = parts["style"] + "\n" + clean_style(reply)
+            elif (part := self.content(report["problems"][0])) and "content:" + part not in self.state.get("stuck", ()):
+                reply = self.call("repair", content_prompt(spec, element(parts["markup"], part), report["problems"][0]),
+                                  1400, retry)
+                changed = replace_element(parts["markup"], part, reply)
+                trial["markup"] = changed or parts["markup"]
+                if changed is None or any(p == report["problems"][0] for p in evaluate(self.folder, spec, trial)["problems"]):
+                    # The script may fill this element. Try the script next.
+                    self.state.setdefault("stuck", []).append("content:" + part)
+            else:
+                reply = self.call("repair", repair_prompt(spec, parts["markup"], parts["script"], report["problems"][:4], tried),
+                                  1600, retry)
+                trial["script"] = splice(parts["script"], reply)
+                if trial["script"] is None or any("syntax" in p for p in report["problems"]) and retry % 2 == 0:
+                    trial["script"] = clean_script(self.call("script", script_prompt(spec, parts["markup"])
+                        + "\n\nA previous version failed: " + "; ".join(report["problems"][:3]), 3600, retry))
+            result = evaluate(self.folder, spec, trial)
+            better = (result["browser"], result["passed"], -len(result["problems"])) >= (
+                report["browser"], report["passed"], -len(report["problems"]))
+            tried = "" if layout or result["problems"] != report["problems"] else "\n".join(
+                m[0] for m in blocks(clean_script(reply)).values())
+            if better:
+                parts.update(trial)
+                report = result
+            self.save()
+        report = evaluate(self.folder, spec, parts)
+        self.state["report"] = report
+        self.save()
+        return report
+
+
+def asker(session):
+    """Stream one reply from the resident worker and show a single progress line."""
+    from modai.orchestration.scheduler import InferencePaused
+
+    def ask(stage, prompt, limit, temperature, start="", keep=lambda text: None):
+        started, count, text, last = time.monotonic(), 0, [start] if start else [], None
+        live = sys.stdout.isatty()
+        session.stage = "candidate"
+        messages = [dict(role="system", content="You are a senior front-end developer. Output code only, "
+                         "no explanation and no code fences."), dict(role="user", content=prompt)]
+        if start:
+            messages.append(dict(role="assistant", content=start))
+        try:
+            for chunk in session.client.chat(model=session.model, messages=messages, stream=True, think=False,
+                                             options=dict(num_ctx=session.context, temperature=temperature,
+                                                          num_predict=limit)):
+                if piece := chunk["message"]["content"]:
+                    text.append(piece)
+                    count += 1
+                    if live and count % 8 == 0:
+                        rate = count / max(time.monotonic() - started, 0.1)
+                        print(f"\r\033[KWeb · {stage} · {count} tokens · {rate:.1f} tokens/s", end="", flush=True)
+                    if count % 64 == 0:
+                        keep("".join(text))
+                if chunk.get("done_reason"):
+                    last = chunk
+        except InferencePaused:
+            raise
+        except Exception as exc:
+            if text:
+                keep("".join(text))
+            raise InferencePaused(session.reason or f"Worker stopped: {exc}") from None
+        finally:
+            if live:
+                print("\r\033[K", end="", flush=True)
+        if last is None or session.reason:
+            raise InferencePaused(session.reason or "The stream ended early")
+        seconds = round(time.monotonic() - started, 1)
+        tokens = last.get("eval_count") or count
+        print(f"Web · {stage} · {tokens} tokens · {seconds:.0f} s", flush=True)
+        return dict(text="".join(text), tokens=tokens, seconds=seconds, stop=last["done_reason"])
+    return ask
+
+
+def interview(workspace, name, tx, read=input):
+    """Write web.json from a few answers. The steps become the browser checks."""
+    from modai.security import secure_atomic_text
+    print(tx("Web sayfasını tarif et. Vazgeçmek için Ctrl-C.\n", "Describe the web page. Press Ctrl-C to cancel.\n"))
+    target = read(tx("Dosya adı [index.html] · ", "File name [index.html] · ")).strip() or "index.html"
+    task = read(tx("Sayfa ne yapsın? · ", "What should the page do? · ")).strip()
+    design = read(tx("Görünüm nasıl olsun? (boş bırakılabilir) · ", "How should it look? (optional) · ")).strip()
+    print(tx("\nTestin kullanacağı öğeler. Örnek: add: button that saves. Bitirmek için Enter.",
+             "\nElements the test will use. Example: add: button that saves. Press Enter to finish."))
+    elements, checks = {}, []
+    while line := read(tx("  öğe · ", "  element · ")).strip():
+        key, _, text = line.partition(":")
+        elements[key.strip()] = text.strip() or key.strip()
+    if elements:
+        print(tx("\nTarayıcı denemeleri. Örnek: save: fill name Ada; click add; text list Ada. Bitirmek için Enter.",
+                 "\nBrowser checks. Example: save: fill name Ada; click add; text list Ada. Press Enter to finish."))
+    while elements and (line := read(tx("  deneme · ", "  check · ")).strip()):
+        label, _, rest = line.partition(":")
+        steps = []
+        for part in filter(None, (p.strip() for p in rest.split(";"))):
+            verb = part.split(None, 1)[0]
+            steps.append(part.split(None, STEPS.get(verb, 3) - 1))
+        try:
+            check_steps(dict(name=label.strip(), steps=steps), elements)
+        except ValueError as exc:
+            print(f"  {exc}")
+            continue
+        checks.append(dict(name=label.strip(), steps=steps))
+    spec = dict(kind="web", target=target, task=task, elements=elements, checks=checks)
+    if design:
+        spec["design"] = design
+    validate(spec)
+    secure_atomic_text(workspace / name, json.dumps(spec, ensure_ascii=False, indent=1) + "\n")
+    (workspace / name).chmod(0o644)
+    print(tx(f"\nKaydedildi · {name}", f"\nSaved · {name}"))
+
+
+def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr, en: en):
+    from modai.models.metal import ResidentGGUF
+    from modai.orchestration.scheduler import InferencePaused
+    from modai.security import secure_atomic_text
+    if not (workspace / name).exists() and sys.stdin.isatty() and sys.stdout.isatty():
+        interview(workspace, name, tx)
+    spec = load(workspace, name)
+    target = workspace / spec["target"]
+    if target.exists() or target.is_symlink():
+        raise ValueError(f"{spec['target']} already exists. Move it or choose another target")
+    digest = hashlib.sha256(json.dumps([1, spec, str(workspace), Path(model).name], sort_keys=True).encode()).hexdigest()
+    folder = root / digest[:16]
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if fresh:
+        (folder / "state.json").unlink(missing_ok=True)
+    print(f"MODAI SSD · {Path(model).name} · {name} → {spec['target']}", flush=True)
+    started = time.monotonic()
+    deadline = started + minutes * 60
+    state_file = folder / "state.json"
+    prior = json.loads(state_file.read_text()) if state_file.is_file() else {}
+    report = prior.get("report")
+    renewed = bool(report)
+    restarts = 0
+    while not report or report["problems"]:
+        # Half the cache after memory pressure. The gate and the live limits stay the same.
+        cap = max(128, prior["cache_mib"] // 2) if prior.get("paused") and prior.get("cache_mib") else None
+        session = ResidentGGUF(model, CONTEXT, deadline, timeout=minutes * 60, ssd=True,
+                               cache_mib="auto", cache_cap=cap)
+        session.wait_until_deadline = True
+        if session.receipt["ssd"]["architecture"] == "deepseek2":
+            session.enable_learning()
+        plan = session.receipt["ssd"]["adaptive_cache"]
+        print(f"SSD · {plan['selected_mib']} MiB expert cache · {plan['free_percent']}% memory free", flush=True)
+        builder = Builder(spec, folder, asker(session))
+        builder.state.update(cache_mib=plan["selected_mib"], paused=False)
+        if renewed and builder.state["repairs"] >= REPAIRS:
+            builder.state["repairs"] = 0  # an explicit new run gets a new repair budget
+        renewed = False
+        begun = time.monotonic()
+        paused = None
+        try:
+            with session:
+                report = builder.run()
+        except InferencePaused as exc:
+            paused = exc
+            builder.state["paused"] = "pressure" in str(exc)
+        finally:
+            builder.state.setdefault("sessions", []).append(dict(
+                cache_mib=plan["selected_mib"], free_percent=plan["free_percent"], paused=str(paused or ""),
+                seconds=round(time.monotonic() - begun, 1), io=session.receipt.get("io"),
+                cooldowns=len(session.receipt.get("cooldowns", ())), pressure=session.receipt["pressure"][-6:]))
+            builder.save()
+        if paused is None:
+            break
+        prior = builder.state
+        if not prior["paused"] or restarts >= RESTARTS or deadline - time.monotonic() < 120:
+            print(tx(f"Duraklatıldı · {paused}\nYazılanlar kaydedildi. Aynı komutla sürdür.",
+                     f"Paused · {paused}\nThe text so far is saved. Run the same command to continue."), flush=True)
+            return 1
+        restarts += 1
+        print(tx("Bellek baskısı · yazılanlar kaydedildi, Mac sakinleşince daha küçük önbellekle sürecek",
+                 "Memory pressure · the text is saved, continuing with a smaller cache when the Mac is quiet"), flush=True)
+    if report["problems"]:
+        print(f"Web · FAIL · {report['passed']}/{report['total']}\n- " + "\n- ".join(report["problems"]))
+        print(tx("Taslak projeye yazılmadı · ", "The draft was not written to the project · ") + str(folder / "draft.html"))
+        return 1
+    secure_atomic_text(target, (folder / "draft.html").read_text(encoding="utf-8"))
+    target.chmod(0o644)
+    if report["browser"]:
+        print(f"Web · PASS · {report['passed']}/{report['total']} " + tx("tarayıcı denetimi", "browser checks"))
+    else:
+        print(tx("Web · Yalnızca sözdizimi denetlendi. Tarayıcı denemesi için: python -m playwright install chromium",
+                 "Web · Only the syntax was checked. For browser checks: python -m playwright install chromium"))
+    print(f"{target} · {time.monotonic() - started:.0f} s")
+    return 0

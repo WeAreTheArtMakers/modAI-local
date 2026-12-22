@@ -1,0 +1,275 @@
+"""Staged web app building without a model. Browser parts skip when Chromium is missing."""
+import json
+
+import pytest
+
+from modai.core import web_app as web
+from modai.quality.web_page import JSC, inspect
+
+SPEC = dict(kind="web", target="index.html", task="A counter with one button that adds one.",
+            elements={"add": "button", "count": "number"},
+            checks=[dict(name="add", steps=[["click", "add"], ["text", "count", "1"]])])
+MARKUP = '<main><h1>Counter</h1><button id="add">Add</button><p id="count">0</p></main>'
+GOOD = """let n = 0;
+function show() {
+  document.getElementById('count').textContent = n;
+}
+function bump() {
+  n += 1;
+  show();
+}
+document.getElementById('add').addEventListener('click', bump);"""
+
+
+def write(tmp_path, **change):
+    (tmp_path / "web.json").write_text(json.dumps({**SPEC, **change}))
+    return tmp_path
+
+
+def fake(*replies):
+    replies, seen = list(replies), []
+
+    def ask(stage, prompt, limit, temperature, start="", keep=None):
+        seen.append((stage, prompt))
+        return dict(text=replies.pop(0), tokens=1, seconds=0.1, stop="stop")
+    return ask, seen
+
+
+def test_contract_is_strict(tmp_path):
+    assert web.load(write(tmp_path), "web.json")["target"] == "index.html"
+    for change in (dict(kind="argv"), dict(target="../x.html"), dict(extra=1), dict(task="x"),
+                   dict(checks=[dict(name="a", steps=[["click", "other"]])]),
+                   dict(checks=[dict(name="a", steps=[["run", "add"]])]),
+                   dict(checks=[dict(name="a", steps=[["fill", "add"]])]),
+                   dict(elements={"a b": "x"})):
+        with pytest.raises(ValueError):
+            web.load(write(tmp_path, **change), "web.json")
+    with pytest.raises(ValueError, match="missing"):
+        web.load(tmp_path, "none.json")
+
+
+def test_replies_are_cleaned():
+    assert web.clean_markup("```html\n<html><head><style>p{}</style></head><body><p>x</p><script>1</script></body></html>\n```") == "<p>x</p>"
+    assert web.clean_style("<style>a{color:red}@media print{b{x:y}}\nc{unfinished:") == "a{color:red}@media print{b{x:y}}"
+    assert "http" not in web.clean_style("@import 'http://x';a{background:url(http://x)}")
+    assert web.clean_script("Here:\n```js\nlet a = 1;\n```\nDone") == "let a = 1;"
+
+
+def test_splice_replaces_only_named_functions():
+    fixed = web.splice(GOOD, "```js\nfunction bump() {\n  n += 2;\n}\nfunction extra() {\n}\n```")
+    assert fixed.count("function bump") == 1 and "n += 2" in fixed and "function extra" in fixed
+    assert "function show" in fixed and fixed.rstrip().endswith("bump);")
+    assert web.splice(GOOD, "I cannot help") is None
+
+
+def test_splice_replaces_an_anonymous_listener():
+    script = GOOD.replace("'click', bump);", "'click', function() {\n  bump();\n});\nshow();")
+    fixed = web.splice(script, 'document.getElementById("add").addEventListener("click", () => {\n  bump(); bump();\n});')
+    assert fixed.count("addEventListener") == 1 and "bump(); bump();" in fixed and fixed.endswith("show();")
+    single = web.splice(GOOD, "document.getElementById('add').addEventListener('click', show);")
+    assert single.count("addEventListener") == 1 and single.endswith("'click', show);")
+    added = web.splice(GOOD, "document.getElementById('count').addEventListener('click', show);")
+    assert added.count("addEventListener") == 2 and added.startswith("let n")
+
+
+def test_a_wrong_text_on_the_untouched_page_is_fixed_in_the_html(tmp_path, monkeypatch):
+    spec = dict(SPEC, checks=[dict(name="start", steps=[["text", "count", "$0"], ["click", "add"]])])
+    assert web.opening(spec) == ['text #count "$0"'] and 'text #count "$0"' in web.markup_prompt(spec)
+    wrong = "Content 'start', step 1 (text count $0): #count should contain $0. It shows '0'"
+    monkeypatch.setattr(web, "evaluate", lambda f, s, parts: dict(
+        passed=1, total=2, browser=True, problems=[] if "$0" in parts["markup"] else [wrong]))
+    ask, seen = fake(MARKUP, GOOD, "p{}", '```html\n<p id="count">$0</p>\n```')
+    builder = web.Builder(spec, tmp_path, ask, say=lambda *_: None)
+    assert not builder.run()["problems"]
+    assert '<p id="count">$0</p>' in builder.state["parts"]["markup"] and builder.state["parts"]["script"] == GOOD
+    assert "This part of the HTML is wrong" in seen[-1][1]
+
+
+def test_an_element_is_replaced_with_its_ids():
+    nested = '<div id="a"><div><b id="x">1</b></div></div><p id="b">2<br>3</p><input id="c">'
+    assert web.element(nested, "a") == '<div id="a"><div><b id="x">1</b></div></div>'
+    assert web.element(nested, "c") == '<input id="c">' and web.element(nested, "z") is None
+    assert web.replace_element(nested, "b", '<p id="b">4</p>').count('<p id="b">4</p><input') == 1
+    assert web.replace_element(nested, "a", '<div id="a">lost x</div>') is None
+
+
+def test_interview_writes_a_valid_contract(tmp_path):
+    answers = iter(["", "A counter that adds one on each click.", "Calm and dark", "add: button", "count: number", "",
+                    "bad: click nothing", "adds: click add; text count 1 item", ""])
+    web.interview(tmp_path, "web.json", lambda tr, en: en, lambda _: next(answers))
+    spec = web.load(tmp_path, "web.json")
+    assert spec["target"] == "index.html" and spec["design"] == "Calm and dark"
+    assert spec["checks"] == [dict(name="adds", steps=[["click", "add"], ["text", "count", "1 item"]])]
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_polish_is_kept_only_if_the_page_still_works(tmp_path, monkeypatch, broken):
+    monkeypatch.setattr(web, "evaluate", lambda f, s, parts: dict(passed=2, total=2, browser=True, problems=(
+        ["Layout: x"] if broken and "gold" in parts["style"] else [])))
+    ask, seen = fake(MARKUP, GOOD, "p{color:red}", "h1{color:gold}")
+    builder = web.Builder(dict(SPEC, design="Gold"), tmp_path, ask, say=lambda *_: None)
+    assert not builder.run()["problems"] and [s for s, _ in seen][-1] == "polish"
+    assert ("gold" in builder.state["parts"]["style"]) is not broken
+
+
+def test_page_source_cannot_close_the_script():
+    page = web.assemble(SPEC, dict(markup=MARKUP, script="const s = '</script><b>';"))
+    assert page.count("</script>") == 1 and "<title>Counter</title>" in page
+
+
+def test_static_problems_are_named():
+    good = web.assemble(SPEC, dict(markup=MARKUP, script=GOOD))
+    assert inspect(good)[1] == []
+    text = "\n".join(inspect(good.replace("ById('count')", "ById('total')").replace(
+        "<main>", '<main><img src="https://x.org/a.png"><i id="add" onclick="nope()"></i>'))[1])
+    assert "#total" in text and "https://x.org" in text and "'add' is used more" in text and "nope()" in text
+    assert "cut off" in inspect(good[:-20])[1][0]
+
+
+@pytest.mark.skipif(not JSC.is_file(), reason="needs the macOS JavaScript engine")
+def test_syntax_is_parsed_but_never_run():
+    page = web.assemble(SPEC, dict(markup=MARKUP, script=GOOD + "\nlet x = ;"))
+    assert any("syntax error" in p for p in inspect(page)[1])
+    assert inspect(web.assemble(SPEC, dict(markup=MARKUP, script="throw new Error('ran');")))[1] == []
+
+
+def test_stages_are_saved_and_failures_are_repaired(tmp_path, monkeypatch):
+    results = iter([dict(passed=1, total=2, browser=True, problems=["Check 'add': wrong"]),
+                    dict(passed=2, total=2, browser=True, problems=[]),
+                    dict(passed=2, total=2, browser=True, problems=[])])
+    monkeypatch.setattr(web, "evaluate", lambda *a: next(results))
+    ask, seen = fake("<p>no ids</p>", MARKUP, GOOD, "p{color:red}", "function bump() {\n  n += 1; show();\n}")
+    builder = web.Builder(SPEC, tmp_path, ask, say=lambda *_: None)
+    assert not builder.run()["problems"]
+    assert [s for s, _ in seen] == ["markup", "markup", "script", "style", "repair"]
+    assert "#add is missing" in seen[1][1] and "Check 'add': wrong" in seen[4][1]
+    # A new process continues from the saved stages without asking the model.
+    monkeypatch.setattr(web, "evaluate", lambda *a: dict(passed=2, total=2, browser=True, problems=[]))
+    ask, seen = fake()
+    assert not web.Builder(SPEC, tmp_path, ask, say=lambda *_: None).run()["problems"] and not seen
+
+
+def test_a_worse_repair_is_discarded(tmp_path, monkeypatch):
+    monkeypatch.setattr(web, "REPAIRS", 1)
+    monkeypatch.setattr(web, "evaluate", lambda f, s, parts: dict(
+        passed=0 if "worse" in parts["script"] else 1, total=2, browser=True, problems=["Check 'add': wrong"]))
+    ask, _ = fake(MARKUP, GOOD, "p{}", "function bump() {\n  worse();\n}")
+    builder = web.Builder(SPEC, tmp_path, ask, say=lambda *_: None)
+    assert builder.run()["problems"] and "worse" not in builder.state["parts"]["script"]
+
+
+def test_browser_steps_decide(tmp_path):
+    spec = web.load(write(tmp_path), "web.json")
+    report = web.evaluate(tmp_path, spec, dict(markup=MARKUP, script=GOOD, style=""))
+    if not report["browser"]:
+        pytest.skip("Chromium is not installed")
+    assert report["passed"] == 2 and not report["problems"]
+    report = web.evaluate(tmp_path, spec, dict(markup=MARKUP, script=GOOD.replace("n += 1", "n += 5"), style=""))
+    assert report["passed"] == 1 and "It shows '5'" in report["problems"][0]
+
+
+def test_overflowing_button_text_is_a_layout_problem(tmp_path):
+    spec = web.load(write(tmp_path), "web.json")
+    style = "#add{width:20px;min-width:0;height:20px;min-height:0;padding:0;overflow-wrap:anywhere}"
+    report = web.evaluate(tmp_path, spec, dict(markup=MARKUP, script=GOOD, style=style))
+    if not report["browser"]:
+        pytest.skip("Chromium is not installed")
+    assert report["problems"][0].startswith("Layout: the text of the button")
+    assert not web.evaluate(tmp_path, spec, dict(markup=MARKUP, script=GOOD, style="#add{width:20px}"))["problems"]
+
+
+def test_text_before_a_pause_is_continued(tmp_path):
+    def stops(stage, prompt, limit, temperature, start, keep):
+        keep("let n")
+        raise RuntimeError("pause")
+    with pytest.raises(RuntimeError):
+        web.Builder(SPEC, tmp_path, stops).call("script", "p", 9)
+    seen = []
+
+    def goes_on(stage, prompt, limit, temperature, start, keep):
+        seen.append(start)
+        return dict(text=start + " = 1;", tokens=1, seconds=0, stop="stop")
+    builder = web.Builder(SPEC, tmp_path, goes_on, say=lambda *_: None)
+    assert builder.call("script", "p", 9) == "let n = 1;" and "partial" not in builder.state
+    builder.call("script", "other prompt", 9)
+    assert seen == ["let n", ""]
+
+
+def test_existing_file_is_never_overwritten(tmp_path):
+    write(tmp_path)
+    (tmp_path / "index.html").write_text("mine")
+    with pytest.raises(ValueError, match="already exists"):
+        web.build(tmp_path, "web.json", "model.gguf", tmp_path / "web")
+    assert (tmp_path / "index.html").read_text() == "mine" and not (tmp_path / "web").exists()
+
+
+# Prebuilt worker and menu -------------------------------------------------
+URL = "https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v9/worker.tar.gz"
+
+
+def package(tmp_path, body="#!/bin/sh\nexit 0\n", name="llama-server"):
+    import hashlib
+    import tarfile
+    source = tmp_path / "llama-server"
+    source.write_text(body)
+    source.chmod(0o755)
+    archive = tmp_path / "worker.tar.gz"
+    with tarfile.open(archive, "w:gz") as out:
+        out.add(source, name)
+    data = archive.read_bytes()
+    return data, dict(url=URL, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+
+
+def test_worker_is_installed_only_after_its_checksum_matches(tmp_path):
+    import io
+    from modai import ssd_cli
+    data, info = package(tmp_path)
+
+    def fetch(_url, timeout):
+        return io.BytesIO(data)
+
+    def tx(_turkish, english):
+        return english
+    target = tmp_path / "runtimes" / "worker"
+    for change, message in ((dict(sha256="0" * 64), "checksum"), (dict(size=info["size"] - 1), "checksum"),
+                            (dict(url="https://example.org/x"), "address")):
+        with pytest.raises(ValueError, match=message):
+            ssd_cli.install(tx, target, dict(info, **change), fetch)
+        assert not target.exists()
+    ssd_cli.install(tx, target, info, fetch)
+    assert (target / "llama-server").is_file() and list(target.parent.iterdir()) == [target]
+    with pytest.raises(ValueError, match="already exists"):
+        ssd_cli.install(tx, target, info, fetch)
+
+
+def test_a_worker_that_does_not_start_is_removed(tmp_path):
+    import io
+    from modai import ssd_cli
+    data, info = package(tmp_path, "#!/bin/sh\nexit 9\n")
+    with pytest.raises(ValueError, match="--build"):
+        ssd_cli.install(lambda _tr, en: en, tmp_path / "r" / "w", info, lambda *a, **k: io.BytesIO(data))
+    assert not list((tmp_path / "r").iterdir())
+
+
+def test_archive_cannot_write_outside_its_folder(tmp_path):
+    import io
+    import tarfile
+    from modai import ssd_cli
+    data, info = package(tmp_path, name="../escape")
+    with pytest.raises(tarfile.TarError):
+        ssd_cli.install(lambda _tr, en: en, tmp_path / "r" / "w", info, lambda *a, **k: io.BytesIO(data))
+    assert not (tmp_path / "r" / "escape").exists()
+
+
+def test_menu_runs_the_same_command(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import orchestrator
+    from modai import ssd_cli
+    seen = []
+    monkeypatch.setattr(ssd_cli, "main", lambda argv, **kw: seen.append((argv, kw["runs"])))
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    monkeypatch.setattr(orchestrator, "RUNS", tmp_path)
+    board = SimpleNamespace(choose=lambda *a, **k: 4, clear=lambda: None)
+    agent = SimpleNamespace()
+    orchestrator.ssd_menu(agent, SimpleNamespace(t=lambda tr, en: en, language="en"), board)
+    assert seen == [(["web"], tmp_path)]

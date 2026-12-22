@@ -336,6 +336,7 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
         from .io_governor import profile
         probe = info.get("adaptive_cache", {}).get("probe", {})
         info["storage_profile"] = profile(paths[0], probe, cache_mib)
+    from .expert_cache import admitted
     error = None
     if not available:
         error = "SSD mode needs supported Qwen4 or DeepSeek V2 Lite weights and a compatible llama-server."
@@ -347,9 +348,21 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
         try:
             extra = ("deepseek2",) if info["architecture"] == "deepseek2" else ()
             info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
-            if info["architecture"] == "deepseek2":
-                info["prefill_policy"] = lite_admission(info)
-                info["predictive_prefill"] = predictive_admission(info)
+            while True:
+                if info["architecture"] == "deepseek2":
+                    info["prefill_policy"] = lite_admission(info)
+                    info["predictive_prefill"] = predictive_admission(info)
+                row = info.get("adaptive_cache")
+                if not row or cache_mib <= 128 or admitted(info, row["host_mib"], row["free_percent"]):
+                    break
+                # A large bank must not make the memory gate wait for room a smaller one has.
+                cache_mib //= 2
+                row.update(selected_mib=cache_mib, ceiling_mib=cache_mib)
+                if "admission" not in row["reasons"]:
+                    row["reasons"].append("admission")
+                info["expert_cache_mib"] = cache_mib
+                info["storage_profile"] = profile(paths[0], row["probe"], cache_mib)
+                info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             error = str(exc)[:250]
     if error:

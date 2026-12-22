@@ -2,7 +2,7 @@
 
 15 December 2026 · Apple M1 Pro · 16 GiB · Python 3.12.11 · 4,096-token local context
 
-[Run measurements](project-experience.json) · [Usage and selection rules](../../README.md#choose-a-writer-using-verified-results)
+[Run measurements](project-experience.json) · [Usage and selection rules](../GUIDE.md#choose-a-writer-using-verified-results)
 
 ## What changed
 

@@ -242,6 +242,35 @@ def test_only_bounded_public_examples_enter_a_compact_prompt():
     assert r["io_governor"]["public_example"] == 2
 
 
+def test_an_example_without_repeats_still_shows_what_args_holds():
+    spec = dict(task="Reverse", examples=[dict(args=["a"], output="a", exit=0), dict(args=["a", "b"], output="b a", exit=0)])
+    r = {"calls": [], "io_governor": {"compact_first": True}}
+    assert io.instruction(r, spec, []) == 'Reverse\nargv ["a","b"] -> "b a"'
+
+
+@pytest.mark.parametrize("source,output", [
+    ("total = sum(map(int, sys.argv[1:]))\nprint(total)", "3"),
+    ("def f():\n    return math.prod(map(int, args))\nprint(f())", "2"),
+    ("for a in args:\n    if re.match('2', a):\n        print(a)", "2"),
+])
+def test_names_promised_by_the_instruction_are_bound(tmp_path, source, output):
+    import sys
+    details = {}
+    path = tmp_path / "app.py"
+    path.write_text(io.render_expression(source, details))
+    result = subprocess.run([sys.executable, "-I", str(path), "1", "2"], text=True, capture_output=True, check=True)
+    assert result.stdout == output + "\n" and details["bound_names"]
+
+
+@pytest.mark.parametrize("source", [
+    "import sys\nargs = sys.argv[1:]\nprint(args)", "def f(args):\n    return args\nprint(f(1))",
+    "import json as j\nx = j.dumps(1)\nprint(x)", "x = other\nprint(x)", "from sys import *\nx = 1\nprint(argv)",
+])
+def test_defined_or_unknown_names_are_never_bound(source):
+    details = {}
+    assert io.render_expression(source, details) == source and not details
+
+
 def test_recovery_limits_new_workers_only_on_a_confirmed_pause():
     plan = dict(compact_first=True, storage=dict(readers=8, demand_only=False))
     session = NS(receipt={"io_governor": plan}, client=NS())

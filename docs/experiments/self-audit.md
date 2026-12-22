@@ -44,6 +44,6 @@ python -m pytest -q tests/test_session_recovery.py tests/test_self_audit.py test
 env -u PYTEST_ADDOPTS python -m pytest -q
 ```
 
-For a new live experiment, follow the [local audit guide](../../README.md#audit-a-python-repository-with-gemma). The fixed parser no longer reproduces the original failure. Inspect new findings individually and review the patch before applying it.
+For a new live experiment, follow the [local audit guide](../GUIDE.md#audit-a-python-repository-with-gemma). The fixed parser no longer reproduces the original failure. Inspect new findings individually and review the patch before applying it.
 
 **Türkçe özet** · Gemma, çözümü açıkça verilen üç denemenin ikisinde kesilen çağrıları yeniden üretip testleri geçirdi. Aynı düzenleme iki kez kesildiğinde dosya korunarak oturum incelemeye bırakıldı. Serbest depo taramasında modelin tek başına doğruladığı bir yama çıkmadı. Uzun işlerde her adım için önce hatayı gösteren küçük bir test, teslimden önce temiz kopyada tam test paketi kullanın.

@@ -1,5 +1,7 @@
 # MODAI Local · 12–22 Aralık 2026 deney raporu
 
+[6.46 · RAM’den büyük modelle web uygulamaları](ssd646.md)
+
 [6.45 · SSD modelleri için kısa komut](ssd645.md)
 
 [6.44 · Uzman ağırlıklarını doğrudan GPU belleğine yazma](direct644.md)

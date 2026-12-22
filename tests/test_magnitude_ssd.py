@@ -336,7 +336,7 @@ def test_ssd_server_arguments_are_scoped_to_its_process(shards, monkeypatch, eco
         assert selection == [True]
         assert command[command.index("--moe-cache-mib")+1] == "512"
         assert command[command.index("--threads")+1] == ("1" if eco else "2")
-        assert command[command.index("--ubatch-size")+1] == ("1" if eco else "128")
+        assert command[command.index("--ubatch-size")+1] == "512"
         assert ("--poll" in command) == eco
         assert ("--spec-type" in command) == lookup
         if lookup:
@@ -372,7 +372,14 @@ def test_auto_cache_probe_and_runtime_support(shards, monkeypatch):
     assert key != gguf_info.ssd_settings(shards[0], "base", 2048, "auto", cache_cap=256)[1]
     monkeypatch.setattr(expert_cache, "probe_spans", lambda spans: pytest.fail("fixed cache performed I/O"))
     assert gguf_info.ssd_settings(shards[0], "base", 2048, 128)[0]["expert_cache_mib"] == 128
-    assert captured == [512, 256, 128]
+    assert captured == [2048, 256, 128]
+    # The bank shrinks until the memory gate accepts the whole estimate.
+    captured.clear()
+    monkeypatch.setattr(expert_cache, "probe_spans", lambda spans: {"p95_ms": .5})
+    monkeypatch.setattr(gguf_info, "fit_estimate", lambda *a: captured.append(a[3]) or {"metal_mib": 14000 + a[3]})
+    info, _ = gguf_info.ssd_settings(shards[0], "base", 2048, "auto")
+    assert captured == [2048, 1024] and info["expert_cache_mib"] == 1024
+    assert info["adaptive_cache"]["ceiling_mib"] == 1024 and "admission" in info["adaptive_cache"]["reasons"]
     assert orchestrator.main(["--ssd-lookup", "task"]) == 1
     assert orchestrator.main(["--strata-models", "--magnitude-models"]) == 1
 

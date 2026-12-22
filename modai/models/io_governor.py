@@ -104,20 +104,21 @@ def instruction(receipt, spec, hints):
         or any(c["stage"] == "candidate" for c in receipt["calls"])
     ):
         return None
-    # One short public example can disambiguate order, delimiters and repeats
+    # One short public example can disambiguate order, delimiters and repeats.
+    # Prefer one with a repeated argument. Any example shows what args holds
     # without sending the suite. Never read the project's independent tests.
     examples = []
     for number, row in enumerate(spec.get("examples", ()), 1):
         args = row["args"]
-        if row["exit"] or not args or len(args) == len(set(args)):
+        if row["exit"] or not args:
             continue
         data = json.dumps(args, ensure_ascii=False, separators=(",", ":"))
         output = json.dumps(row["output"], ensure_ascii=False)
         example = f"\nargv {data} -> {output}"
         if len(example.encode()) <= 72:
-            examples.append((-len(set(args)), len(example), number, example))
+            examples.append((len(args) == len(set(args)), -len(set(args)), len(example), number, example))
     if examples:
-        _, _, number, example = min(examples)
+        *_, number, example = min(examples)
         policy["public_example"] = number
         return spec["task"] + example
     return spec["task"]
@@ -186,10 +187,41 @@ def recovery_plan(session, spec, resumed):
 
 
 EXPRESSION_INSTRUCTION = (
-    "Python 3. Return one expression for stdout using args (list of CLI strings). "
+    "Python 3. Return one expression whose value is printed. args is the list of command line arguments "
+    "without the program name, so args[0] is the first argument. "
     "Available modules: collections, itertools, json, math, re, sys. "
     "No print, imports, comments or markdown."
 )
+
+
+def bind_promised(text, details):
+    """The short instruction promises args and some modules. Bind only those the program uses but never defines."""
+    import ast
+    import symtable
+
+    tree = ast.parse(text)
+    if any(isinstance(n, ast.ImportFrom) and (n.module == "__future__" or any(a.name == "*" for a in n.names))
+           for n in tree.body):
+        return text
+    used, tables = set(), [symtable.symtable(text, "<candidate>", "exec")]
+    bound = {s.get_name() for s in tables[0].get_symbols() if s.is_assigned() or s.is_imported() or s.is_namespace()}
+    while tables:
+        table = tables.pop()
+        tables += table.get_children()
+        used |= {s.get_name() for s in table.get_symbols() if s.is_referenced() and s.is_global()
+                 or table.get_type() == "module" and s.is_referenced()}
+        bound |= {s.get_name() for s in table.get_symbols() if s.is_declared_global() and s.is_assigned()}
+    missing = used - bound
+    names = {"collections", "itertools", "json", "math", "re", "sys"} & missing
+    if "args" in missing:
+        names |= set() if "sys" in bound else {"sys"}
+    lines = ["import " + name for name in sorted(names)]
+    if "args" in missing:
+        lines.append("args = sys.argv[1:]")
+    if not lines:
+        return text
+    details["bound_names"] = sorted(names | ({"args"} & missing))
+    return "\n".join(lines) + "\n" + text
 
 
 def render_expression(text, details):
@@ -201,7 +233,7 @@ def render_expression(text, details):
         return None
     tree = ast.parse(text)
     if len(tree.body) != 1 or not isinstance(tree.body[0], ast.Expr):
-        return text
+        return bind_promised(text, details)
     expr = tree.body[0].value
     modules = {"collections", "itertools", "json", "math", "re", "sys"}
     used = {

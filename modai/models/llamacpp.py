@@ -258,12 +258,13 @@ class LlamaCppClient(ChatCompletions):
                                 "--batch-size", str(max(32, width)), "--ubatch-size", str(width),
                                 "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 elif self.ssd_profile and self.ssd_eco:
-                    # A wide prefill can touch hundreds of distinct experts per layer.
-                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
-                                "--ubatch-size", "1", "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
+                    # One pass per layer reads each expert once. Token-sized blocks reread evicted ones.
+                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "512",
+                                "--ubatch-size", "512", "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 else:
-                    cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "192",
-                                "--ubatch-size", "128"])
+                    wide = self.ssd_profile
+                    cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "512" if wide else "192",
+                                "--ubatch-size", "512" if wide else "128"])
                 cmd.extend(["--no-warmup", "--no-repack", "--verbosity", "4"])
                 if self.ssd_profile:
                     from modai.models.gguf_info import ssd_flags

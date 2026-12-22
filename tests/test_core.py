@@ -688,7 +688,7 @@ class DashboardTests(unittest.TestCase):
             language = "en"
 
             def __init__(self):
-                self.choices = iter([0, 9])
+                self.choices = iter([0, 10])
                 self.choose_calls = 0
 
             def choose(self, *_args, **_kwargs):
