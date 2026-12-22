@@ -14,6 +14,7 @@ modai ssd web        # build the page described in web.json
 READMEEN
 
 - **Cache sized from free memory.** A new worker uses up to 2 GB for experts when the Mac has room and 128 MiB when it does not. 
+- **Faster writing with Qwen4.** The model guesses two tokens ahead and checks them in one pass. In our runs this gave 11 to 50% more tokens per second, without more SSD reads per token.
 - **Work continues on a busy Mac.** When other programs make macOS swap, MODAI freezes the model and continues when the wave has passed. Before, it closed and loaded the model again. `modai ssd` names the program that fills the memory.
 - **Better first answers.** On 12 small command line tasks that we wrote, the first DeepSeek answer passed 11 times instead of 4.
 - **Correct what you see.** `modai ssd web --change "make the title larger"` changes a finished page and runs every check again. `--undo` brings the previous version back.
