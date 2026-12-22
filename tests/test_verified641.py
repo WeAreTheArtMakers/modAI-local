@@ -277,3 +277,48 @@ def test_reject_unrelated_fresh_inference_flags(flags):
     import orchestrator
 
     assert orchestrator.main(flags.split()) != 0
+
+
+def _revision(root, name, body):
+    (root/name).write_text(body)
+    for cmd in (["add", name], ["-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                "commit", "-qm", "revision"]):
+        subprocess.run(["git", *cmd], cwd=root, check=True)
+
+
+def test_642_reverify_on_descendant_but_regenerate_after_test_change(project641):
+    args, runs = project641
+    root = args.workspace
+    _revision(root, "unrelated.py", "def unrelated(): return 1\n")
+    assert cli_contract.execute(args, runs, Generator()) == 0
+    first = latest(runs)
+    assert first["cli_dependencies"]["files"] == 0
+    _revision(root, "README.md", "Updated usage instructions")
+    _revision(root, "unrelated.py", "def unrelated(): return 2\n")
+    assert cli_contract.execute(args, runs, Generator()) == 0
+    second = latest(runs)
+    assert second["base_commit"] != first["base_commit"]
+    assert second["verified_reuse"]["match"] == second["economy"]["route"] == "dependencies"
+    assert second["delivery"]["sha256"] == first["delivery"]["sha256"]
+    assert second["economy"]["worker_reads"] == second["economy"]["calls"] == 0
+    assert second["economy"]["passed_tests"] == 1
+    _revision(root, "test_extra.py", "def test_extra(): assert 1\n")
+    assert cli_contract.execute(args, runs, Generator()) == 0
+    changed = latest(runs)
+    assert changed["economy"]["calls"] == 1 and "verified_reuse" not in changed
+    assert changed["delivery"]["pytest_counts"]["passed"] == 2
+
+
+def test_642_cross_revision_rejection_disables_family(project641, monkeypatch):
+    args, runs = project641
+    assert cli_contract.execute(args, runs, Generator()) == 0
+    first = latest(runs)
+    pointer = verified_cli.pointer(first, family=True)
+    assert pointer.exists()
+    _revision(args.workspace, "README.md", "New docs")
+    from modai.quality import delivery
+    monkeypatch.setattr(delivery, "replay", lambda *a, **kw: {"verdict": "FAIL"})
+    assert cli_contract.execute(args, runs, Generator()) == 1
+    failed = latest(runs)
+    assert failed["verified_reuse"]["status"] == "invalidated"
+    assert not pointer.exists() and len(list(runs.glob("*/changes.patch"))) == 1

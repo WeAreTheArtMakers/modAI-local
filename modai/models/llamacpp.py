@@ -25,7 +25,7 @@ def server_binary(*, ssd=False):
     """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
     configured = os.getenv("MODAI_LLAMA_SERVER")
     if ssd and not configured:
-        for engine in ("llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
+        for engine in ("llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
             pinned = Path.home() / ".local/share/modai/runtimes" / engine / "llama-server"
             if pinned.is_file() and os.access(pinned, os.X_OK):
                 return str(pinned)
@@ -37,7 +37,7 @@ def bundled_residency():
     binary = server_binary(ssd=True)
     return any(binary == str(path) and path.is_file() and os.access(path, os.X_OK)
                for path in (Path.home()/".local/share/modai/runtimes"/engine/"llama-server"
-                            for engine in ("llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
+                            for engine in ("llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
 
 
 def metal_stats(startup):
@@ -294,11 +294,17 @@ class LlamaCppClient(ChatCompletions):
                     self.prediction.clear()
                     env["MODAI_MOE_PREDICT"] = "1"
                     from .expert_trace import runtime
-                    modern = binary == str(runtime("641") / "llama-server")
+                    tiered = binary == str(runtime("642") / "llama-server")
+                    modern = tiered or binary == str(runtime("641") / "llama-server")
                     if modern or binary == str(runtime("640") / "llama-server"):
-                        from .io_governor import native_options
-                        env.update(native_options(self.storage_profile or dict(readers=4, demand_only=True)))
+                        from .io_governor import native_options, worker_profile
+                        profile = self.storage_profile or dict(readers=4, demand_only=True)
+                        if tiered:
+                            profile = worker_profile(profile, self.ssd_architecture, self.expert_cache_mib)
+                        env.update(native_options(profile))
                         self.trace_policy = "641" if modern else "640"
+                        if tiered:
+                            env["MODAI_HOST_TIER"] = "1"
                         if modern:
                             env.update(MODAI_MOE_GRAPH="1", MODAI_PACKED_EXPERTS="1")
                     if self.trace_run is not None:
@@ -366,6 +372,8 @@ class LlamaCppClient(ChatCompletions):
                                             self.stats["read_threads"] = int(workers[1])
                                         if self.predictive:
                                             self.stats["expert_policy"] = self.trace_policy
+                                            if "MODAI_HOST_TIER" in env:
+                                                self.stats["native_worker"] = "642"
                                         if staging:
                                             self.stats["read_buffer_mib"] = int(staging[1]) * int(staging[2])
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib

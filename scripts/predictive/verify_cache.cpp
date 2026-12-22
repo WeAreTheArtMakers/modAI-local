@@ -11,6 +11,7 @@
 #include <vector>
 #include "graph.h"
 #include "packed.h"
+#include "hierarchy.h"
 
 int main() {
     modai_graph g;
@@ -50,5 +51,24 @@ int main() {
     }
     for (int i=0; i<12; ++i) noise.put(3, 0, input.size(), input.data());
     assert(!noise.enabled && !noise.live && noise.probes == 8);
+    modai_ranges host(2*input.size());
+    modai_ranges::range key{3, 128, input.size()};
+    for (int i=0; i<3; ++i) {
+        assert(!host.get(key, copy.data()));
+        host.put(key, input.data());
+    }
+    assert(host.get(key, copy.data()) && copy == input && host.avoided == input.size());
+    assert(!host.get({4,128,key.size}, copy.data()));
+    assert(!host.get({3,128,key.size-1}, copy.data()));
+    assert(!host.get({3,129,key.size}, copy.data()));
+    host.hot[0].bytes[0] ^= 1;
+    assert(!host.get(key, copy.data()) && host.bad);
+    modai_ranges pressure(input.size());
+    for (int group=0; group<8; ++group) {
+        key.offset = group*input.size();
+        for (int i=0; i<8; ++i)
+            if (!pressure.get(key, copy.data())) pressure.put(key,input.data());
+        assert(pressure.peak <= pressure.capacity && pressure.hot.size() <= 1);
+    }
 #endif
 }

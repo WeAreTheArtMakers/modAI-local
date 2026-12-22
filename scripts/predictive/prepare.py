@@ -25,12 +25,16 @@ def instrument(path):
     # Keep selected-slot protection, free-slot preference and actual transfers intact.
     for needle, replacement in [
         ("struct moe_cache_reader {", Path(__file__).with_name("packed.h").read_text() +
-            "\nstruct moe_cache_reader {\n#ifdef __APPLE__\n    modai_packed packed;\n#endif"),
+            Path(__file__).with_name("hierarchy.h").read_text() +
+            "\nstruct moe_cache_reader {\n#ifdef __APPLE__\n    modai_packed packed;\n    modai_ranges host_tier{size_t(tier_slots()) * slot_size};\n#endif"),
         ("            const bool res = read_piece(p);", """#ifdef __APPLE__
-            bool res = packed.get(p.fd, p.offs, p.n_need, p.buf);
+            const modai_ranges::range key{p.fd, p.offs, p.n_need};
+            const bool bypass = !packed.enabled;
+            bool res = bypass ? host_tier.get(key, p.buf) : packed.get(p.fd, p.offs, p.n_need, p.buf);
             if (!res) {
                 res = read_piece(p);
-                if (res) packed.put(p.fd, p.offs, p.n_need, p.buf);
+                if (res && bypass) host_tier.put(key, p.buf);
+                else if (res) packed.put(p.fd, p.offs, p.n_need, p.buf);
             }
 #else
             const bool res = read_piece(p);
@@ -56,8 +60,11 @@ def instrument(path):
         if (count[0] == '4' && !count[1]) return 4;
         return n_threads;
     }
+    static int32_t tier_slots() {
+        return std::getenv("MODAI_HOST_TIER") ? readers()/2 : 0;
+    }
     static int32_t read_slots() {
-        return std::getenv("MODAI_SMALL_IO") ? 2*readers() : 4*readers();
+        return (std::getenv("MODAI_SMALL_IO") ? 2*readers() : 4*readers()) - tier_slots();
     }"""),
         ("            if (n < 0 && errno == EINTR)", """            if (n > 0 && modai_trace::enabled())
                 modai_trace::reads().fetch_add(n, std::memory_order_relaxed);

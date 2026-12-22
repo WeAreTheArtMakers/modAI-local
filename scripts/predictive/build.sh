@@ -5,7 +5,7 @@ umask 077
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo 'Apple Silicon macOS required' >&2; exit 1; }
 for tool in curl cmake ninja python3 xcrun; do command -v "$tool" >/dev/null; done
 here="$(cd "$(dirname "$0")" && pwd)"
-dest="${1:-$HOME/.local/share/modai/runtimes/llama-b13513-modai641}"
+dest="${1:-$HOME/.local/share/modai/runtimes/llama-b13513-modai642}"
 [[ ! -e "$dest" && ! -L "$dest" ]] || { echo "Choose an unused destination" >&2; exit 1; }
 work="$(mktemp -d "${TMPDIR:-/tmp}/modai-build.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT

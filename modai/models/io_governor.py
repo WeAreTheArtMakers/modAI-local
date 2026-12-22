@@ -41,6 +41,13 @@ def profile(path, probe, cache_mib):
     )
 
 
+def worker_profile(plan, architecture, cache_mib):
+    """Apply the tight-device queue ceiling to calibration too."""
+    if architecture == "deepseek2" and 0 < cache_mib <= 128:
+        return dict(plan, readers=min(4, plan["readers"]), demand_only=True)
+    return plan
+
+
 def native_options(plan):
     readers = plan["readers"]
     if readers not in (2, 4, 8):
@@ -275,6 +282,31 @@ def native_metrics(directory):
                 peak_payload_bytes=peak,
                 hits=hits,
                 reused_bytes=reused,
+            )
+    except (ValueError, OSError):
+        pass
+    try:
+        mark, *fields = read(directory / "modai-tier", 320).split()
+        cap, peak, requests, total, puts, hits, saved, bad = map(int, fields)
+        if (
+            mark == b"MHT1"
+            and cap in (2 << 20, 4 << 20, 8 << 20)
+            and 0 <= peak <= cap
+            and 0 <= puts <= requests
+            and 0 <= hits <= requests
+            and 0 <= saved <= total < 2**60
+            and saved <= hits * (2 << 20)
+            and bad in (0, 1)
+        ):
+            metrics["host_tier"] = dict(
+                cap_bytes=cap,
+                peak_bytes=peak,
+                requests=requests,
+                requested_bytes=total,
+                admissions=puts,
+                hits=hits,
+                served_bytes=saved,
+                integrity_fallback=bool(bad),
             )
     except (ValueError, OSError):
         pass

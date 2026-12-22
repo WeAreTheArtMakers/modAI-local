@@ -180,6 +180,7 @@ def execute(args, runs, session, *, prior=None):
     from modai.orchestration.durable import isolated_copy, build_patch, export_patch
     from modai.quality import cli_acceptance as cli
     from modai.core import verified_cli
+    from modai.models import inference_economy
     from modai.quality.delivery import replay
     from modai.quality.failure_memory import FailureMemory
     from modai.quality.independent import snapshot
@@ -218,6 +219,7 @@ def execute(args, runs, session, *, prior=None):
         state["usage"] = dict(
             local_tokens=sum(c.get("input", 0) + c.get("output", 0) for c in [*calls, slot]), cloud_tokens=0
         )
+        inference_economy.measure(state)
         secure_atomic_text(run / "state.json", json.dumps(state, indent=2))
 
     reuse_enabled = False
@@ -270,6 +272,9 @@ def execute(args, runs, session, *, prior=None):
                 from modai.models.io_governor import recovery_plan
                 recovery_plan(session, spec, state.get("resumed_after_pressure"))
             print(f"CLI · continuing {prior} · {'rechecking program' if saved else 'retrying generation'}", flush=True)
+        if getattr(args, "predictive_cache", False):
+            inference_economy.choose(state, runs, session, hints, saved,
+                                     fresh=getattr(args, "fresh_inference", False))
         checkpoint(run, state, "pending", hints)
         if saved is None and getattr(args, "expert_trace", False):
             from modai.models.expert_trace import companion
@@ -277,10 +282,10 @@ def execute(args, runs, session, *, prior=None):
             from modai.models.expert_trace import runtime
             binary = server_binary(ssd=True)
             if not companion().is_file() or binary not in {
-                str(runtime(v) / "llama-server") for v in ("639", "640", "641")
+                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642")
                 if (runtime(v) / "modai-expert-replay").is_file()
             }:
-                raise ValueError("Build the 6.41 predictive worker before using --expert-trace")
+                raise ValueError("Build the 6.42 predictive worker before using --expert-trace")
             session.client.trace_run = run
         if saved is None and getattr(args, "persist_kv", False):
             from modai.models.slot_checkpoint import PromptSlot
@@ -350,6 +355,9 @@ def execute(args, runs, session, *, prior=None):
                                     result = cli.check(program, spec, session.deadline)
                         row.update(result, status="rejected" if result["failed"] else "accepted")
                         if not result["failed"]:
+                            if reuse_enabled and "verified_reuse" not in state:
+                                from .cli_dependencies import snapshot as dependency_snapshot
+                                state["cli_dependencies"] = dependency_snapshot(checkout, spec, program.read_text())
                             checkpoint(run, state, "accepted", program=program)
                             save()
                             print(f"Acceptance · {result['passed']}/{len(labels)}", flush=True)
