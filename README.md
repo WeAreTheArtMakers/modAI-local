@@ -50,7 +50,7 @@ Supported for SSD streaming: Qwen4 MoE and DeepSeek Coder V2 Lite GGUF files. [T
 
 ## Built with
 
-Python · [llama.cpp](https://github.com/ggml-org/llama.cpp) with a patched worker for SSD streaming · Apple Metal · [Playwright](https://playwright.dev) and Chromium for browser checks · Git worktrees for isolated runs · LM Studio and Ollama as optional model servers
+Python · [llama.cpp](https://github.com/ggml-org/llama.cpp) with a patched worker for SSD streaming · Apple Metal · [Playwright](https://playwright.dev) and Chromium for browser checks · isolated Git copies for coding runs · LM Studio and Ollama as optional model servers
 
 The design of the persistent agent loop was informed by [pi](https://github.com/earendil-works/pi). [Architecture](docs/HARNESS_ARCHITECTURE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

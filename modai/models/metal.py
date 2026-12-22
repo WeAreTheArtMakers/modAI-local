@@ -15,7 +15,7 @@ import time
 
 from modai.models.llamacpp import LlamaCppClient, identifier, PREFIX, server_binary
 from modai.orchestration.scheduler import InferencePaused, mac_resource_snapshot
-from modai.orchestration.telemetry import host_overload, sample, observe_child
+from modai.orchestration.telemetry import host_overload, memory_advice, sample, observe_child
 from modai.security import secure_atomic_text
 
 
@@ -53,6 +53,7 @@ def wait_for_room(
     start = clock()
     end = deadline if wait_until_deadline else min(start + 360, deadline)
     quiet = 0
+    snap, advised = None, False
     progress = start + 15
     while clock() < end:
         sampled_at = clock()
@@ -101,6 +102,11 @@ def wait_for_room(
             quiet = 0
         if report and clock() >= progress:
             report(f"Metal · waiting for capacity · {int(clock()-start)}s · {status}")
+            if not advised:
+                # Tell the user what fills the memory. MODAI never closes other programs.
+                advised = True
+                if advice := memory_advice(getattr(snap, "total_bytes", None) if snap else None):
+                    report("Metal · " + advice)
             progress = clock() + 30
         # vm_stat already samples a full second. When the first reading is
         # quiet, take the second immediately so a paging burst cannot hide

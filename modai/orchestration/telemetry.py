@@ -20,6 +20,45 @@ def host_overload():
     return None
 
 
+def memory_holder(total_bytes, *, run=None):
+    """Return (name, GB) of a program that holds a third of the memory or more, else None. Read only."""
+    if sys.platform != "darwin" or not total_bytes:
+        return None
+    import subprocess
+    try:
+        text = (run or subprocess.check_output)(
+            ["/usr/bin/top", "-l", "1", "-n", "3", "-o", "mem", "-stats", "mem,command"],
+            text=True, timeout=5, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in text.splitlines():
+        size, _, name = line.strip().partition(" ")
+        name = name.strip()
+        unit = size.rstrip("+-")
+        if unit[-1:] not in ("M", "G") or not unit[:-1].isdigit() or not name or name.startswith("llama-server"):
+            continue
+        held = int(unit[:-1]) << (30 if unit[-1] == "G" else 20)
+        if held * 3 < total_bytes:
+            return None
+        return name, round(held / (1 << 30))
+    return None
+
+
+def memory_advice(total_bytes, *, turkish=False, holder=memory_holder):
+    """One plain sentence about the program that leaves no room for the model."""
+    found = holder(total_bytes)
+    if not found:
+        return None
+    name, size = found
+    if name.startswith("com.apple.Virt"):
+        return (f"Bir sanal makine (örneğin Docker) {size} GB tutuyor. Docker Desktop › Settings › Resources "
+                "bölümünde bellek sınırını düşür." if turkish else
+                f"A virtual machine (for example Docker) holds {size} GB. Lower its memory limit in "
+                "Docker Desktop › Settings › Resources.")
+    return (f"{name} {size} GB tutuyor. Kapatırsan model daha hızlı çalışır." if turkish
+            else f"{name} holds {size} GB. The model runs faster if you close it.")
+
+
 def sample(snapshot):
     row = dict(
         time=int(time.time()),

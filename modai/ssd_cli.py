@@ -171,6 +171,9 @@ def status(runs, workspace, contract, model, tx):
         note = tx(" · yoğun, MODAI sakin bir an bekler", " · busy, MODAI waits for a quiet moment") if busy else ""
         share = "?" if snap.free_percent is None else snap.free_percent
         add(None if busy else True, "Memory", tx(f"%{share} kullanılabilir", f"{share}% available") + note)
+        from modai.orchestration.telemetry import memory_advice
+        if advice := memory_advice(snap.total_bytes, turkish=tx("tr", "en") == "tr"):
+            add(None, "Tip", advice)
     page = contract == "task.json" and not (workspace / contract).exists()
     try:
         if page:
