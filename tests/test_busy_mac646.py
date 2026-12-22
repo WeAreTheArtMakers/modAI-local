@@ -78,3 +78,12 @@ def test_low_memory_still_ends_the_worker(mac, monkeypatch):
 def test_without_a_rate_from_before_the_old_rule_holds(mac, monkeypatch):
     done, _ = freeze(mac, monkeypatch, [snap(33, 8000)] * 90)
     assert not done
+
+
+def test_a_freeze_before_the_first_pressure_sample_works(monkeypatch):
+    session = object.__new__(metal.ResidentGGUF)
+    session.receipt, session.stop, session.deadline, session.stage = {}, None, 0, "candidate"
+    session.text_saved, seen = 0, []
+    monkeypatch.setattr(session, "notice", lambda: None, raising=False)
+    monkeypatch.setattr(metal, "cool_owned_server", lambda proc, **k: seen.append(k) or True)
+    assert session._cool(types.SimpleNamespace()) and "before" not in seen[0]

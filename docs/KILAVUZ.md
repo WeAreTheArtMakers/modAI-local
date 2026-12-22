@@ -23,9 +23,10 @@ Başka işlerle meşgul 16 GB’lık bir M1 Pro’da tasarımlı bir gözlemevi 
 
 - **Boş belleğe göre önbellek.** Yeni worker, Mac’te yer varsa uzmanlar için 2 GB’a kadar, yoksa 128 MiB kullanır. Çalışan modelin önbelleği de artık yaklaşık 0,1–0,2 saniyede küçülüp büyür, model yeniden yüklenmez.
 - **Yoğun Mac’te iş sürer.** Başka programlar macOS’u takasa zorladığında MODAI modeli dondurur, dalga geçince sürdürür. Eskiden modeli kapatıp yeniden yüklüyordu. `modai ssd` belleği dolduran programın adını yazar.
+- **Daha kısa başlangıç beklemesi.** `modai ssd web` eskiden macOS takası tamamen bırakana kadar bekliyordu; yoğun Mac’imizde bu 15–24 dakika sürdü. Artık 45 saniyeden sonra kısa bir sakin an yetiyor, Mac hafif ılıkken de başlıyor. Gereken boş bellek aynı.
 - **Daha iyi ilk yanıt.** Bizim yazdığımız 12 küçük komut satırı görevinde DeepSeek’in ilk yanıtı 4 yerine 11 kez geçti.
 - **Qwen4 daha hızlı yazar.** Model iki token ilerisini tahmin eder ve hepsini tek geçişte denetler. Ölçümlerimizde saniyedeki token sayısı %11 ile %50 arasında arttı. `MODAI_SSD_DRAFTS=0` bunu kapatır.
-- **Gördüğün kusuru düzelt.** `modai ssd web --change "başlığı büyüt"` bitmiş sayfayı değiştirir ve bütün denetimleri yeniden çalıştırır. `--undo` önceki sürümü geri getirir.
+- **Gördüğün kusuru düzelt.** `modai ssd web --change "başlığı büyüt"` bitmiş sayfayı değiştirir ve bütün denetimleri yeniden çalıştırır. `--undo` önceki sürümü geri getirir. Bir CSS düzeltmesi ekranda hiçbir şeyi değiştirmezse MODAI modelden yeniden ister ve sonuca PASS demez.
 - **Hazır worker.** İndirilen dosya sabit bir SHA-256 değeriyle karşılaştırılır. Apple imzası yoktur. macOS engellerse [Apple ve Sentinel notlarına](#macos-için-hızlı-kurulum) bak veya `modai ssd setup --build` kullan.
 - **Ana menüde.** `modai` yaz ve *Büyük modeli SSD'den çalıştır* seçeneğini aç.
 

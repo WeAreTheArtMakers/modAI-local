@@ -299,7 +299,7 @@ class ResidentGGUF:
             notice()
         extra = {}
         if getattr(self, "text_saved", None) is not None and not early:
-            recent = [r["swap_pages_s"] for r in self.receipt["pressure"][-3:] if r["swap_pages_s"] is not None]
+            recent = [r["swap_pages_s"] for r in self.receipt.get("pressure", [])[-3:] if r["swap_pages_s"] is not None]
             if recent:
                 extra["before"] = median(recent)
         done = cool_owned_server(proc, stop=self.stop, deadline=self.deadline,

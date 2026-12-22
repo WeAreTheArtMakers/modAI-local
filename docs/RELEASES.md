@@ -16,8 +16,9 @@ On a busy 16 GiB M1 Pro, a designed observatory page took 37 minutes and passed 
 - **Cache sized from free memory.** A new worker uses up to 2 GB for experts when the Mac has room and 128 MiB when it does not. The cache of a running model now shrinks and grows too, in about 0.1 to 0.2 s and without loading the model again. [How this compares with Magnitude](experiments/magnitude646.md)
 - **Faster writing with Qwen4.** The model guesses two tokens ahead and checks them in one pass. In our runs this gave 11 to 50% more tokens per second, without more SSD reads per token.
 - **Work continues on a busy Mac.** When other programs make macOS swap, MODAI freezes the model and continues when the wave has passed. Before, it closed and loaded the model again. `modai ssd` names the program that fills the memory.
+- **Shorter waits before the start.** `modai ssd web` used to wait until macOS stopped swapping, which took 15 to 24 minutes on our busy Mac. After 45 seconds, a short quiet moment is now enough, also on a slightly warm Mac. The required free memory has not changed.
 - **Better first answers.** On 12 small command line tasks that we wrote, the first DeepSeek answer passed 11 times instead of 4.
-- **Correct what you see.** `modai ssd web --change "make the title larger"` changes a finished page and runs every check again. `--undo` brings the previous version back.
+- **Correct what you see.** `modai ssd web --change "make the title larger"` changes a finished page and runs every check again. `--undo` brings the previous version back. If a CSS correction changes nothing on the screen, MODAI asks the model again and does not call it PASS.
 - **Prebuilt worker.** The download is compared with a fixed SHA-256. It has no Apple signature. See the [Apple and Sentinel notes](GUIDE.md#install-modai-on-macos) if macOS blocks it, or use `modai ssd setup --build`.
 - **In the main menu.** Start `modai` and choose *Run a large model from the SSD*.
 
