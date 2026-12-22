@@ -13,7 +13,7 @@ from modai.quality.web_page import VOID, inspect
 
 CONTEXT = 8192
 REPAIRS = 5
-RESTARTS = 6
+RESTARTS = 6  # in a row without new text; a restart that adds text starts the count again
 STEPS = {"fill": 3, "choose": 3, "click": 2, "press": 3, "text": 3, "no_text": 3, "visible": 2, "hidden": 2,
          "drawn": 2, "download": 3, "reload": 1}
 BASE = """:root{--bg:#f7f5f0;--card:#fff;--ink:#22252b;--soft:#646a73;--line:#e0dcd3;--accent:#a3472a;--on-accent:#fff}
@@ -591,6 +591,11 @@ def interview(workspace, name, tx, read=input):
     print(tx(f"\nKaydedildi · {name}", f"\nSaved · {name}"))
 
 
+def written(state):
+    """How much accepted or saved work the state holds. It only has to grow when the model adds text."""
+    return len(state.get("calls") or ()), len((state.get("partial") or {}).get("text") or "")
+
+
 def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr, en: en):
     from modai.models.metal import ResidentGGUF
     from modai.orchestration.scheduler import InferencePaused
@@ -613,7 +618,7 @@ def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr
     prior = json.loads(state_file.read_text()) if state_file.is_file() else {}
     report = prior.get("report")
     renewed = bool(report)
-    restarts = 0
+    restarts, before = 0, written(prior)
     while not report or report["problems"]:
         # Half the cache after memory pressure. The gate and the live limits stay the same.
         cap = max(128, prior["cache_mib"] // 2) if prior.get("paused") and prior.get("cache_mib") else None
@@ -636,7 +641,7 @@ def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr
                 report = builder.run()
         except InferencePaused as exc:
             paused = exc
-            builder.state["paused"] = "pressure" in str(exc)
+            builder.state["paused"] = any(word in str(exc) for word in ("pressure", "capacity unavailable"))
         finally:
             builder.state.setdefault("sessions", []).append(dict(
                 cache_mib=plan["selected_mib"], free_percent=plan["free_percent"], paused=str(paused or ""),
@@ -646,6 +651,10 @@ def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr
         if paused is None:
             break
         prior = builder.state
+        now = written(prior)
+        if now > before:
+            restarts = 0
+        before = now
         if not prior["paused"] or restarts >= RESTARTS or deadline - time.monotonic() < 120:
             print(tx(f"Duraklatıldı · {paused}\nYazılanlar kaydedildi. Aynı komutla sürdür.",
                      f"Paused · {paused}\nThe text so far is saved. Run the same command to continue."), flush=True)

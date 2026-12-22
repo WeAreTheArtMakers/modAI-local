@@ -273,3 +273,42 @@ def test_menu_runs_the_same_command(monkeypatch, tmp_path):
     agent = SimpleNamespace()
     orchestrator.ssd_menu(agent, SimpleNamespace(t=lambda tr, en: en, language="en"), board)
     assert seen == [(["web"], tmp_path)]
+
+
+class PausingModel:
+    """A worker that is paused by memory pressure at every start."""
+    starts = 0
+
+    def __init__(self, *_a, **_k):
+        self.receipt = dict(ssd=dict(architecture="qwen4exp", adaptive_cache=dict(selected_mib=128, free_percent=30)),
+                            pressure=[])
+
+    def __enter__(self):
+        type(self).starts += 1
+        return self
+
+    def __exit__(self, *_a):
+        return False
+
+
+@pytest.mark.parametrize("grows, starts", [(True, 21), (False, web.RESTARTS + 1)])
+def test_a_build_continues_as_long_as_each_restart_adds_text(tmp_path, monkeypatch, capsys, grows, starts):
+    from modai.models import metal
+    from modai.orchestration.scheduler import InferencePaused
+
+    class Model(PausingModel):
+        starts = 0
+
+    def run(self):
+        if Model.starts > 20:
+            return dict(problems=["stop here"], passed=0, total=1, browser=True)
+        if grows or Model.starts == 1:
+            self.state["partial"] = dict(key="k", text="x" * Model.starts)
+        raise InferencePaused("SSD capacity unavailable after loading")
+    monkeypatch.setattr(metal, "ResidentGGUF", Model)
+    monkeypatch.setattr(web.Builder, "run", run)
+    monkeypatch.setattr(web, "asker", lambda _s: None)
+    (tmp_path / "web.json").write_text(json.dumps(SPEC))
+    assert web.build(tmp_path, "web.json", "m.gguf", tmp_path / "state") == 1
+    assert Model.starts == starts
+    assert ("Paused" in capsys.readouterr().out) is not grows
