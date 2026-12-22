@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from html.parser import HTMLParser
+import os
 from pathlib import Path
 import re
 import sys
@@ -394,6 +395,15 @@ STRETCHED = """()=>[...document.querySelectorAll('canvas')].filter(e=>e.offsetPa
 .map(e=>({id:e.id,a:e.width/e.height,b:e.clientWidth/e.clientHeight,w:e.clientWidth,h:e.clientHeight,cw:e.width,ch:e.height}))
 .filter(c=>Math.max(c.a/c.b,c.b/c.a)>1.12)[0]"""
 
+# What a visitor sees of every element: its place, size and paint. Moving elements are left out.
+LOOKS = """()=>[...document.querySelectorAll('body,body *')].filter(e=>e.offsetParent||e===document.body).map(e=>{
+const s=getComputedStyle(e),still=e.getAnimations().length?[]:[s.opacity,s.transform,s.filter];return [e.tagName,e.offsetLeft,
+e.offsetTop,e.offsetWidth,e.offsetHeight,s.color,s.backgroundColor,s.backgroundImage,s.fontSize,s.fontWeight,s.fontFamily,
+s.fontStyle,s.letterSpacing,s.lineHeight,s.textAlign,s.textTransform,s.textDecoration,s.paddingLeft,s.paddingTop,s.borderWidth,
+s.borderColor,s.borderStyle,s.borderRadius,s.boxShadow,s.textShadow,s.visibility,s.zIndex,s.position,...still].join()}).join('|')"""
+UNSEEN = re.compile(r":(hover|focus|active|disabled|checked|before|after|placeholder)|@keyframes|animation|transition|cursor|"
+                    r"prefers-|print|scroll")  # rules whose effect LOOKS cannot show
+
 
 def browser_ready():
     """Can the checks run? Ask before the model works for half an hour, not after."""
@@ -415,7 +425,7 @@ def try_page(path, spec, shots=None):
         from playwright.sync_api import Error, sync_playwright
     except ImportError:
         return None
-    problems, passed = [], 0
+    problems, passed, looks = [], 0, hashlib.sha256()
     with sync_playwright() as play:
         try:
             browser = play.chromium.launch(headless=True)
@@ -468,6 +478,12 @@ def try_page(path, spec, shots=None):
                     failure = f"Check {check['name']!r}: {str(exc).splitlines()[0][:200]}"
                 if errors:
                     failure = f"{failure or 'Check ' + repr(check['name'])}. JavaScript error: {errors[0]}"
+                try:  # after the verdict, so that this can never fail a check
+                    for width in (1100, 380):
+                        page.set_viewport_size(dict(width=width, height=800))
+                        looks.update(page.evaluate(LOOKS).encode())
+                except Error:
+                    looks.update(os.urandom(8))  # unknown counts as different
                 if failure or also:
                     problems.extend([failure] * bool(failure) + also)
                 else:
@@ -475,7 +491,7 @@ def try_page(path, spec, shots=None):
                 context.close()
         finally:
             browser.close()
-    return dict(passed=passed, total=1 + len(spec["checks"]), problems=problems)
+    return dict(passed=passed, total=1 + len(spec["checks"]), problems=problems, looks=looks.hexdigest())
 
 
 def evaluate(folder, spec, parts):
@@ -583,6 +599,15 @@ class Builder:
             worse = [p for p in result["problems"] if p not in base["problems"]]
             # A fault from before the request does not block an improvement.
             if not worse and len(result["problems"]) <= len(base["problems"]):
+                same = (part == "style" and result.get("looks") and result["looks"] == base.get("looks")
+                        and not UNSEEN.search(value[len(parts["style"]):]))
+                if same and retry < 2:
+                    self.say("Web · the new rules changed nothing on the screen, asking again")
+                    note = ("\n\nYou already tried these rules and nothing changed on the screen:\n" + value[len(parts["style"]):].strip()
+                            + "\n\nAn older rule still decides. Find the older rules for the same elements in the current CSS "
+                            "and override the property that causes the wrong look.")
+                    continue
+                result = dict(result, unseen=bool(same))
                 self.state.setdefault("history", []).append(dict(parts))
                 del self.state["history"][:-5]
                 self.state["parts"] = trial
@@ -865,6 +890,8 @@ def change(workspace, name, model, root, request, *, minutes=45, tx=lambda tr, e
             deliver(folder, spec, target)
             builder.state["delivered"] = hashlib.sha256(target.read_bytes()).hexdigest()
             word = "PASS" if not report["problems"] else tx("Değişti", "Changed")
+            if report.get("unseen"):
+                word = tx("Yazıldı, ama ekranda bir değişiklik görülmedi", "Written, but nothing changed on the screen")
             print(f"Web · {word} · {report['passed']}/{report['total']} " + tx("tarayıcı denetimi", "browser checks")
                   + f" · {part} · {time.monotonic() - begun:.0f} s", flush=True)
         return True

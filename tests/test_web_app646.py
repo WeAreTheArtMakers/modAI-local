@@ -516,3 +516,42 @@ def test_several_changes_share_one_model_and_each_can_be_undone(tmp_path, monkey
     assert out.count("PASS") == 2 and out.count("not changed") == 1
     assert web.undo(*where) == 0 and "p{margin:0}" not in target.read_text()
     assert web.undo(*where) == 0 and "color:blue" not in target.read_text()
+
+
+def test_a_correction_without_a_visible_effect_is_asked_again_and_never_called_pass(tmp_path, monkeypatch, capsys):
+    same = "h1{margin:0}"
+    where, target, seen = finished(tmp_path, monkeypatch, "css", same, "h1{color:blue}", "css", *["h1{padding:0}"] * 3,
+                                   "css", "h1:hover{color:green}")
+    monkeypatch.setattr(web, "evaluate", lambda folder, spec, parts: dict(
+        passed=2, total=2, browser=True, problems=[], looks="blue" if "color:blue" in parts["style"] else "red"))
+    assert web.change(*where, "Make the title blue") == 0
+    page, out = target.read_text(), capsys.readouterr().out
+    assert "color:blue" in page and same not in page and "asking again" in out and "PASS" in out
+    assert same in seen[2][1] and "older rule" in seen[2][1]
+    assert web.change(*where, "Remove the space around the title") == 0
+    out = capsys.readouterr().out
+    assert "nothing changed on the screen" in out and "PASS" not in out
+    assert web.change(*where, "Make the title green under the mouse") == 0  # the checks cannot see this
+    assert "PASS" in capsys.readouterr().out
+
+
+def test_the_browser_sees_which_rules_change_the_screen(tmp_path):
+    spec = dict(checks=[dict(name="add", steps=[["click", "add"]])], elements={"add": "", "list": ""}, target="i.html", task="x")
+    script = ("document.getElementById('add').addEventListener('click',()=>{const li=document.createElement('li');"
+              "li.innerHTML='<span>Name</span><button>Done</button>';document.getElementById('list').append(li)})")
+    old = "@media(max-width:640px){#list li{display:flex;flex-direction:column}}"
+
+    def looks(style):
+        path = tmp_path / "p.html"
+        path.write_text(f"<!DOCTYPE html><html><head><title>t</title><style>{style}</style></head><body><button id=add>Add"
+                        f"</button><ul id=list></ul><script>{script}</script></body></html>")
+        report = web.try_page(path, spec)
+        if report is None:
+            pytest.skip("no browser")
+        assert not report["problems"]
+        return report["looks"]
+    first = looks(old)
+    assert looks(old) == first
+    assert looks(old + "@media(max-width:640px){#list li{flex-wrap:nowrap}}") == first
+    assert looks(old + "@media(max-width:640px){#list li{flex-direction:row}}") != first
+    assert looks(old + "li span{color:red}") != first
