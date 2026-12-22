@@ -1,5 +1,6 @@
 // MODAI optional host-side policy for llama.cpp b13513. MIT, Baran Güleşen.
 #include <cmath>
+#include "graph.h"
 
 // Each top route learns four frequent followers on the next token of the same
 // layer. No weight copies, additional slots, modified logits or model inputs.
@@ -19,6 +20,26 @@ struct modai_predictor {
     int experts = 0;
     // In offline replay, reproduce the previous release on exactly the same routes.
     bool legacy = false;
+    bool graph_enabled = std::getenv("MODAI_MOE_GRAPH") != nullptr;
+    modai_graph graph;
+    void begin(int layer, const std::vector<int32_t> & ids, int tokens) {
+        if (!graph_enabled || !experts) return;
+        if (graph.nodes.empty()) graph.nodes.resize(history.size());
+        const int guess = graph.predicted;
+        graph.observe(layer*experts, ids, tokens);
+#ifndef MODAI_OFFLINE_REPLAY
+        if (guess < 0 || tokens != 1 || ids.size() > 16) return;
+        static std::mutex guard;
+        static long long guesses = 0, hits = 0;
+        std::lock_guard<std::mutex> hold(guard);
+        hits += std::find(ids.begin(), ids.end(), guess-layer*experts) != ids.end();
+        if (++guesses % 32 && guesses != 1) return;
+        if (FILE * f = std::fopen("modai-graph.tmp", "w")) {
+            std::fprintf(f, "MPG1 %lld %lld\n", guesses, hits);
+            if (std::fclose(f) == 0) std::rename("modai-graph.tmp", "modai-graph");
+        }
+#endif
+    }
     bool locality = std::getenv("MODAI_MOE_LOCALITY") != nullptr;
     double eviction(int key, float frequency, int64_t age, int c) const {
         const double original = std::ldexp((double) age + (experts ? 1 : 0), -c) * factor(key);
@@ -29,6 +50,12 @@ struct modai_predictor {
             // experts, even after a burst. Never change the router's top-k.
             const unsigned mask = reuse[key];
             const int votes = __builtin_popcount(mask) + __builtin_popcount(mask & 15u);
+            if (graph_enabled) {
+                // Protect established routes across a full traversal even with
+                // only a few spare slots. A prediction never reserves a slot.
+                const double bonus = graph.trusted() == key ? 4.0 : 1.0;
+                return (1.0 + age) / (bonus * (1.0 + votes * votes * std::max(1.0f, frequency)));
+            }
             return (1.0 + age) / (1.0 + votes * votes * std::max(1.0f, frequency));
         }
         // Distinguish routes in the same log-frequency class. A short reuse burst

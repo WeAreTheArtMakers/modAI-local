@@ -68,6 +68,18 @@ def setup(session, spec, *, low_memory, persistent, limit):
         compact_first=compact,
         limit_bytes=(limit << 30) if limit is not None else None,
     )
+    # A tight budget may not fit two long generations. Use the existing
+    # pressure recovery profile before the first call on eligible contracts.
+    if (
+        compact
+        and limit is not None
+        and limit <= 256
+        and spec.get("examples")
+        and all(row["exit"] == 0 for row in spec["examples"])
+    ):
+        plan.update(readers=min(plan["readers"], 4), demand_only=True)
+        session.client.storage_profile = plan
+        session.receipt["io_governor"].update(expression=True, budget_first=True)
     print(
         f"SSD · {plan['medium']} · {plan['mode']} · "
         f"{'compact' if compact else 'standard'} prompt",
@@ -209,3 +221,61 @@ def render_expression(text, details):
         kind="expression", model_sha256=hashlib.sha256(text.encode()).hexdigest()
     )
     return code
+
+
+def native_metrics(directory):
+    """Only publish bounded aggregate counters from the owned native worker."""
+    from .expert_trace import read
+
+    metrics = {}
+    try:
+        mark, guesses, matches = read(directory / "modai-graph", 128).split()
+        guesses, matches = int(guesses), int(matches)
+        if mark == b"MPG1" and 0 <= matches <= guesses < 2**60:
+            metrics["graph"] = dict(predictions=guesses, matches=matches)
+    except (ValueError, OSError):
+        pass
+    try:
+        mark, *parts = read(directory / "modai-pack", 320).split()
+        values = [int(x) for x in parts]
+        (
+            probes,
+            lz,
+            zlib,
+            codec,
+            trials,
+            packed,
+            raw,
+            stored,
+            peak,
+            hits,
+            reused,
+        ) = values
+        if (
+            mark == b"MPK1"
+            and all(0 <= v < 2**60 for v in values)
+            and probes == 8
+            and max(lz, zlib) <= 32768 * probes
+            and codec <= 3
+            and packed <= trials
+            and peak <= min(4 << 20, stored)
+            and 8 * stored <= 7 * raw
+            and raw <= packed * (2 << 20)
+            and reused <= hits * (2 << 20)
+        ):
+            metrics["compression"] = dict(
+                mode=("bypass", "sampling", "lz4", "zlib")[codec],
+                sample_bytes=probes * 32768,
+                lz4_bytes=lz,
+                zlib_bytes=zlib,
+                attempts=trials,
+                packed=packed,
+                original_bytes=raw,
+                encoded_bytes=stored,
+                peak_payload_bytes=peak,
+                hits=hits,
+                reused_bytes=reused,
+            )
+    except (ValueError, OSError):
+        pass
+    return metrics

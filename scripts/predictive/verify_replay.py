@@ -43,7 +43,7 @@ def check(binary):
         for bad in invalid:
             if run(bad).returncode != 2:
                 raise RuntimeError("Expected invalid expert trace to be rejected")
-        for mode in ("638", "639", "half", "double", "640", "640-half", "640-double"):
+        for mode in ("638", "639", "half", "double", "640", "640-half", "640-double", "641", "641-half", "641-double"):
             good = run(row + hit + reset + row, mode)
             if good.returncode or not good.stdout.startswith("4 18 6 6 0 "):
                 raise RuntimeError("Expert slot order or reset mismatch")
@@ -51,7 +51,7 @@ def check(binary):
             raise RuntimeError("Expected a batch larger than the cache to be rejected")
         if run(row, "unknown").returncode != 2:
             raise RuntimeError("Unknown policy accepted")
-    print("23 native replay checks passed")
+    print("26 native replay checks passed")
 
 
 if __name__ == "__main__":

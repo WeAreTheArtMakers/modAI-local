@@ -54,6 +54,7 @@ def dispatch(args, defaults, runs):
                 "low_memory",
                 "predictive_cache",
                 "expert_trace",
+                "fresh_inference",
                 "io_budget_gib",
                 "persist_kv",
                 "resume",
@@ -178,6 +179,7 @@ def execute(args, runs, session, *, prior=None):
     import tempfile
     from modai.orchestration.durable import isolated_copy, build_patch, export_patch
     from modai.quality import cli_acceptance as cli
+    from modai.core import verified_cli
     from modai.quality.delivery import replay
     from modai.quality.failure_memory import FailureMemory
     from modai.quality.independent import snapshot
@@ -218,6 +220,7 @@ def execute(args, runs, session, *, prior=None):
         )
         secure_atomic_text(run / "state.json", json.dumps(state, indent=2))
 
+    reuse_enabled = False
     print("Auto Mode · CLI ·", run.name, flush=True)
     try:
         checkout = isolated_copy(source, run, state)
@@ -254,6 +257,12 @@ def execute(args, runs, session, *, prior=None):
         hints = next(iter(known.values()), [])
         state["remembered_failures"] = len(known)
         saved = None
+        reuse_enabled = (getattr(args, "predictive_cache", False) and not args.no_project_memory
+                         and not args.persist_kv)
+        if reuse_enabled and prior is None and not getattr(args, "fresh_inference", False):
+            saved = verified_cli.lookup(runs, state, labels, known)
+            if saved is not None:
+                print("CLI · verified program · rechecking acceptance and project tests", flush=True)
         if prior is not None:
             failed, saved = recover(runs, prior, state, labels)
             hints = failed or hints
@@ -268,10 +277,10 @@ def execute(args, runs, session, *, prior=None):
             from modai.models.expert_trace import runtime
             binary = server_binary(ssd=True)
             if not companion().is_file() or binary not in {
-                str(runtime(v) / "llama-server") for v in ("639", "640")
+                str(runtime(v) / "llama-server") for v in ("639", "640", "641")
                 if (runtime(v) / "modai-expert-replay").is_file()
             }:
-                raise ValueError("Build the 6.40 predictive worker before using --expert-trace")
+                raise ValueError("Build the 6.41 predictive worker before using --expert-trace")
             session.client.trace_run = run
         if saved is None and getattr(args, "persist_kv", False):
             from modai.models.slot_checkpoint import PromptSlot
@@ -374,6 +383,9 @@ def execute(args, runs, session, *, prior=None):
         patch = build_patch(checkout, dict(state, status="completed"), "guarded")
         if not patch:
             raise ValueError("Missing candidate patch")
+        if "verified_reuse" in state and hashlib.sha256(patch).hexdigest() != state["verified_reuse"]["patch_sha256"]:
+            state.update(status="needs_attention", phase="recheck_failed")
+            raise ValueError("Rebuilt patch differs from the verified program")
         delivery = replay(source, patch, state, "guarded", trusted=True, deadline=session.deadline)
         state["delivery"] = delivery
         if (
@@ -389,6 +401,8 @@ def execute(args, runs, session, *, prior=None):
         if not path:
             raise ValueError("Missing verified export")
         state.update(published)
+        if "verified_reuse" in state:
+            state["verified_reuse"]["status"] = "reverified"
         print("Delivery · PASS ·", path)
         return 0
     except Exception as exc:
@@ -403,4 +417,9 @@ def execute(args, runs, session, *, prior=None):
             state["status"] = "paused"
         if getattr(session, "prompt_slot", None) is not None:
             session.prompt_slot.finish(state["status"] == "paused")
+        if "verified_reuse" in state and state["status"] != "completed":
+            state["verified_reuse"]["status"] = "invalidated"
+            verified_cli.invalidate(state)
         save()
+        if state["status"] == "completed" and reuse_enabled and "verified_reuse" not in state:
+            verified_cli.publish(run, state, labels)

@@ -30,7 +30,8 @@ struct group {
 int main(int argc, char ** argv) {
     if (argc != 2) return 2;
     std::string mode(argv[1]);
-    const bool locality = mode == "640" || mode == "640-half" || mode == "640-double";
+    const bool graph = mode == "641" || mode == "641-half" || mode == "641-double";
+    const bool locality = graph || mode == "640" || mode == "640-half" || mode == "640-double";
     if (locality && mode.size() > 3) mode.erase(0, 4);
     if (!locality && mode != "638" && mode != "639" && mode != "half" && mode != "double") return 2;
     std::array<group, 8> groups;
@@ -61,6 +62,7 @@ int main(int argc, char ** argv) {
             p.init(layers, width, n);
             p.policy.legacy = mode == "638";
             p.policy.locality = locality;
+            p.policy.graph_enabled = graph;
             g.mapping.assign(layers*width, n);
             for (int i = 0; i < layers; ++i) p.slot_map[i] = g.mapping.data()+i*width;
         }
