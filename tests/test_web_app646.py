@@ -745,3 +745,102 @@ def test_a_full_width_section_cannot_be_shifted(tmp_path):
     if not report["browser"]:
         pytest.skip("no browser")
     assert not report["problems"], report
+
+
+MOON = """function phase(day) {
+  return day === 15 ? 'Full' : 'Other';
+}
+function drawMoon() {
+  const c = document.getElementById('sky'), x = c.getContext('2d'), day = +document.getElementById('day').value;
+  x.clearRect(0, 0, c.width, c.height);
+  x.beginPath();
+  x.arc(50, 50, 40, 0, 7);
+  x.fillStyle = '#223';
+  x.fill();
+  const lit = LIT;
+  x.fillStyle = '#eee';
+  x.fillRect(50 - 40 * lit, 20, 80 * lit, 60);
+}
+document.getElementById('day').addEventListener('input', drawMoon);
+drawMoon();"""
+MOONS = dict(kind="web", target="index.html", task="A moon that shows the light of the chosen day.",
+             elements={"sky": "canvas", "day": "range"}, checks=[dict(name="light", steps=[
+                 ["fill", "day", "0"], ["drawn", "sky"], ["fill", "day", "7"], ["brighter", "sky"],
+                 ["fill", "day", "15"], ["brighter", "sky"], ["fill", "day", "22"], ["darker", "sky"]])])
+MOONPAGE = '<main><h1>Moon</h1><canvas id="sky" width="100" height="100" style="width:100px"></canvas><input id="day" type="range" min="0" max="29" value="0" aria-label="Day"></main>'
+WRONG, RIGHT = "day === 7 ? 0.9 : 0.2", "1 - Math.abs(15 - day) / 15"
+
+
+def test_a_failed_light_step_reports_every_measurement(tmp_path):
+    report = web.evaluate(tmp_path, MOONS, dict(markup=MOONPAGE, script=MOON.replace("LIT", WRONG), style=""))
+    if not report["browser"]:
+        pytest.skip("Chromium is not installed")
+    text = report["problems"][0]
+    assert "step 6" in text and "fill day 7:" in text and "fill day 22:" in text and "must be more than" in text
+    assert "Measured" not in web.core(text) and web.subject(text) == "light" and report["steps"]["light"] == 5
+    assert not web.evaluate(tmp_path, MOONS, dict(markup=MOONPAGE, script=MOON.replace("LIT", RIGHT), style=""))["problems"]
+
+
+def test_another_method_is_asked_without_showing_the_failed_code():
+    problem = "Check 'light', step 6 (brighter sky): #sky should have a larger bright area than at the step before"
+    assert web.suspects(MOON, problem) == ["drawMoon"]
+    prompt = web.renewal_prompt(MOONS, MOONPAGE, MOON, [problem], ["drawMoon"], 2)
+    assert "x.arc" not in prompt and "missing, write it" in prompt and "function phase" in prompt
+    assert "Go through the rows" in prompt and "different and simpler method" in prompt
+    # A helper that paints for the function is found, a function that only calls it is not blanked.
+    split = "function all() {\n  paint(document.getElementById('sky').getContext('2d'));\n}\nfunction paint(x) {\n  x.arc(1, 1, 1, 0, 7);\n}"
+    assert web.suspects(split, problem) == ["paint"]
+    assert web.suspects("(() => { draw('sky'); })();", problem) == []
+
+
+def test_repeated_repairs_lead_to_another_method(tmp_path, monkeypatch):
+    problem = "Check 'light', step 6 (brighter sky): #sky should have a larger bright area than at the step before"
+    monkeypatch.setattr(web, "evaluate", lambda f, s, parts: dict(passed=1 + ("0.75" in parts["script"]), total=2, browser=True,
+                        problems=[] if "0.75" in parts["script"] else [problem], steps={}))
+    code = lambda lit: MOON.replace("LIT", lit).split("document.getElementById('day').add")[0]
+    ask, seen = fake(MOONPAGE, MOON.replace("LIT", "0.5"), "p{}", code("0.6"), code("0.6"), code("0.75"))
+    said = []
+    builder = web.Builder(MOONS, tmp_path, ask, say=said.append)
+    assert not builder.run()["problems"]
+    prompts = [p for s, p in seen if s == "repair"]
+    assert len(prompts) == 3 and "0.6" in prompts[1] and "x.arc" not in prompts[2]
+    assert any("repeated an earlier answer" in s for s in said) and any("another one · drawMoon" in s for s in said)
+
+
+def test_progress_inside_a_check_counts_but_no_check_may_fall_back():
+    base = dict(browser=True, passed=1, problems=["x"], steps={"a": 3, "b": 1})
+    assert web.score(dict(base, steps={"a": 5, "b": 1})) > web.score(base)
+    assert web.lost(base, dict(base, steps={"a": 9, "b": 0})) == ["b"] and not web.lost(base, dict(base, steps={}))
+
+
+def grid(cell, label="", extra=""):
+    return ("function draw() {\n  const c = document.getElementById('sky'), x = c.getContext('2d');\n  c.width = c.clientWidth;\n  c.height = c.clientHeight;\n"
+            f"  const w = {cell};\n  x.fillStyle = '#c33';\n  x.font = '10px sans-serif';\n  {label}\n  for (let i = 0; i < 12; i++) for (let j = 0; j < 7; j++) x.fillRect(LEFT + i * w, j * 16, w - 2, 14);\n  {extra}\n}}\n"
+            "document.getElementById('day').addEventListener('input', draw);\nwindow.addEventListener('resize', draw);\ndraw();")
+
+
+@pytest.mark.parametrize("cell,left,label,fault", [
+    ("Math.floor(c.width / 84)", 0, "", "squeezed"),
+    ("(c.width - 34) / 12", 34, "x.fillText('Mon', 2, 27);", None),
+    ("c.width / 12", 0, "x.fillText('Mon', 20, 27);", "covered by boxes"),
+    ("c.width / 12", 0, "x.textAlign = 'right'; x.fillText('Sun', 0, 11);", "outside the canvas"),
+    ("16", 0, "", None)])
+def test_squeezed_grids_and_hidden_labels_are_found(tmp_path, cell, left, label, fault):
+    spec = dict(MOONS, checks=[dict(name="grid", steps=[["fill", "day", "3"], ["drawn", "sky"]])])
+    page = MOONPAGE.replace('style="width:100px"', 'style="width:100%;height:112px"')
+    report = web.evaluate(tmp_path, spec, dict(markup=page, script=grid(cell, label).replace("LEFT", str(left)), style=""))
+    if not report["browser"]:
+        pytest.skip("Chromium is not installed")
+    assert (fault in " ".join(report["problems"])) if fault else not report["problems"], report["problems"]
+
+
+def test_scattered_stars_and_labels_inside_boxes_are_no_grid_fault(tmp_path):
+    spec = dict(MOONS, checks=[dict(name="grid", steps=[["fill", "day", "3"], ["drawn", "sky"]])])
+    page = MOONPAGE.replace('style="width:100px"', 'style="width:100%;height:112px"')
+    stars = grid("9").split("for (let i")[0] + "for (let i = 0; i < 200; i++) x.fillRect((i * 97) % c.width, (i * 53) % 110, 1.5, 1.5);\n}\ndocument.getElementById('day').addEventListener('input', draw);\nwindow.addEventListener('resize', draw);\ndraw();"
+    inside = grid("c.width / 12", extra="x.fillStyle = '#fff'; for (let i = 0; i < 12; i++) x.fillText('1', i * w + 6, 11);").replace("LEFT", "0")
+    for script in (stars.replace("LEFT", "0"), inside):
+        report = web.evaluate(tmp_path, spec, dict(markup=page, script=script, style=""))
+        if not report["browser"]:
+            pytest.skip("Chromium is not installed")
+        assert not report["problems"], report["problems"]

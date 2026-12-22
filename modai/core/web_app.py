@@ -177,6 +177,57 @@ def repair_prompt(spec, markup, script, problems, tried=""):
             "statements, and new functions if needed. Do not repeat unchanged code. No explanation.")
 
 
+PAINT = re.compile(r"\.(fillRect|strokeRect|roundRect|arc|ellipse|lineTo|quadraticCurveTo|bezierCurveTo|putImageData|drawImage|clip|fill|stroke)\(")
+
+
+def core(problem):
+    """The problem without the measured numbers, which change with every attempt."""
+    return problem.split("\nMeasured", 1)[0]
+
+
+def subject(problem):
+    """What a problem is about: the check, or the drawing. The failing step may move while the cause stays."""
+    found = re.match(r"(?:Check|Content) '([^']+)'", problem) or re.search(r"drawing in (#[\w-]+)", problem)
+    return found[1] if found else core(problem)[:60]
+
+
+def suspects(script, problem):
+    """Functions that work on the element of the failed step, and for a drawing the helpers that paint for them."""
+    found = re.search(r"step \d+ \(\w+ ([\w-]+)", problem) or re.search(r"#([\w-]+)", problem)
+    if not found:
+        return []
+    all_blocks = blocks(script)
+    code = {name: script[a:b] for name, (a, b) in all_blocks.items() if "addEventListener" not in name}
+    named = [n for n, text in code.items() if re.search(r"['\"`#]" + re.escape(found[1]) + r"['\"`]", text)]
+    if "canvas" in problem or "drawing" in problem or "bright area" in problem or "mirrored" in problem:
+        # One function may fill the page and only call the one that draws.
+        named += [n for n, text in code.items() if n not in named and PAINT.search(text)
+                  and any(re.search(r"\b" + re.escape(n) + r"\s*\(", code[m]) for m in named)]
+        named = [n for n in named if PAINT.search(code[n])]
+    return named
+
+
+def renewal_prompt(spec, markup, script, problems, names, attempts):
+    """Ask for another method. The failed code is not shown, because a small model copies what it sees."""
+    methods = []
+    for name in names:
+        a, b = blocks(script)[name]
+        text, places = script[a:b], blocks(script)[name]
+        methods += [m for m in PAINT.findall(text)]
+        head = text[:text.index("{", closing(text, text.index("(")))]
+        script = script[:places[0]] + head + "{\n  // missing, write it\n}" + script[places[1]:]
+    drawing = bool(methods)
+    return (brief(spec) + "\n\nHTML:\n" + markup + "\n\nJavaScript:\n" + script + "\n\nThe code of " + ", ".join(names)
+            + f" is missing. {attempts} earlier versions failed, also with other signs and directions, so their method was wrong"
+            + (" (" + ", ".join(dict.fromkeys(methods)) + ")" if drawing else "") + ". The last one had these problems:\n- "
+            + "\n- ".join(problems) + "\n\nWrite " + ", ".join(names) + " again from the beginning with a different and simpler method. "
+            + ("Do not combine arcs to make a curved shape. Go through the rows y of the shape, compute the left and the right edge of "
+               "the filled part of each row with a formula, and draw that row with fillRect. " if {"arc", "ellipse"} & set(methods) else "")
+            + "Begin with a comment of at most three lines: the formula, and its result for each tested input. Check that these results "
+            "fit the steps. The function must also do everything else that the page needs from it, like texts and events. Return only the "
+            "complete functions.")
+
+
 def content_prompt(spec, element, problem):
     return (spec["task"] + "\n\nThis part of the HTML is wrong:\n" + element + "\n\nProblem: " + problem
             + "\n\nReturn only this element, complete and corrected in the HTML itself. Keep its id, the other ids and "
@@ -473,6 +524,31 @@ def act(page, step):
         raise AssertionError(f"could not {kind} #{' '.join(rest)}: {str(exc).splitlines()[0][:160]}") from None
 
 
+def measured(page, steps):
+    """The brightness after every input of a check, also after the first failure. One number shows no direction."""
+    from playwright.sync_api import Error
+    seen, before, last = [], None, "at the start"
+    try:
+        page.reload()
+        for step in steps:
+            if step[0] in ("fill", "choose", "click", "press", "reload"):
+                act(page, step)
+                last = " ".join(step)
+            elif step[0] in ("drawn", "brighter", "darker", "symmetric"):
+                page.wait_for_timeout(150)
+                light, uneven = page.locator(f"[id='{step[1]}']").evaluate(LIGHT)
+                note = ""
+                if step[0] in ("brighter", "darker") and before is not None:
+                    note = f", must be {'more' if step[0] == 'brighter' else 'less'} than {before:.1%}"
+                elif step[0] == "symmetric":
+                    note = f", left and right differ by {uneven:.0%}, must be below 12%"
+                seen.append(f"{last}: {light:.1%}{note}")
+                before = light
+    except (AssertionError, Error):
+        pass
+    return "\nMeasured mean brightness of the whole canvas (0% is black): " + "; ".join(seen) if seen else ""
+
+
 CLIPPED = """()=>[...document.querySelectorAll('button')].filter(e=>e.offsetParent&&
 (e.scrollWidth>e.clientWidth+2||e.scrollHeight>e.clientHeight+2)).map(e=>e.innerText.trim().slice(0,30))[0]"""
 
@@ -508,14 +584,35 @@ CUT = """()=>{for(const e of document.querySelectorAll('body *')){const t=e.inne
 const r=document.createRange();r.selectNodeContents(e);const w=r.getBoundingClientRect().width||e.scrollWidth;
 if(Math.max(w,e.scrollWidth)>e.clientWidth*1.67)return t.slice(0,30)}}"""
 
-# Remember the small boxes that a page draws, to see if they fit on the canvas and stand out from it.
-DRAWN = """(()=>{const P=CanvasRenderingContext2D.prototype;for(const n of ['fillRect','roundRect']){const old=P[n];if(!old)continue;
-P[n]=function(x,y,w,h,...more){const c=this.canvas,m=this.getTransform(),b={x:m.a*x+m.e,y:m.d*y+m.f,w:m.a*w,h:m.d*h,t:performance.now()};
-if(!m.b&&!m.c&&b.w>=4&&b.h>=4&&b.w<c.width/2&&b.h<c.height/2){const l=c.__boxes||=[];l.push(b);if(l.length>3000)l.splice(0,1500)}
-return old.call(this,x,y,w,h,...more)}}})()"""
-DRAWING = """()=>{for(const c of document.querySelectorAll('canvas')){const all=c.__boxes;if(!all||!c.offsetParent||!c.width||!c.height)continue;
-const end=all[all.length-1].t;if(performance.now()-end<60)continue;const l=all.filter(b=>end-b.t<40);if(l.length<12)continue;
-const down=Math.max(...l.map(b=>b.y+b.h))-c.height,side=Math.max(...l.map(b=>b.x+b.w))-c.width,n=c.id?'#'+c.id:'canvas';
+# Remember the small boxes and texts that a page draws, to see if they fit on the canvas and can be read.
+DRAWN = """(()=>{const P=CanvasRenderingContext2D.prototype;let turn=0;const wipe=c=>{c.__boxes=[];c.__texts=[]};
+const add=(c,key,b)=>{const l=c[key]||=[];b.n=++turn;b.t=performance.now();l.push(b);if(l.length>3000)l.splice(0,1500)};
+for(const n of ['fillRect','roundRect','clearRect']){const old=P[n];if(!old)continue;P[n]=function(x,y,w,h,...more){
+const c=this.canvas,m=this.getTransform(),b={x:m.a*x+m.e,y:m.d*y+m.f,w:m.a*w,h:m.d*h};if(!m.b&&!m.c){
+if(n!='roundRect'&&b.w>=c.width*.9&&b.h>=c.height*.9)wipe(c);
+else if(n!='clearRect'&&b.w>0&&b.h>0&&b.w<c.width/2&&b.h<c.height/2)add(c,'__boxes',b)}return old.call(this,x,y,w,h,...more)}}
+const text=P.fillText;P.fillText=function(s,x,y,...more){const c=this.canvas,m=this.getTransform(),q=this.measureText(s);
+if(!m.b&&!m.c&&String(s).trim())add(c,'__texts',{s:String(s).trim(),x:m.a*(x-q.actualBoundingBoxLeft)+m.e,
+y:m.d*(y-q.actualBoundingBoxAscent)+m.f,w:m.a*(q.actualBoundingBoxLeft+q.actualBoundingBoxRight),
+h:m.d*(q.actualBoundingBoxAscent+q.actualBoundingBoxDescent)});return text.call(this,s,x,y,...more)};
+for(const n of ['width','height']){const d=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,n);
+Object.defineProperty(HTMLCanvasElement.prototype,n,{...d,set(v){wipe(this);d.set.call(this,v)}})}})()"""
+DRAWING = """()=>{for(const c of document.querySelectorAll('canvas')){const all=c.__boxes;if(!all?.length||!c.offsetParent||!c.width||!c.height)continue;
+const end=all[all.length-1].t;if(performance.now()-end<60)continue;const near=all.filter(b=>end-b.t<40);
+const n=c.id?'#'+c.id:'canvas',share=(b,o)=>Math.max(0,Math.min(b.x+b.w,o.x+o.w)-Math.max(b.x,o.x))*Math.max(0,Math.min(b.y+b.h,o.y+o.h)-Math.max(b.y,o.y))/(b.w*b.h);
+const xs=new Set(near.map(b=>Math.round(b.x))).size,ys=new Set(near.map(b=>Math.round(b.y))).size;
+// Rows and columns of boxes, not stars that lie anywhere.
+if(near.length>=12&&xs>2&&ys>2&&near.length>=xs*ys*.6){const mid=k=>near.map(b=>b[k]).sort((a,b)=>a-b)[near.length>>1],w=mid('w'),h=mid('h');
+const wide=Math.max(...near.map(b=>b.x+b.w))-Math.min(...near.map(b=>b.x)),high=Math.max(...near.map(b=>b.y+b.h))-Math.min(...near.map(b=>b.y));
+if(Math.min(w,h)<4||w<h*.6&&wide<c.width*.5||h<w*.6&&high<c.height*.5)return `The boxes in the drawing in ${n} are squeezed: each is only `+
+`${Math.round(w)}x${Math.round(h)}px, and all ${xs} columns together use ${Math.round(wide)} of the ${c.width}px of the canvas. Divide the width of the canvas by the `+
+`number of columns that are really drawn, ${xs}, and its height by ${ys} rows`;
+for(const q of (c.__texts||[]).filter(q=>end-q.t<40&&q.w>0&&q.h>0)){if(share(q,{x:0,y:0,w:c.width,h:c.height})<.6)
+return `The text "${q.s.slice(0,20)}" in the drawing in ${n} lies outside the canvas. Reserve room for the labels and draw them there`;
+if(near.filter(b=>b.n>q.n).reduce((t,b)=>t+share(q,b),0)>.2)return `The text "${q.s.slice(0,20)}" in the drawing in ${n} is covered by boxes. `+
+`Reserve a column or row of its own for the labels and start the boxes after it`}}
+const l=near.filter(b=>b.w>=4&&b.h>=4);if(l.length<12)continue;
+const down=Math.max(...l.map(b=>b.y+b.h))-c.height,side=Math.max(...l.map(b=>b.x+b.w))-c.width;
 if(down>2||side>2)return `The drawing in ${n} is cut off: it is ${Math.ceil(Math.max(down,side))}px too ${down>=side?'high':'wide'} for the `+
 `canvas of ${c.width}x${c.height}. Compute the size of its parts from both the width and the height of the canvas, or make the canvas larger`;
 let bg=[0,0,0],chain=[];for(let e=c;e;e=e.parentElement)chain.unshift(getComputedStyle(e).backgroundColor);
@@ -565,7 +662,7 @@ def try_page(path, spec, shots=None):
         from playwright.sync_api import Error, sync_playwright
     except ImportError:
         return None
-    problems, passed, looks = [], 0, hashlib.sha256()
+    problems, passed, looks, done = [], 0, hashlib.sha256(), {}
     with sync_playwright() as play:
         try:
             browser = play.chromium.launch(headless=True)
@@ -573,6 +670,7 @@ def try_page(path, spec, shots=None):
             return None
         try:
             for check in [dict(name="page load", steps=[]), *spec["checks"]]:
+                done[check["name"]] = 0
                 context = browser.new_context(viewport=dict(width=1100, height=800), accept_downloads=True, offline=True)
                 page, errors = context.new_page(), []
                 page.set_default_timeout(2500)
@@ -586,10 +684,13 @@ def try_page(path, spec, shots=None):
                     for number, step in enumerate(check["steps"], 1):
                         try:
                             act(page, step)
+                            done[check["name"]] = number
                         except AssertionError as exc:
                             still = all(s[0] in PASSIVE for s in check["steps"][:number])
                             failure = (f"{'Content' if still else 'Check'} {check['name']!r}, step {number} "
                                        f"({' '.join(step)}): {exc}")
+                            if step[0] in ("brighter", "darker", "symmetric"):
+                                failure += measured(page, check["steps"])
                             break
                     if label := page.evaluate(CLIPPED):
                         # Overflowing text can cover the button of another row.
@@ -628,6 +729,8 @@ def try_page(path, spec, shots=None):
                             page.screenshot(path=str(shots / "mobile.png"), full_page=True)
                     elif not failure and not errors:
                         # The steps filled the page. Look at it on phones too, not only when it is empty.
+                        page.wait_for_timeout(80)
+                        fault = page.evaluate(DRAWING)
                         for width in (380, 430):
                             page.set_viewport_size(dict(width=width, height=780))
                             page.wait_for_timeout(100)
@@ -643,7 +746,7 @@ def try_page(path, spec, shots=None):
                                            "Put a gap between them")
                             if failure:
                                 break
-                        if not failure and (fault := page.evaluate(DRAWING)):
+                        if not failure and (fault := fault or page.evaluate(DRAWING)):
                             also.append(fault)
                         del errors[:]
                 except Error as exc:
@@ -663,7 +766,7 @@ def try_page(path, spec, shots=None):
                 context.close()
         finally:
             browser.close()
-    return dict(passed=passed, total=1 + len(spec["checks"]), problems=problems, looks=looks.hexdigest())
+    return dict(passed=passed, total=1 + len(spec["checks"]), problems=problems, looks=looks.hexdigest(), steps=done)
 
 
 def evaluate(folder, spec, parts):
@@ -686,6 +789,17 @@ def evaluate(folder, spec, parts):
 def room(prompt, wanted):
     """Tokens left for the reply. Code has about three characters per token."""
     return max(1200, min(wanted, CONTEXT - len(prompt) // 3 - 300))
+
+
+def score(report):
+    """A check that now fails at a later step is progress too."""
+    return report["browser"], report["passed"], -len(report["problems"]), sum(report.get("steps", {}).values())
+
+
+def lost(before, after):
+    """Checks that got less far than before."""
+    now = after.get("steps", {})
+    return [name for name, count in before.get("steps", {}).items() if now and now.get(name, 0) < count]
 
 
 class Builder:
@@ -771,7 +885,8 @@ class Builder:
                 continue
             trial = dict(parts, **{part: value})
             result = evaluate(self.folder, spec, trial)
-            worse = [p for p in result["problems"] if p not in base["problems"]]
+            known = [*map(core, base["problems"])]
+            worse = [p for p in result["problems"] if core(p) not in known]
             # A fault from before the request does not block an improvement.
             if not worse and len(result["problems"]) <= len(base["problems"]):
                 same = (part == "style" and result.get("looks") and result["looks"] == base.get("looks")
@@ -789,7 +904,7 @@ class Builder:
                 self.state["report"] = result
                 self.save()
                 return shown, result, ""
-            self.say(f"Web · {result['passed']}/{result['total']} · " + (worse or result["problems"])[0])
+            self.say(f"Web · {result['passed']}/{result['total']} · " + core((worse or result["problems"])[0]))
             note = "\n\nYour last answer caused this problem: " + (worse or result["problems"])[0]
         return shown, base, note.strip()
 
@@ -812,7 +927,7 @@ class Builder:
         report = self.polish(evaluate(self.folder, spec, parts))
         tried = ""
         while report["problems"] and self.state["repairs"] < REPAIRS:
-            self.say(f"Web · {report['passed']}/{report['total']} · " + report["problems"][0])
+            self.say(f"Web · {report['passed']}/{report['total']} · " + core(report["problems"][0]))
             self.state["repairs"] += 1
             retry = self.state["repairs"]
             trial = dict(parts)
@@ -832,18 +947,37 @@ class Builder:
                     # The script may fill this element. Try the script next.
                     self.state.setdefault("stuck", []).append("content:" + part)
             else:
-                reply = self.call("repair", repair_prompt(spec, parts["markup"], parts["script"], report["problems"][:4], tried),
-                                  1600, retry)
+                about = subject(report["problems"][0])
+                count = self.state.setdefault("attempts", {}).get(about, 0)
+                self.state["attempts"][about] = count + 1
+                names = suspects(parts["script"], report["problems"][0]) if self.state.get("again") or count % 3 == 2 else []
+                self.state["again"] = False
+                if names:
+                    self.say("Web · the same method failed again, asking for another one · " + ", ".join(names))
+                    prompt = renewal_prompt(spec, parts["markup"], parts["script"], [p for p in dict.fromkeys(report["problems"])
+                                            if subject(p) == about][:3], names, max(count, 2))
+                    tried = ""
+                else:
+                    prompt = repair_prompt(spec, parts["markup"], parts["script"], [*dict.fromkeys(report["problems"])][:4], tried)
+                reply = self.call("repair", prompt, 1600, retry)
                 trial["script"] = splice(parts["script"], reply)
+                # The same script with another style is another page.
+                mark = hashlib.sha256(re.sub(r"\s+", "", (trial["script"] or "") + parts["markup"] + parts.get("style", "")).encode()).hexdigest()[:16]
+                seen = self.state.setdefault("seen", [])
+                if trial["script"] and mark in seen:
+                    self.say("Web · the model repeated an earlier answer")
+                    self.state["again"], tried = True, ""
+                    self.save()
+                    continue
+                seen.append(mark)
                 if trial["script"] is None or any("syntax" in p for p in report["problems"]) and retry % 2 == 0:
                     trial["script"] = clean_script(self.call("script", script_prompt(spec, parts["markup"])
                         + "\n\nA previous version failed: " + "; ".join(report["problems"][:3]), 3600, retry))
                     rewritten = True
             result = evaluate(self.folder, spec, trial)
-            better = (result["browser"], result["passed"], -len(result["problems"])) >= (
-                report["browser"], report["passed"], -len(report["problems"]))
+            better = score(result) >= score(report) and (result["passed"] > report["passed"] or not lost(report, result))
             code = clean_script(reply)
-            tried = "" if layout or result["problems"] != report["problems"] else "\n".join(
+            tried = "" if layout or [*map(core, result["problems"])] != [*map(core, report["problems"])] else "\n".join(
                 code[a:b] for a, b in blocks(code).values())
             if better:
                 parts.update(trial)
@@ -908,7 +1042,7 @@ class Builder:
             if len(result["problems"]) <= len(report["problems"]) and result["passed"] >= report["passed"]:
                 parts["style"], report = trial["style"], result
             else:
-                self.say("Web · polish rejected · " + result["problems"][0])
+                self.say("Web · polish rejected · " + core(result["problems"][0]))
             self.state["polished"] = True
             self.save()
         return report
