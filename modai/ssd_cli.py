@@ -11,7 +11,8 @@ import shutil
 import subprocess
 import sys
 
-WORKER = "644"
+WORKER = "645"
+LABEL = "6." + WORKER[1:]
 MIN_FREE = 512 << 20
 
 
@@ -55,7 +56,7 @@ def worker():
     from modai.models.expert_trace import runtime
     from modai.models.llamacpp import server_binary
     binary = server_binary(ssd=True)
-    for version in (WORKER, "642", "641", "640", "639"):
+    for version in (WORKER, "644", "642", "641", "640", "639"):
         if binary == str(runtime(version) / "llama-server"):
             return version
     return None
@@ -90,7 +91,8 @@ def project(workspace, contract):
     def git(*args):
         return subprocess.run(["git", "-C", str(workspace), *args], capture_output=True, text=True, timeout=30)
     if not (workspace / contract).is_file():
-        raise ValueError(f"{contract} is missing. Describe the program there and commit it")
+        raise ValueError(f"{contract} is missing. Create it with: modai ssd new"
+                         + ("" if contract == "task.json" else " " + contract))
     if git("ls-files", "--error-unmatch", "--", contract).returncode:
         raise ValueError(f"Commit {contract} first")
     if git("status", "--porcelain").stdout.strip():
@@ -149,10 +151,10 @@ def status(runs, workspace, contract, model, tx):
     add(mac, "Mac", "Apple Silicon" if mac else tx("Apple Silicon Mac gerekir", "Needs an Apple Silicon Mac"))
     found = worker()
     if found == WORKER:
-        add(True, "Worker", "6.44")
+        add(True, "Worker", LABEL)
     elif found:
-        add(None, "Worker", tx(f"6.{found[1:]} çalışır, 6.44 token başına daha hızlı",
-                               f"6.{found[1:]} works, 6.44 is faster per token"), "modai ssd setup")
+        add(None, "Worker", tx(f"6.{found[1:]} çalışır, {LABEL} daha hızlı",
+                               f"6.{found[1:]} works, {LABEL} is faster"), "modai ssd setup")
     else:
         add(False, "Worker", tx("kurulu değil", "not installed"), "modai ssd setup")
     try:
@@ -173,7 +175,9 @@ def status(runs, workspace, contract, model, tx):
         spec = project(workspace, contract)
         add(True, "Project", f"{contract} → {spec['target']}")
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
-        add(False, "Project", str(exc))
+        missing = (workspace / ".git").exists() and not (workspace / contract).exists()
+        add(False, "Project", str(exc), "modai ssd new" + (
+            "" if contract == "task.json" else " " + shlex.quote(contract)) if missing else None)
     waiting = paused(runs, workspace)
     if waiting:
         add(None, "Paused", waiting[0], "modai ssd resume")
@@ -199,10 +203,116 @@ def confirm(question, trusted, tx):
         raise ValueError(tx("Başlatılmadı", "Not started"))
 
 
+def new(workspace, name, tx):
+    """Write a checked contract from a few answers. Never overwrite or commit anything."""
+    import tempfile
+    from modai.quality.cli_acceptance import load_contract
+    from modai.security import secure_atomic_text
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError("modai ssd new asks questions. Run it in a terminal")
+    if not (workspace / ".git").exists():
+        raise ValueError("Open the root folder of a Git project")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*\.json", name):
+        raise ValueError("Use a simple file name such as task.json")
+    path = workspace / name
+    if path.exists() or path.is_symlink():
+        raise ValueError(f"{name} already exists. Choose another name: modai ssd new other.json")
+
+    def validated(spec):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / name).write_text(json.dumps(spec), encoding="utf-8")
+            return load_contract(Path(folder), name)
+    print(tx("Tek dosyalık bir komut satırı programı tarif et. Vazgeçmek için Ctrl-C.\n",
+             "Describe a single-file command line program. Press Ctrl-C to cancel.\n"))
+    target = input(tx("Dosya adı (örnek: histogram.py) · ", "File name (example: histogram.py) · ")).strip()
+    if not target.endswith(".py"):
+        target += ".py"
+    if (workspace / target).exists():
+        raise ValueError(f"{target} already exists. MODAI only writes a new file here")
+    task = input(tx("Ne yapsın? · ", "What should it do? · ")).strip()
+    print(tx("\nEn az iki örnek ver. Boşluklu argümanı tırnağa al. Çok satırlı çıktıda \\n yaz.\n"
+             "Bitirmek için argüman satırına . yaz.",
+             "\nGive at least two examples. Quote an argument that contains spaces. Write \\n for a new line.\n"
+             "Enter . as the arguments to finish."))
+    rows = []
+    while len(rows) < 32:
+        line = input(tx(f"\nÖrnek {len(rows) + 1} · argümanlar · ", f"\nExample {len(rows) + 1} · arguments · "))
+        if line.strip() == ".":
+            if len(rows) >= 2:
+                break
+            print(tx("En az iki örnek gerekli.", "At least two examples are needed."))
+            continue
+        try:
+            row = dict(args=shlex.split(line))
+        except ValueError:
+            print(tx("Tırnaklar kapanmamış. Yeniden yaz.", "Unclosed quote. Try again."))
+            continue
+        if any(row["args"] == r["args"] for r in rows):
+            print(tx("Bu örnek zaten var.", "This example already exists."))
+            continue
+        row["output"] = input(tx("  beklenen çıktı · ", "  expected output · ")).replace("\\n", "\n")
+        code = input(tx("  çıkış kodu [0] · ", "  exit code [0] · ")).strip() or "0"
+        if not code.isdecimal() or int(code) > 125:
+            print(tx("0 ile 125 arasında bir sayı yaz. Örneği yeniden gir.",
+                     "Use a number from 0 to 125. Enter the example again."))
+            continue
+        rows.append(dict(row, exit=int(code)))
+    spec = validated(dict(kind="argv", target=target, task=task, examples=rows))
+    secure_atomic_text(path, json.dumps(spec, ensure_ascii=False, indent=2) + "\n")
+    path.chmod(0o644)
+    extra = "" if name == "task.json" else " " + name
+    print(tx(f"\nKaydedildi · {name}\nSıradaki adım · git add {name} && git commit -m \"Add {target} task\""
+             f" && modai ssd run{extra}",
+             f"\nSaved · {name}\nNext · git add {name} && git commit -m \"Add {target} task\""
+             f" && modai ssd run{extra}"))
+    return 0
+
+
+def apply(runs, workspace, yes, tx):
+    """Show the last verified patch of this project and apply it after confirmation."""
+    import hashlib
+    from modai.models.expert_trace import read
+    found = next(((n, s) for n, s in receipts(runs, workspace) if s["status"] == "completed"), None)
+    if found is None:
+        raise ValueError(tx("Bu projede doğrulanmış yama yok. Başlat: modai ssd run",
+                            "No verified patch in this project. Start with: modai ssd run"))
+    name, state = found
+    delivery, path = state.get("delivery") or {}, runs / name / "changes.patch"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("The verified patch file is missing")
+    body = path.read_bytes()
+    if delivery.get("verdict") != "PASS" or hashlib.sha256(body).hexdigest() != delivery.get("sha256"):
+        raise ValueError("The patch changed after verification. Nothing was applied")
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(workspace), *args], input=body, capture_output=True, timeout=60)
+    if git("apply", "--check", "-").returncode:
+        if git("apply", "--check", "--reverse", "-").returncode == 0:
+            print(tx("Bu yama zaten uygulanmış.", "This patch is already applied."))
+            return 0
+        raise ValueError("The patch no longer fits the project files. Nothing was applied")
+    # The program text comes from a model. Do not let it control the terminal.
+    print("".join(c if c.isprintable() or c in "\n\t" else "?" for c in body.decode("utf-8", "replace")))
+    counts = (delivery.get("pytest_counts") or {}).get("passed")
+    print(f"{name} · " + tx("doğrulandı", "verified") + (f" · {counts} " + tx("test geçti", "tests passed") if counts else ""))
+    head = git("rev-parse", "HEAD").stdout.decode().strip()
+    if head != state.get("base_commit"):
+        print(tx("Dikkat: Yama daha eski bir commit üzerinde doğrulandı. Uyguladıktan sonra testleri çalıştır.",
+                 "Note: The patch was verified on an earlier commit. Run your tests after applying it."))
+    if not yes:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise ValueError("Add --yes to apply the patch")
+        confirm(tx("Projeye uygulansın mı?", "Apply it to the project?"), False, tx)
+    if git("apply", "-").returncode:
+        raise ValueError("Git could not apply the patch")
+    print(tx("Uygulandı. Commit sana kaldı.", "Applied. The commit is up to you."))
+    return 0
+
+
 def setup(tx, yes):
     from modai.models.expert_trace import runtime
     if worker() == WORKER:
-        print("Worker · 6.44 · " + tx("hazır", "ready"))
+        print(f"Worker · {LABEL} · " + tx("hazır", "ready"))
         return 0
     if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
         raise ValueError("The worker needs an Apple Silicon Mac")
@@ -237,6 +347,12 @@ def main(argv, *, workspace, runs, run_main, language="en"):
     start = actions.add_parser("run", help=tx("Görevi başlat", "Start a task"))
     again = actions.add_parser("resume", help=tx("Duraklayan son görevi sürdür", "Continue the last paused task"))
     build = actions.add_parser("setup", help=tx("SSD çalıştırıcısını kur", "Build the SSD worker"))
+    create = actions.add_parser("new", help=tx("Sorularla yeni görev dosyası hazırla",
+                                               "Prepare a task file by answering questions"))
+    create.add_argument("contract", nargs="?", default="task.json")
+    use = actions.add_parser("apply", help=tx("Doğrulanmış son yamayı göster ve uygula",
+                                              "Show and apply the last verified patch"))
+    use.add_argument("--yes", action="store_true", help=tx("Sormadan uygula", "Apply without asking"))
     build.add_argument("--yes", action="store_true", help=tx("Sormadan kur", "Build without asking"))
     for command in (check, start):
         command.add_argument("contract", nargs="?", default="task.json")
@@ -255,6 +371,10 @@ def main(argv, *, workspace, runs, run_main, language="en"):
             return status(runs, workspace, getattr(args, "contract", "task.json"), getattr(args, "model", None), tx)
         if args.action == "setup":
             return setup(tx, args.yes)
+        if args.action == "new":
+            return new(workspace, args.contract, tx)
+        if args.action == "apply":
+            return apply(runs, workspace, args.yes, tx)
         prior = None
         if args.action == "resume":
             found = paused(runs, workspace)
@@ -273,8 +393,8 @@ def main(argv, *, workspace, runs, run_main, language="en"):
         print(f"MODAI SSD · {Path(model).name} · {contract} → {spec['target']}"
               + (f" · {prior}" if prior else ""), flush=True)
         if current != WORKER:
-            print(tx("Daha hızlı 6.44 çalıştırıcısı var · modai ssd setup",
-                     "A faster 6.44 worker is available · modai ssd setup"), flush=True)
+            print(tx(f"Daha hızlı {LABEL} çalıştırıcısı var · modai ssd setup",
+                     f"A faster {LABEL} worker is available · modai ssd setup"), flush=True)
         confirm(tx("MODAI bu projenin testlerini yalıtılmış bir kopyada çalıştıracak. Projeye güveniyor musun?",
                    "MODAI will run this project's tests in an isolated copy. Do you trust this project?"),
                 args.trust_project_commands, tx)
@@ -298,7 +418,15 @@ def main(argv, *, workspace, runs, run_main, language="en"):
         if code and latest and latest[0] > before and paused(runs, workspace):
             print(tx("İlerleme kaydedildi. Mac sakinleşince sürdür · modai ssd resume",
                      "Progress is saved. Continue when the Mac is quieter · modai ssd resume"), flush=True)
+        if not code:
+            print(tx("Yamayı gör ve uygula · modai ssd apply", "See and apply the patch · modai ssd apply"), flush=True)
         return code
+    except KeyboardInterrupt:
+        print(tx("\nVazgeçildi.", "\nCancelled."))
+        return 130
+    except EOFError:
+        print(tx("\nVazgeçildi.", "\nCancelled."))
+        return 1
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
         print(f"MODAI SSD · {exc}", file=sys.stderr)
         return 1

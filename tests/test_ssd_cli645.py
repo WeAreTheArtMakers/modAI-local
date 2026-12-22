@@ -27,7 +27,7 @@ def lab(tmp_path, monkeypatch):
     for cmd in (["init", "-q"], ["add", "."],
                 ["-c", "user.name=T", "-c", "user.email=t@example.org", "commit", "-qm", "x"]):
         subprocess.run(["git", *cmd], cwd=root, check=True)
-    monkeypatch.setattr(ssd_cli, "worker", lambda: "644")
+    monkeypatch.setattr(ssd_cli, "worker", lambda: ssd_cli.WORKER)
     return root.resolve(), runs, model
 
 
@@ -124,7 +124,12 @@ def test_status_names_the_next_step_and_starts_nothing(lab, monkeypatch, capsys)
     monkeypatch.setattr(ssd_cli, "worker", lambda: "642")
     assert call(lab, "status", "--model", str(lab[2]))[0] == 0
     out = capsys.readouterr().out
-    assert "6.44 is faster" in out and out.rstrip().endswith("modai ssd run")
+    assert "6.45 is faster" in out and out.rstrip().endswith("modai ssd run")
+
+
+def test_status_suggests_new_for_a_project_without_a_task(lab, capsys):
+    call(lab, "status", "other.json", "--model", str(lab[2]))
+    assert "modai ssd new other.json" in capsys.readouterr().out.splitlines()[-1]
 
 
 def test_setup_never_downloads_without_consent(lab, monkeypatch, capsys):
@@ -160,6 +165,66 @@ def test_failing_project_tests_stop_the_run_before_the_model(lab, capsys):
     assert len(call(lab, "run", "--model", str(model), "--trust-project-commands")[1]) == 1
     commit("import time\n\n\ndef test_slow():\n    time.sleep(30)\n")
     assert ssd_cli.baseline_failures(root, "app.py", seconds=2) is None
+
+
+def answers(monkeypatch, *lines):
+    monkeypatch.setattr(ssd_cli.sys, "stdin", type("T", (), dict(isatty=lambda self: True))())
+    monkeypatch.setattr(ssd_cli.sys.stdout, "isatty", lambda: True, raising=False)
+    rest = iter(lines)
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(rest))
+
+
+def test_new_writes_a_valid_contract_and_never_overwrites(lab, monkeypatch, capsys):
+    from modai.quality.cli_acceptance import load_contract
+    root = lab[0]
+    answers(monkeypatch, "join", "Join the arguments with a line break.", ".", "'New York' x", "New York\\nx", "",
+            '"open', "'New York' x", "a", "a", "200", "a", "a", "", "", "none", "3", ".")
+    assert call(lab, "new", "join.json")[0] == 0
+    spec = load_contract(root, "join.json")
+    assert spec["target"] == "join.py"
+    assert spec["examples"] == [dict(args=["New York", "x"], output="New York\nx", exit=0),
+                                dict(args=["a"], output="a", exit=0), dict(args=[], output="none", exit=3)]
+    assert "modai ssd run join.json" in capsys.readouterr().out
+    before = (root / "join.json").read_bytes()
+    assert call(lab, "new", "join.json")[0] == 1 and (root / "join.json").read_bytes() == before
+    assert call(lab, "new", "../out.json")[0] == 1 and not (root.parent / "out.json").exists()
+
+
+def test_cancelled_questions_leave_no_file(lab, monkeypatch):
+    answers(monkeypatch, "join.py", "Join.")
+    monkeypatch.setattr("builtins.input", lambda prompt="": (_ for _ in ()).throw(KeyboardInterrupt))
+    assert call(lab, "new", "join.json")[0] == 130
+    assert not (lab[0] / "join.json").exists()
+
+
+@pytest.fixture
+def verified(lab):
+    import hashlib
+    root, runs, model = lab
+    patch = (b"diff --git a/app.py b/app.py\nnew file mode 100644\n--- /dev/null\n+++ b/app.py\n"
+             b"@@ -0,0 +1 @@\n+print('\x1b[2J')\n")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    receipt(runs, "20260101-000000-000001", root, model, "completed", base_commit=head,
+            delivery=dict(verdict="PASS", sha256=hashlib.sha256(patch).hexdigest(), pytest_counts=dict(passed=7)))
+    file = runs / "20260101-000000-000001" / "changes.patch"
+    file.write_bytes(patch)
+    return lab, file
+
+
+def test_apply_needs_consent_and_hides_control_characters(verified, capsys):
+    lab, _ = verified
+    assert call(lab, "apply")[0] == 1 and not (lab[0] / "app.py").exists()
+    assert call(lab, "apply", "--yes")[0] == 0 and (lab[0] / "app.py").is_file()
+    assert "\x1b" not in capsys.readouterr().out
+    assert call(lab, "apply", "--yes")[0] == 0
+    assert "already applied" in capsys.readouterr().out
+
+
+def test_apply_refuses_a_changed_patch(verified, capsys):
+    lab, file = verified
+    file.write_bytes(file.read_bytes().replace(b"2J", b"3J"))
+    assert call(lab, "apply", "--yes")[0] == 1 and not (lab[0] / "app.py").exists()
+    assert "changed after verification" in capsys.readouterr().err
 
 
 def test_main_dispatches_the_short_command(lab, monkeypatch):

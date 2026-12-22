@@ -39,12 +39,15 @@ Running a model from the SSD used to need about 15 options. Now MODAI checks the
 ```bash
 modai ssd            # what is ready, what is missing, and the next step
 modai ssd setup      # build the Apple Silicon worker once, after you confirm
+modai ssd new        # describe a program by answering a few questions
 modai ssd run        # start the task described in task.json
+modai ssd apply      # show the verified patch and apply it after you confirm
 modai ssd resume     # continue the last paused task of this project
 ```
 
+- **Faster prompts.** Later prompts in the same worker, such as a second attempt, are read about four times faster than with 6.44. An 18-token prompt takes about 2 s instead of 12 s or more. This needs the new worker. `modai ssd setup` builds it.
 - **Project tests first.** MODAI tries the project tests in a clean copy before it loads the model. If they already fail, it names them and stops, so no weights are read for a task that cannot be delivered. Tests for the program that is about to be written may fail at this point.
-- **Clear endings.** A finished task prints the `git apply` command. A failed one names the test. After Ctrl-C or memory pressure, `modai ssd resume` finds the run by itself.
+- **Clear endings.** `modai ssd apply` checks that the patch is the verified one, shows it and asks before it changes your project. A failed one names the test. After Ctrl-C or memory pressure, `modai ssd resume` finds the run by itself.
 - **Your consent stays explicit.** MODAI asks before it runs project tests or downloads build files. Scripts add `--trust-project-commands` or `--yes`.
 
 `run` and `resume` use the same offline options as the [measured command](#modai-642--keep-verified-work-across-git-commits), which still works. The model is the last one that delivered, or your only SSD alias. Otherwise choose it with `--model @NAME`. [Details and limits](docs/experiments/ssd645.md)
@@ -1886,12 +1889,15 @@ Modeli SSD’den çalıştırmak eskiden yaklaşık 15 seçenek istiyordu. Artı
 ```bash
 modai ssd            # hazır olan, eksik olan ve sıradaki adım
 modai ssd setup      # Apple Silicon çalıştırıcısını onayınla bir kez kur
+modai ssd new        # birkaç soruyla programı tarif et
 modai ssd run        # task.json dosyasındaki görevi başlat
+modai ssd apply      # doğrulanmış yamayı gör, onaylayınca uygula
 modai ssd resume     # bu projede duraklayan son görevi sürdür
 ```
 
+- **Daha hızlı istem.** Aynı çalıştırıcıdaki sonraki istemler, örneğin ikinci deneme, 6.44’e göre yaklaşık dört kat hızlı okunuyor. 18 tokenlık istem en az 12 sn yerine yaklaşık 2 sn sürüyor. Bunun için yeni çalıştırıcı gerekir. `modai ssd setup` kurar.
 - **Önce proje testleri.** MODAI modeli yüklemeden önce proje testlerini temiz bir kopyada dener. Zaten başarısızlarsa adlarını yazar ve durur. Yazılacak programın kendi testleri bu aşamada başarısız olabilir.
-- **Anlaşılır sonuç.** Biten görev `git apply` komutunu, başarısız görev testin adını yazar. Ctrl-C veya bellek baskısından sonra `modai ssd resume` görevi kendisi bulur.
+- **Anlaşılır sonuç.** `modai ssd apply` yamanın doğrulanan yama olduğunu denetler, gösterir ve projeyi değiştirmeden önce sorar. Başarısız görev testin adını yazar. Ctrl-C veya bellek baskısından sonra `modai ssd resume` görevi kendisi bulur.
 - **Onay sende.** Proje testlerini çalıştırmadan ve derleme dosyalarını indirmeden önce sorar. Betiklerde `--trust-project-commands` veya `--yes` ekle.
 
 Model olarak son başarılı teslimdeki veya tek SSD takma adı kullanılır. Diğer durumda `--model @AD` ile seç. [Ayrıntılar ve sınırlar](docs/experiments/ssd645.md)

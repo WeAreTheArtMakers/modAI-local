@@ -10,7 +10,7 @@ from test_metal_auto import Trial, project, receipts  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("version,direct,expected", [("644", True, "1"), ("644", False, None), ("642", True, None)])
+@pytest.mark.parametrize("version,direct,expected", [("645", True, "1"), ("644", True, "1"), ("644", False, None), ("642", True, None)])
 def test_only_the_new_worker_receives_direct_bank_writes(tmp_path, monkeypatch, version, direct, expected):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("MODAI_LLAMA_SERVER", raising=False)
@@ -37,13 +37,15 @@ def test_only_the_new_worker_receives_direct_bank_writes(tmp_path, monkeypatch, 
         client.start(1024)
     assert seen["binary"] == str(server.resolve())
     assert seen.get("MODAI_DIRECT_BANK") == expected
+    # Only the worker measured with small GPU blocks receives that setting.
+    assert seen.get("GGML_OP_OFFLOAD_MIN_BATCH") == ("2" if version == "645" else None)
     assert seen["MODAI_HOST_TIER"] == "1" and seen["MODAI_MOE_GRAPH"] == "1"
 
 
 def test_new_worker_is_preferred_with_its_replay_tool(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("MODAI_LLAMA_SERVER", raising=False)
-    for version in ("642", "644"):
+    for version in ("642", "644", "645"):
         folder = expert_trace.runtime(version)
         folder.mkdir(parents=True)
         for name in ("llama-server", "modai-expert-replay"):
@@ -65,6 +67,9 @@ def test_only_the_synchronized_caller_may_write_in_place():
     assert "idle ? shared_bank(r.dst, r.offs + done) : nullptr" in patch
     assert "bool idle = false" in patch
     assert patch.count("uploads, true)") == 1
+    # The second caller waits for the GPU before it may write in place.
+    second = patch.index("ggml_backend_synchronize(backend);\n        }\n        pimpl->reader->upload")
+    assert patch.index("const bool direct = moe_cache_reader::direct_bank();") < second
 
 
 def test_a_repaired_success_is_not_remembered_as_a_failure(project):

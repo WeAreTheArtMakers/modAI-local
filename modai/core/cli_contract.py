@@ -282,10 +282,10 @@ def execute(args, runs, session, *, prior=None):
             from modai.models.expert_trace import runtime
             binary = server_binary(ssd=True)
             if not companion().is_file() or binary not in {
-                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642", "644")
+                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642", "644", "645")
                 if (runtime(v) / "modai-expert-replay").is_file()
             }:
-                raise ValueError("Build the 6.44 predictive worker before using --expert-trace")
+                raise ValueError("Build the 6.45 predictive worker before using --expert-trace")
             session.client.trace_run = run
         if saved is None and getattr(args, "persist_kv", False):
             from modai.models.slot_checkpoint import PromptSlot

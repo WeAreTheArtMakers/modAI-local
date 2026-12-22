@@ -42,7 +42,7 @@ def instrument(path):
         # Write a completed read into the shared bank from the reader thread. Only
         # copy() may do this: it has just synchronized the backend, so no GPU work
         # uses the bank until the next command buffer is committed. The other
-        # caller, flush_uploads(), gives no such guarantee and keeps the transfer.
+        # caller, flush_uploads(), has to wait for the GPU itself first.
         ("        size_t          n;      // bytes uploaded\n", """        size_t          n;      // bytes uploaded
         uint8_t       * bank = nullptr; // CPU address of dst in shared memory, nullptr to use a transfer
 """),
@@ -58,6 +58,14 @@ def instrument(path):
         ("    void upload(ggml_backend_t backend, const std::vector<range> & ranges) {",
          "    void upload(ggml_backend_t backend, const std::vector<range> & ranges, bool idle = false) {"),
         ("            reader->upload(backend, uploads);\n", "            reader->upload(backend, uploads, true);\n"),
+        # A prompt block computes whole layers on the GPU. Its tensors live in the
+        # compute buffer, which earlier commands may still use.
+        ("        pimpl->reader->upload(backend, pimpl->uploads);\n", """        const bool direct = moe_cache_reader::direct_bank();
+        if (direct) {
+            ggml_backend_synchronize(backend);
+        }
+        pimpl->reader->upload(backend, pimpl->uploads, direct);
+"""),
         ("            if (p.buf != nullptr && state[i] == 1) {", """            if (p.bank != nullptr && p.buf != nullptr && state[i] == 1) {
                 bytes += p.n; // already in place
             } else if (p.buf != nullptr && state[i] == 1) {"""),
