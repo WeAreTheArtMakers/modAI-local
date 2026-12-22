@@ -6008,6 +6008,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     if command[:1] == ["storage"]:
         from modai.models.storage import main as storage
         return storage(command[1:])
+    if command[:1] == ["ssd"]:
+        from modai.ssd_cli import main as ssd
+        return ssd(command[1:], workspace=argv[1] if argv[:1] == ["--workspace"] else Path.cwd(),
+                   runs=RUNS, run_main=lambda full: main(full, on_run=on_run),
+                   language=load_settings().language)
     if command[:2] == ["lab", "batch"]:
         from modai.core.repair_cli import batch
         return batch(command[2:], main)

@@ -32,6 +32,23 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.45 · One short command for SSD models
+
+Running a model from the SSD used to need about 15 options. Now MODAI checks the setup, starts the task, shows live progress and continues after an interruption.
+
+```bash
+modai ssd            # what is ready, what is missing, and the next step
+modai ssd setup      # build the Apple Silicon worker once, after you confirm
+modai ssd run        # start the task described in task.json
+modai ssd resume     # continue the last paused task of this project
+```
+
+- **Project tests first.** MODAI tries the project tests in a clean copy before it loads the model. If they already fail, it names them and stops, so no weights are read for a task that cannot be delivered. Tests for the program that is about to be written may fail at this point.
+- **Clear endings.** A finished task prints the `git apply` command. A failed one names the test. After Ctrl-C or memory pressure, `modai ssd resume` finds the run by itself.
+- **Your consent stays explicit.** MODAI asks before it runs project tests or downloads build files. Scripts add `--trust-project-commands` or `--yes`.
+
+`run` and `resume` use the same offline options as the [measured command](#modai-642--keep-verified-work-across-git-commits), which still works. The model is the last one that delivered, or your only SSD alias. Otherwise choose it with `--model @NAME`. [Details and limits](docs/experiments/ssd645.md)
+
 ## MODAI 6.44 · Faster answers from the SSD
 
 [Download 6.44 for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.44.0) · [Method and limits](docs/experiments/direct644.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.44.0/results.json)
@@ -1861,6 +1878,23 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.45 · SSD modelleri için tek kısa komut
+
+Modeli SSD’den çalıştırmak eskiden yaklaşık 15 seçenek istiyordu. Artık MODAI kurulumu denetliyor, görevi başlatıyor, canlı ilerleme gösteriyor ve kesintiden sonra sürdürüyor.
+
+```bash
+modai ssd            # hazır olan, eksik olan ve sıradaki adım
+modai ssd setup      # Apple Silicon çalıştırıcısını onayınla bir kez kur
+modai ssd run        # task.json dosyasındaki görevi başlat
+modai ssd resume     # bu projede duraklayan son görevi sürdür
+```
+
+- **Önce proje testleri.** MODAI modeli yüklemeden önce proje testlerini temiz bir kopyada dener. Zaten başarısızlarsa adlarını yazar ve durur. Yazılacak programın kendi testleri bu aşamada başarısız olabilir.
+- **Anlaşılır sonuç.** Biten görev `git apply` komutunu, başarısız görev testin adını yazar. Ctrl-C veya bellek baskısından sonra `modai ssd resume` görevi kendisi bulur.
+- **Onay sende.** Proje testlerini çalıştırmadan ve derleme dosyalarını indirmeden önce sorar. Betiklerde `--trust-project-commands` veya `--yes` ekle.
+
+Model olarak son başarılı teslimdeki veya tek SSD takma adı kullanılır. Diğer durumda `--model @AD` ile seç. [Ayrıntılar ve sınırlar](docs/experiments/ssd645.md)
 
 ### 6.44 · SSD’den daha hızlı yanıt
 

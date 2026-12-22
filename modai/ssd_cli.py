@@ -1,0 +1,304 @@
+"""Short commands for the offline SSD workflow. They only expand to the documented options."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+WORKER = "644"
+MIN_FREE = 512 << 20
+
+
+def options(contract, model, *, resume=None):
+    """The same options as the measured command. Trust is confirmed before this point."""
+    base = ["--auto-mode", "--cli-contract", contract, "--gguf", model, "--metal", "--ssd",
+            "--predictive-cache", "--expert-cache-mib", "auto", "--expert-trace", "--io-budget-gib", "256",
+            "--num-ctx", "1024", "--low-memory", "--allow-write", "--trust-project-commands",
+            "--no-internet", "--model-timeout", "600", "--cycles", "2"]
+    return [*base, *(["--resume", resume] if resume else [])]
+
+
+def receipts(runs, workspace=None):
+    """Recent CLI contract runs, newest first. Damaged receipts are skipped."""
+    from modai.models.expert_trace import read
+    for folder in sorted(runs.glob("*"), reverse=True)[:250]:
+        if folder.is_symlink():
+            continue
+        try:
+            state = json.loads(read(folder / "state.json", 2_000_000))
+            if (state["engine"] == "cli-contract" and state["model"].startswith("llamacpp:")
+                    and state["offline"] is True and isinstance(state["status"], str)
+                    and (workspace is None or state["workspace"] == str(workspace))):
+                yield folder.name, state
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+
+
+def paused(runs, workspace):
+    """The latest run of this project, if it can continue."""
+    for name, state in receipts(runs, workspace):
+        if state["status"] == "running":
+            continue
+        ready = state["status"] == "paused" and state.get("checkpoint") and state.get("cli_spec_name")
+        return (name, state) if ready else None
+    return None
+
+
+def worker():
+    """Installed predictive worker: current, older or missing."""
+    from modai.models.expert_trace import runtime
+    from modai.models.llamacpp import server_binary
+    binary = server_binary(ssd=True)
+    for version in (WORKER, "642", "641", "640", "639"):
+        if binary == str(runtime(version) / "llama-server"):
+            return version
+    return None
+
+
+def choose_model(name, runs):
+    """An explicit name wins, then the last delivered model, then a single eligible alias."""
+    from modai.models import library
+    from modai.models.storage import model_path
+    if name:
+        path = Path(name).expanduser()
+        return str(path.resolve()) if path.is_file() else model_path(name)
+    for _, state in receipts(runs):
+        path = Path(state["model"].removeprefix("llamacpp:"))
+        if state["status"] == "completed" and path.is_file():
+            return str(path)
+    aliases = library.read().get("aliases", {})
+    usable = {k: v for k, v in aliases.items() if Path(v).is_file() and library.ssd_candidate(Path(v))}
+    if len(set(usable.values())) == 1:
+        return next(iter(usable.values()))
+    if usable:
+        raise ValueError("Choose a model: " + ", ".join(f"--model @{k}" for k in sorted(usable)))
+    raise ValueError("No SSD model found. Run: modai storage pin /path/to/model.gguf --as deepseek-agent")
+
+
+def project(workspace, contract):
+    """Return the parsed contract. Explain the first problem in plain words."""
+    from modai.quality.cli_acceptance import load_contract
+    if not (workspace / ".git").exists():
+        raise ValueError("Open the root folder of a Git project")
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(workspace), *args], capture_output=True, text=True, timeout=30)
+    if not (workspace / contract).is_file():
+        raise ValueError(f"{contract} is missing. Describe the program there and commit it")
+    if git("ls-files", "--error-unmatch", "--", contract).returncode:
+        raise ValueError(f"Commit {contract} first")
+    if git("status", "--porcelain").stdout.strip():
+        raise ValueError("Commit or set aside your pending edits first")
+    return load_contract(workspace, contract)
+
+
+def baseline_failures(workspace, target, seconds=90):
+    """Run the project tests once in a clean copy, before any weights are read.
+
+    Returns unrelated failing tests, or None if there is no quick answer. A test
+    file that names the requested program is expected to fail until it exists.
+    A slow or unusual suite never blocks a task. The delivery check is unchanged.
+    """
+    from contextvars import copy_context
+    import tempfile
+    from modai.orchestration.durable import isolated_copy
+    from modai.quality.delivery import CodingTools, discover_commands
+    from modai.tools.policy import Capabilities, ToolPolicy
+    from runtime_context import set_workspace
+
+    def check():
+        with tempfile.TemporaryDirectory(prefix="modai-baseline-") as tmp:
+            folder = Path(tmp).resolve()
+            root = isolated_copy(workspace, folder, {})
+            set_workspace(root)
+            command = [sys.executable, "-m", "pytest", "-q"]
+            if command not in [args for _, args in discover_commands(root, full=True)]:
+                return None
+            runner = CodingTools(root, ToolPolicy(Capabilities()), folder / "checks", privacy_profile="guarded")
+            try:
+                result = runner.bash(command, seconds, clean_env=True)
+            except subprocess.TimeoutExpired:
+                return None
+            if result.get("exit_code") != 1:
+                return [] if result.get("exit_code") == 0 else None
+            nodes = dict.fromkeys(re.findall(r"^(?:FAILED|ERROR) ([\w./-]+\.py(?:::\w+)*)",
+                                             result.get("output", ""), re.M))
+            unrelated = []
+            for node in nodes:
+                path = (root / node.split("::")[0]).resolve()
+                if not path.is_relative_to(root) or not path.is_file():
+                    return None
+                if not re.search(rf"\b{re.escape(Path(target).stem)}\b", path.read_text(errors="replace")):
+                    unrelated.append(node)
+            return unrelated if nodes else None
+    return copy_context().run(check)
+
+
+def status(runs, workspace, contract, model, tx):
+    rows = []
+
+    def add(ok, name, detail, step=None):
+        rows.append((ok, name, detail, step))
+    mac = (platform.system(), platform.machine()) == ("Darwin", "arm64")
+    add(mac, "Mac", "Apple Silicon" if mac else tx("Apple Silicon Mac gerekir", "Needs an Apple Silicon Mac"))
+    found = worker()
+    if found == WORKER:
+        add(True, "Worker", "6.44")
+    elif found:
+        add(None, "Worker", tx(f"6.{found[1:]} çalışır, 6.44 token başına daha hızlı",
+                               f"6.{found[1:]} works, 6.44 is faster per token"), "modai ssd setup")
+    else:
+        add(False, "Worker", tx("kurulu değil", "not installed"), "modai ssd setup")
+    try:
+        path = Path(choose_model(model, runs))
+        add(True, "Model", f"{path.name} · {path.stat().st_size / 1e9:.1f} GB")
+    except (OSError, ValueError, RuntimeError) as exc:
+        add(False, "Model", str(exc))
+    free = shutil.disk_usage(Path.home()).free
+    add(free >= MIN_FREE, "Disk", tx(f"{free / 1e9:.0f} GB boş", f"{free / 1e9:.0f} GB free"))
+    if mac:
+        from modai.orchestration.scheduler import mac_resource_snapshot, memory_pressure
+        snap = mac_resource_snapshot(sample_swap=True)
+        busy = memory_pressure(snap)
+        note = tx(" · yoğun, MODAI sakin bir an bekler", " · busy, MODAI waits for a quiet moment") if busy else ""
+        share = "?" if snap.free_percent is None else snap.free_percent
+        add(None if busy else True, "Memory", tx(f"%{share} kullanılabilir", f"{share}% available") + note)
+    try:
+        spec = project(workspace, contract)
+        add(True, "Project", f"{contract} → {spec['target']}")
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+        add(False, "Project", str(exc))
+    waiting = paused(runs, workspace)
+    if waiting:
+        add(None, "Paused", waiting[0], "modai ssd resume")
+    for ok, name, detail, _ in rows:
+        print(f"{'✓' if ok else '•' if ok is None else '✗'} {name:<8} {detail}")
+    ready = all(ok is not False for ok, *_ in rows)
+    step = next((s for ok, _, _, s in rows if s and ok is False), None)
+    if ready:
+        step = "modai ssd resume" if waiting else "modai ssd run" + (
+            "" if contract == "task.json" else " " + shlex.quote(contract))
+    if step:
+        print(tx("\nSıradaki adım · ", "\nNext · ") + step)
+    return 0 if ready else 1
+
+
+def confirm(question, trusted, tx):
+    """Running project tests executes project code. Never assume consent."""
+    if trusted:
+        return
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError("Add --trust-project-commands after reviewing the project tests")
+    if input(question + tx(" [e/H] ", " [y/N] ")).strip().lower() not in ("y", "yes", "e", "evet"):
+        raise ValueError(tx("Başlatılmadı", "Not started"))
+
+
+def setup(tx, yes):
+    from modai.models.expert_trace import runtime
+    if worker() == WORKER:
+        print("Worker · 6.44 · " + tx("hazır", "ready"))
+        return 0
+    if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+        raise ValueError("The worker needs an Apple Silicon Mac")
+    missing = [t for t in ("cmake", "ninja", "xcrun") if shutil.which(t) is None]
+    if missing:
+        raise ValueError("Install the build tools first: xcode-select --install, then brew install cmake ninja"
+                         f" (missing: {', '.join(missing)})")
+    script = Path(__file__).resolve().parents[1] / "scripts/predictive/build.sh"
+    if not script.is_file():
+        raise ValueError("Build files are missing. Run modai --update")
+    if not yes:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise ValueError("Add --yes to download the pinned llama.cpp source and build it")
+        confirm(tx("Sabitlenmiş llama.cpp kaynağı GitHub’dan indirilip bu Mac’te derlenecek. "
+                   "Birkaç dakika sürer. Devam?",
+                   "This downloads the pinned llama.cpp source from GitHub and builds it on this Mac. "
+                   "It takes several minutes. Continue?"), False, tx)
+    code = subprocess.run(["/bin/bash", str(script), str(runtime(WORKER))]).returncode
+    if not code:
+        print(tx("\nSıradaki adım · modai ssd", "\nNext · modai ssd"))
+    return 1 if code else 0
+
+
+def main(argv, *, workspace, runs, run_main, language="en"):
+    def tx(turkish, english):
+        return turkish if language == "tr" else english
+    parser = argparse.ArgumentParser(prog="modai ssd", description=tx(
+        "RAM’e sığmayan yerel modeli SSD’den çalıştır", "Run a local model that does not fit in RAM from the SSD"))
+    actions = parser.add_subparsers(dest="action")
+    check = actions.add_parser("status", help=tx("Hazırlığı denetle, model yükleme",
+                                                 "Check readiness without loading a model"))
+    start = actions.add_parser("run", help=tx("Görevi başlat", "Start a task"))
+    again = actions.add_parser("resume", help=tx("Duraklayan son görevi sürdür", "Continue the last paused task"))
+    build = actions.add_parser("setup", help=tx("SSD çalıştırıcısını kur", "Build the SSD worker"))
+    build.add_argument("--yes", action="store_true", help=tx("Sormadan kur", "Build without asking"))
+    for command in (check, start):
+        command.add_argument("contract", nargs="?", default="task.json")
+        command.add_argument("--model", help="@alias, name or GGUF path")
+    for command in (start, again):
+        command.add_argument("--trust-project-commands", action="store_true",
+                             help=tx("Proje testlerini çalıştırmaya izin ver", "Allow running the project tests"))
+    start.add_argument("--skip-test-check", action="store_true",
+                       help=tx("Proje testlerini önceden deneme", "Do not try the project tests first"))
+    start.add_argument("--fresh", action="store_true", help=tx("Kayıtlı sonucu kullanma",
+                                                               "Do not reuse a verified program"))
+    args = parser.parse_args(argv)
+    workspace = Path(workspace).expanduser().resolve()
+    try:
+        if args.action in (None, "status"):
+            return status(runs, workspace, getattr(args, "contract", "task.json"), getattr(args, "model", None), tx)
+        if args.action == "setup":
+            return setup(tx, args.yes)
+        prior = None
+        if args.action == "resume":
+            found = paused(runs, workspace)
+            if found is None:
+                raise ValueError(tx("Bu projede sürdürülecek görev yok. Başlat: modai ssd run",
+                                    "Nothing to continue in this project. Start with: modai ssd run"))
+            prior, state = found
+            contract, model = state["cli_spec_name"], state["model"].removeprefix("llamacpp:")
+        else:
+            contract, model = args.contract, choose_model(args.model, runs)
+        spec = project(workspace, contract)
+        current = worker()
+        if current is None:
+            raise ValueError(tx("SSD çalıştırıcısı kurulu değil. Kur: modai ssd setup",
+                                "The SSD worker is not installed. Run: modai ssd setup"))
+        print(f"MODAI SSD · {Path(model).name} · {contract} → {spec['target']}"
+              + (f" · {prior}" if prior else ""), flush=True)
+        if current != WORKER:
+            print(tx("Daha hızlı 6.44 çalıştırıcısı var · modai ssd setup",
+                     "A faster 6.44 worker is available · modai ssd setup"), flush=True)
+        confirm(tx("MODAI bu projenin testlerini yalıtılmış bir kopyada çalıştıracak. Projeye güveniyor musun?",
+                   "MODAI will run this project's tests in an isolated copy. Do you trust this project?"),
+                args.trust_project_commands, tx)
+        if prior is None and not args.skip_test_check:
+            failing = baseline_failures(workspace, spec["target"])
+            if failing:
+                raise ValueError(tx(
+                    "Proje testleri değişiklikten önce de başarısız. Model başlatılmadı.\n{}\n"
+                    "Önce testi düzelt. Eksik bir paket varsa testlerin kullandığı ortama kur: {}\n"
+                    "Yine de başlatmak için --skip-test-check ekle.",
+                    "The project tests already fail without any change. The model was not started.\n{}\n"
+                    "Fix the test first. If a package is missing, install it for the Python that runs the tests: {}\n"
+                    "Add --skip-test-check to start anyway.",
+                ).format("\n".join(failing[:5]), sys.executable))
+        full = options(contract, model, resume=prior)
+        if getattr(args, "fresh", False):
+            full.append("--fresh-inference")
+        before = next((name for name, _ in receipts(runs, workspace)), "")
+        code = run_main(["--workspace", str(workspace), *full])
+        latest = next(receipts(runs, workspace), None)
+        if code and latest and latest[0] > before and paused(runs, workspace):
+            print(tx("İlerleme kaydedildi. Mac sakinleşince sürdür · modai ssd resume",
+                     "Progress is saved. Continue when the Mac is quieter · modai ssd resume"), flush=True)
+        return code
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        print(f"MODAI SSD · {exc}", file=sys.stderr)
+        return 1

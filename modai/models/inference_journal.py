@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import sys
 import time
 
 import httpx
@@ -32,7 +33,37 @@ def token_list(value, limit):
     return value
 
 
+class Progress:
+    """One line in an interactive terminal. Logs and pipes stay unchanged."""
+
+    def __init__(self, prompt, row, stream=None):
+        self.prompt, self.row, self.stream = prompt, row, stream or sys.stdout
+        self.active = self.stream.isatty()
+
+    def show(self, count):
+        if not self.active:
+            return
+        if count:
+            phase = self.row.get("decode") or {}
+            text = f"Writing · {count} tokens"
+            if phase.get("seconds"):
+                text += f" · {phase['tokens'] / phase['seconds']:.1f} tokens/s"
+            if phase.get("read_bytes"):
+                text += f" · {phase['read_bytes'] / 1e9:.0f} GB read"
+        else:
+            text = f"Reading the request · {self.prompt} tokens"
+        self.stream.write("\r\033[K" + text)
+        self.stream.flush()
+
+    def clear(self):
+        if self.active:
+            self.stream.write("\r\033[K")
+            self.stream.flush()
+
+
 class InferenceJournal:
+    progress = None
+
     def __init__(self, session, state, *, root=None, fresh=False, forecast=None):
         self.session = session
         self.root = root or Path.home() / ".modai" / "journal-v1"
@@ -197,6 +228,14 @@ class InferenceJournal:
         return new, data.get("stop_type") == "eos", data["timings"]["cache_n"]
 
     def ask(self, messages, cap, temperature):
+        try:
+            return self.generate(messages, cap, temperature)
+        finally:
+            # A pause must not leave a partial line before its explanation.
+            if self.progress is not None:
+                self.progress.clear()
+
+    def generate(self, messages, cap, temperature):
         ids = self.tokens(messages)
         cap = min(cap, self.session.context - len(ids) - 1)
         if cap < 1:
@@ -213,11 +252,13 @@ class InferenceJournal:
         if done:
             print(f"Journal · restored · {done}/{len(ids)} prompt · {len(output)} generated tokens", flush=True)
         ended = False
+        progress = self.progress = Progress(len(ids), self.row)
         block = self.session.client.predictive_ubatch
         if self.forecast is not None and not output:
             self.forecast(len(ids) - done)
         if not output:
             self.prefill = True
+            progress.show(0)
             for end in range((done // block + 1) * block, len(ids), block):
                 self.step(ids[:end], 0, temperature)
                 self.save([])
@@ -235,6 +276,7 @@ class InferenceJournal:
             if first:
                 self.row["cached_tokens"], first = cached, False
             output = output + new
+            progress.show(len(output))
             if not ended:
                 self.save(output)
         # Decode all tokens together. A character may span two windows.
