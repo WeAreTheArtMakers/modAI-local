@@ -349,3 +349,41 @@ def test_a_designed_page_gets_more_css_when_the_context_has_room():
     assert web.room("x" * 6000, 2600) == 2600
     assert web.room("x" * 18000, 2600) == web.CONTEXT - 6300
     assert web.room("x" * 30000, 2600) == 1200
+
+
+def page_problems(tmp_path, markup, style="", script="let n = 0;"):
+    pytest.importorskip("playwright")
+    spec = dict(SPEC, checks=[])
+    path = tmp_path / "p.html"
+    path.write_text(web.assemble(spec, dict(markup=markup, style=style, script=script)))
+    report = web.try_page(path, spec)
+    if report is None:
+        pytest.skip("no Chromium")
+    return report["problems"]
+
+
+def test_text_squeezed_on_a_phone_is_a_layout_problem(tmp_path):
+    markup = '<main><div id="g"><div><p>Day of the lunar cycle</p></div><div>Moon</div></div></main>'
+    found = page_problems(tmp_path, markup, "#g{display:grid;grid-template-columns:1fr 330px}")
+    assert len(found) == 1 and found[0].startswith("Layout") and "squeezed" in found[0]
+    assert page_problems(tmp_path, markup, "@media(min-width:641px){#g{display:grid;grid-template-columns:1fr 330px}}") == []
+
+
+def test_a_stretched_canvas_is_named_and_the_bleed_class_fits(tmp_path):
+    markup = '<main><section class="bleed"><canvas id="sky"></canvas></section></main>'
+    style = "#sky{width:100%;height:400px;display:block}"
+    sized = "const c = document.getElementById('sky');\nfunction fit() {\n  c.width = c.clientWidth;\n  c.height = c.clientHeight;\n}\nfit();"
+    assert "stretched" in page_problems(tmp_path, markup, style)[0]
+    assert page_problems(tmp_path, markup, style, sized) == []
+
+
+def test_a_missing_browser_is_said_before_the_model_starts(tmp_path, monkeypatch, capsys):
+    from modai.models import metal
+
+    def started(*_a, **_k):
+        raise RuntimeError("model")
+    monkeypatch.setattr(metal, "ResidentGGUF", started)
+    monkeypatch.setattr(web, "browser_ready", lambda: False)
+    with pytest.raises(RuntimeError):
+        web.build(write(tmp_path), "web.json", "m.gguf", tmp_path / "state")
+    assert "No browser is installed" in capsys.readouterr().out

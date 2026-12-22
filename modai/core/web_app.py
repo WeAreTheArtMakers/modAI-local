@@ -19,7 +19,7 @@ STEPS = {"fill": 3, "choose": 3, "click": 2, "press": 3, "text": 3, "no_text": 3
 BASE = """:root{--bg:#f7f5f0;--card:#fff;--ink:#22252b;--soft:#646a73;--line:#e0dcd3;--accent:#a3472a;--on-accent:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#16181c;--card:#20242a;--ink:#eceae5;--soft:#a5abb4;--line:#343941;--accent:#e58a68;--on-accent:#1b1210}}
 *{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere;overflow-x:clip}
 body>:not(script){width:min(1080px,100% - 2rem);margin-inline:auto}header,footer{padding:1.25rem 0}main{padding-bottom:3rem}
 h1,h2,h3{line-height:1.15;letter-spacing:-.015em}h1{font-size:clamp(1.9rem,5vw,3.2rem)}
 a{color:var(--accent)}nav{display:flex;flex-wrap:wrap;gap:1rem}img,canvas,svg{max-width:100%}
@@ -31,7 +31,7 @@ label{display:grid;gap:.25rem;font-size:.9rem;color:var(--soft)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.1rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem}
 table{border-collapse:collapse;width:100%;display:block;overflow-x:auto}th,td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--line)}
-ul,ol{padding-left:1.2rem}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}"""
+.bleed{width:100vw;max-width:none;margin-inline:calc(50% - 50vw)}ul,ol{padding-left:1.2rem}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}"""
 
 
 def load(workspace, name):
@@ -106,7 +106,7 @@ def markup_prompt(spec, problems=()):
     text = (brief(spec) + "\n\nWrite only the HTML that goes inside <body>: header, main and footer. "
             "Real, specific text. No <style>, no <script>, no style or on... attributes, no external files. "
             "Give every element the script needs an id. Label every input. "
-            "Available classes: card, grid, primary. Leave lists that the script fills empty.")
+            "Available classes: card, grid, primary, and bleed for a section as wide as the window. Leave lists that the script fills empty.")
     if spec.get("design"):
         text += ("\n\nDesign: " + spec["design"] + "\nStructure the HTML for this design. Use inline SVG for small "
                  "illustrations. Do not describe the design in the visible text.")
@@ -122,13 +122,13 @@ def style_prompt(spec, markup, script=""):
     made = "\n\nThe script that adds elements:\n" + script if script and len(script) < 6000 else ""
     return ("Task: " + spec["task"] + "\n\nHTML:\n" + markup + made + wish + "\n\nWrite only extra CSS for this page, at most 60 short "
             "rules. Base styles for body, buttons, inputs, forms, tables, .card and .grid already exist. Use the variables "
-            "--bg, --card, --ink, --soft, --line, --accent, --on-accent for every color. Make a distinct, polished "
+            "--bg, --card, --ink, --soft, --line, --accent, --on-accent for every color. The class bleed already makes a section as wide as the window. Make a distinct, polished "
             "layout that also works at 380px width. Buttons show words, so never give them a fixed width or height. No @import, no url().")
 
 
 def polish_prompt(spec, markup, style):
     return ("Design: " + spec["design"] + "\n\nHTML:\n" + markup + "\n\nCurrent CSS:\n" + style
-            + "\n\nImprove this page like an art director. Write only additional CSS, at most 45 rules: hierarchy and "
+            + "\n\nThe class bleed already makes a section as wide as the window. Improve this page like an art director. Write only additional CSS, at most 45 rules: hierarchy and "
             "spacing, depth, the signature visual of the design, hover and focus states, one restrained entrance "
             "animation, and rules for 380px width. Keep strong text contrast. Content must be visible without the "
             "animation. No @import, no url().")
@@ -141,7 +141,7 @@ def script_prompt(spec, markup):
             + "\n\nWrite only the JavaScript for this page. Plain browser JavaScript, no libraries, no network. "
             "Use named top-level function declarations that start at column 0, and addEventListener. The script runs after "
             "the HTML is parsed. Use textContent for user text. Elements are shown and hidden with the hidden "
-            "attribute. Buttons created by the script need visible text. Keep it compact, without comments.")
+            "attribute. Set the size of each canvas from its clientWidth and clientHeight, also on resize. Buttons created by the script need visible text. Keep it compact, without comments.")
 
 
 def repair_prompt(spec, markup, script, problems, tried=""):
@@ -320,6 +320,28 @@ def act(page, step):
 CLIPPED = """()=>[...document.querySelectorAll('button')].filter(e=>e.offsetParent&&
 (e.scrollWidth>e.clientWidth+2||e.scrollHeight>e.clientHeight+2)).map(e=>e.innerText.trim().slice(0,30))[0]"""
 
+SQUEEZED = """()=>[...document.querySelectorAll('body *')].filter(e=>e.offsetParent&&!e.closest('svg')&&
+[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim().length>=6)).filter(e=>{const r=e.getBoundingClientRect(),
+s=getComputedStyle(e),line=parseFloat(s.lineHeight)||parseFloat(s.fontSize)*1.4;return r.width<90&&r.height>line*2.6&&
+e.innerText.trim().length/(r.height/line)<7}).map(e=>e.innerText.trim().replace(/\\s+/g,' ').slice(0,30))[0]"""
+STRETCHED = """()=>[...document.querySelectorAll('canvas')].filter(e=>e.offsetParent&&e.clientWidth&&e.clientHeight&&e.height)
+.map(e=>({id:e.id,a:e.width/e.height,b:e.clientWidth/e.clientHeight,w:e.clientWidth,h:e.clientHeight,cw:e.width,ch:e.height}))
+.filter(c=>Math.max(c.a/c.b,c.b/c.a)>1.12)[0]"""
+
+
+def browser_ready():
+    """Can the checks run? Ask before the model works for half an hour, not after."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+        with sync_playwright() as play:
+            try:
+                play.chromium.launch(headless=True).close()
+                return True
+            except Error:
+                return False
+    except ImportError:
+        return False
+
 
 def try_page(path, spec, shots=None):
     """Load the page offline in a fresh browser profile per check. None means no browser is installed."""
@@ -341,7 +363,7 @@ def try_page(path, spec, shots=None):
                 page.route(re.compile(r"^(?!file:|data:|blob:)"), lambda route: route.abort())
                 page.on("pageerror", lambda exc, errors=errors: errors.append(str(exc).splitlines()[0][:200]))
                 page.on("dialog", lambda dialog: dialog.accept())
-                failure = None
+                failure, also = None, []
                 try:
                     page.goto(path.resolve().as_uri())
                     for number, step in enumerate(check["steps"], 1):
@@ -358,17 +380,24 @@ def try_page(path, spec, shots=None):
                     if not check["steps"]:
                         if shots:
                             page.screenshot(path=str(shots / "desktop.png"), full_page=True)
+                        page.wait_for_timeout(300)
+                        if not failure and (c := page.evaluate(STRETCHED)):
+                            also.append(f"The canvas #{c['id']} is stretched. It is drawn at {c['cw']}x{c['ch']} but shown at "
+                                       f"{c['w']}x{c['h']}. Set its width and height from clientWidth and clientHeight, also on resize")
                         page.set_viewport_size(dict(width=380, height=780))
                         if page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):
                             failure = "Layout: the page scrolls sideways at 380px width"
+                        elif label := page.evaluate(SQUEEZED):
+                            failure = (f"Layout: at 380px width the text {label!r} is squeezed into a narrow column. "
+                                       "Put its columns below each other inside @media(max-width:640px)")
                         if shots:
                             page.screenshot(path=str(shots / "mobile.png"), full_page=True)
                 except Error as exc:
                     failure = f"Check {check['name']!r}: {str(exc).splitlines()[0][:200]}"
                 if errors:
                     failure = f"{failure or 'Check ' + repr(check['name'])}. JavaScript error: {errors[0]}"
-                if failure:
-                    problems.append(failure)
+                if failure or also:
+                    problems.extend([failure] * bool(failure) + also)
                 else:
                     passed += 1
                 context.close()
@@ -628,6 +657,13 @@ def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr
     state_file = folder / "state.json"
     prior = json.loads(state_file.read_text()) if state_file.is_file() else {}
     report = prior.get("report")
+    ready = browser_ready()
+    if not ready:
+        print(tx("Uyarı · Tarayıcı kurulu değil, sayfan denenmeden yazılır. Önce kur: python -m playwright install chromium",
+                 "Warning · No browser is installed, so your checks cannot run. Install it first: "
+                 "python -m playwright install chromium"), flush=True)
+    elif report and not report["browser"]:
+        report = None  # the saved page was never tried
     renewed = bool(report)
     restarts, before = 0, written(prior)
     while not report or report["problems"]:
