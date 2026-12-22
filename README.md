@@ -32,6 +32,21 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.44 · Faster answers from the SSD
+
+[Download 6.44 for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.44.0) · [Method and limits](docs/experiments/direct644.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.44.0/results.json)
+
+A 10.4 GB DeepSeek model now generates a token in about 0.28 s instead of 0.95 s on a 16 GiB M1 Pro with a 128 MiB expert cache. The optional worker writes weights from the SSD directly into the memory that the GPU uses. Two extra copies are gone.
+
+| Same task, same Mac, two runs each | 6.42 worker | 6.44 worker |
+| --- | ---: | ---: |
+| toolz, complete delivery | 56.7 and 58.7 s | **33.4 and 28.7 s** |
+| more-itertools, complete delivery | 95.1 and 93.0 s | **45.8 and 41.6 s** |
+
+All eight runs passed the project tests and produced the same patch for each project. The amount read from the SSD did not change. This release also stops recording locally repaired answers as failures, which had led later runs to a worse prompt.
+
+The speedup needs the 6.44 worker. Extract the [worker kit](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.44.0/predictive-ssd-kit.zip) and run `bash scripts/predictive/build.sh` once. The [command](#modai-642--keep-verified-work-across-git-commits) stays the same.
+
 ## MODAI 6.43 · Continue an interrupted model call
 
 [Download 6.43 for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.43.0) · [Method and limits](docs/experiments/journal643.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.43.0/results.json)
@@ -1846,6 +1861,21 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.44 · SSD’den daha hızlı yanıt
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.44.0) · [Yöntem ve sınırlar](docs/experiments/direct644.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.44.0/results.json)
+
+10,4 GB’lık DeepSeek modeli, 16 GiB M1 Pro üzerinde 128 MiB uzman önbelleğiyle artık bir tokenı 0,95 sn yerine yaklaşık 0,28 sn’de üretiyor. İsteğe bağlı çalıştırıcı SSD’den okunan ağırlıkları doğrudan GPU’nun kullandığı belleğe yazıyor. Aradaki iki gereksiz kopya kalktı.
+
+| Aynı görev, aynı Mac, ikişer koşu | 6.42 çalıştırıcısı | 6.44 çalıştırıcısı |
+| --- | ---: | ---: |
+| toolz, tam teslim | 56,7 ve 58,7 sn | **33,4 ve 28,7 sn** |
+| more-itertools, tam teslim | 95,1 ve 93,0 sn | **45,8 ve 41,6 sn** |
+
+Sekiz koşunun tamamı proje testlerini geçti ve her projede aynı yamayı üretti. SSD’den okunan miktar değişmedi. Bu sürüm ayrıca yerelde onarılan yanıtları başarısızlık olarak kaydetmeyi bırakıyor. Eski davranış sonraki koşuları daha kötü bir isteme yönlendiriyordu.
+
+Hızlanma için 6.44 çalıştırıcısı gerekir. [Çalıştırıcı paketini](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.44.0/predictive-ssd-kit.zip) aç ve bir kez `bash scripts/predictive/build.sh` çalıştır. Komut aynı kalır.
 
 ### 6.43 · Yarıda kesilen model çağrısını sürdürme
 

@@ -39,6 +39,28 @@ def instrument(path):
 #else
             const bool res = read_piece(p);
 #endif"""),
+        # Write a completed read into the shared bank from the reader thread. Only
+        # copy() may do this: it has just synchronized the backend, so no GPU work
+        # uses the bank until the next command buffer is committed. The other
+        # caller, flush_uploads(), gives no such guarantee and keeps the transfer.
+        ("        size_t          n;      // bytes uploaded\n", """        size_t          n;      // bytes uploaded
+        uint8_t       * bank = nullptr; // CPU address of dst in shared memory, nullptr to use a transfer
+"""),
+        ("            lock.lock();\n            state[i] = res ? 1 : 2;", """            if (res && p.bank) {
+                std::memcpy(p.bank, p.buf + p.skew, p.n);
+            }
+            lock.lock();
+            state[i] = res ? 1 : 2;"""),
+        ("    // the ranges outside of the mappings with direct I/O are uploaded from their source\n",
+         Path(__file__).with_name("bank.h").read_text() +
+         "    // the ranges outside of the mappings with direct I/O are uploaded from their source\n"),
+        ("r.src + done, skew, n });", "r.src + done, skew, n, idle ? shared_bank(r.dst, r.offs + done) : nullptr });"),
+        ("    void upload(ggml_backend_t backend, const std::vector<range> & ranges) {",
+         "    void upload(ggml_backend_t backend, const std::vector<range> & ranges, bool idle = false) {"),
+        ("            reader->upload(backend, uploads);\n", "            reader->upload(backend, uploads, true);\n"),
+        ("            if (p.buf != nullptr && state[i] == 1) {", """            if (p.bank != nullptr && p.buf != nullptr && state[i] == 1) {
+                bytes += p.n; // already in place
+            } else if (p.buf != nullptr && state[i] == 1) {"""),
         ("        if (!uploads.empty()) {", ahead + "\n        if (!uploads.empty()) {"),
         ("struct moe_cache_lru {", header + "\nstruct moe_cache_lru {\n    modai_predictor policy;\n    modai_trace routes;"),
         ("this->n_expert = n_expert;", "this->n_expert = n_expert;\n        policy.init(n_layer, n_expert);"),

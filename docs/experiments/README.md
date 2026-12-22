@@ -1,5 +1,7 @@
 # MODAI Local · 12–22 Aralık 2026 deney raporu
 
+[6.44 · Uzman ağırlıklarını doğrudan GPU belleğine yazma](direct644.md)
+
 [6.43 · Kaldığı yerden devam eden çıkarım ve tek geçişli istem](journal643.md)
 
 [6.40 · Disk okuma bütçesi ve gerçek Python projeleri](io640.md)
