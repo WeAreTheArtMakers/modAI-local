@@ -479,3 +479,27 @@ def test_the_model_reads_checks_as_sentences():
     told = web.plain(check)
     assert '#list must now contain exactly this text: "1 day"' in told and told.endswith("reload the page")
     assert set(web.PLAIN) == set(web.STEPS)
+
+
+def test_repeated_rules_are_kept_once_and_the_last_one_wins():
+    from modai.core.web_app import clean_style
+    phone = "@media (max-width: 640px) {\n  #list li { gap: 1rem; }\n}\n"
+    css = clean_style("p { color: red; }\n" + phone * 5 + "p { color: blue; }\np { color: red; }\n@media (max-width: 640px) {\n  #li")
+    assert css.count("@media") == 1 and css.count("color: red") == 1
+    assert css.index("blue") < css.index("red")
+
+
+def test_a_css_correction_sees_the_elements_that_the_script_adds():
+    from modai.core.web_app import builders
+    script = ("function draw() {\n  var li = document.createElement('li');\n  li.className = 'row';\n}\n"
+              "function add(a, b) { return a + b; }\n")
+    assert "className = 'row'" in builders(script) and "add(" not in builders(script)
+
+
+def test_a_long_script_still_shows_the_style_step_its_elements():
+    from modai.core.web_app import polish_prompt, style_prompt
+    script = ("function rows() {\n  var li = document.createElement('li');\n  li.className = 'time';\n}\n"
+              + "function other() {\n" + "  count += 1;\n" * 600 + "}\n")
+    spec = dict(task="A page", design="Calm")
+    for prompt in (style_prompt(spec, "<ul></ul>", script), polish_prompt(spec, "<ul></ul>", "p{}", script)):
+        assert "className = 'time'" in prompt and "count += 1" not in prompt

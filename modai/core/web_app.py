@@ -132,15 +132,19 @@ def markup_prompt(spec, problems=()):
 
 def style_prompt(spec, markup, script=""):
     wish = "\n\nDesign: " + spec["design"] if spec.get("design") else ""
-    made = "\n\nThe script that adds elements:\n" + script if script and len(script) < 6000 else ""
+    if len(script) >= 6000:
+        script = builders(script)
+    made = "\n\nThe script that adds elements:\n" + script if script else ""
     return ("Task: " + spec["task"] + "\n\nHTML:\n" + markup + made + wish + "\n\nWrite only extra CSS for this page, at most 60 short "
             "rules. Base styles for body, buttons, inputs, forms, tables, .card and .grid already exist. Use the variables "
             "--bg, --card, --ink, --soft, --line, --accent, --on-accent for every color. The class bleed already makes a section as wide as the window. Make a distinct, polished "
             "layout that also works at 380px width. Buttons show words, so never give them a fixed width or height. No @import, no url().")
 
 
-def polish_prompt(spec, markup, style):
-    return ("Design: " + spec["design"] + "\n\nHTML:\n" + markup + "\n\nCurrent CSS:\n" + style
+def polish_prompt(spec, markup, style, script=""):
+    made = builders(script)
+    return ("Design: " + spec["design"] + "\n\nHTML:\n" + markup
+            + ("\n\nThe script that adds elements:\n" + made if made else "") + "\n\nCurrent CSS:\n" + style
             + "\n\nThe class bleed already makes a section as wide as the window. Improve this page like an art director. Write only additional CSS, at most 45 rules: hierarchy and "
             "spacing, depth, the signature visual of the design, hover and focus states, one restrained entrance "
             "animation, and rules for 380px width. Keep strong text contrast. Content must be visible without the "
@@ -191,13 +195,17 @@ def clean_style(text):
     text = re.sub(r"@import[^;]*;|url\([^)]*\)", "", text).replace("</", "")
     # Drop an unfinished last rule instead of breaking the page.
     depth = end = 0
+    rules = []
     for i, c in enumerate(text):
         depth += (c == "{") - (c == "}")
         if depth < 0:
             break
         if c == "}" and not depth:
+            rules.append(text[end:i + 1])
             end = i + 1
-    return text[:end].strip()
+    # A model can repeat one rule until its limit. Only the last copy has an effect.
+    last = {" ".join(rule.split()): i for i, rule in enumerate(rules)}
+    return "".join(rule for i, rule in enumerate(rules) if last[" ".join(rule.split())] == i).strip()
 
 
 def clean_script(text):
@@ -209,6 +217,12 @@ LISTENER = re.compile(r"^([\w$][^\n;{}]*?\.addEventListener\(\s*['\"]\w+['\"])\s
 TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|[\w$]+|[{}()\[\]/]|[^\s]""", re.S)
 REGEX = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/\w*")
 PAIRS = {"{": "}", "(": ")", "[": "]"}
+
+
+def builders(script):
+    """The functions that create elements. The static HTML does not show what they add."""
+    return "\n\n".join(script[a:b] for a, b in blocks(script).values()
+                       if re.search(r"createElement|innerHTML|insertAdjacentHTML", script[a:b]))[:5000]
 
 
 def closing(script, at):
@@ -545,9 +559,12 @@ class Builder:
         shown, note = {"style": "css", "script": "javascript", "markup": "html"}[part], ""
         for retry in range(3):
             if part == "style":
-                prompt = ("HTML:\n" + parts["markup"] + "\n\nCurrent CSS:\n" + parts["style"] + "\n\nRequest: " + request + note
-                          + "\n\nWrite only the CSS rules that must be added at the end to do this. Repeat the exact "
-                          "selectors you override, also inside @media if they are there.")
+                made = builders(parts["script"])
+                prompt = ("HTML:\n" + parts["markup"] + ("\n\nJavaScript that adds elements:\n" + made if made else "")
+                          + "\n\nCurrent CSS:\n" + parts["style"] + "\n\nRequest: " + request + note
+                          + "\n\nWrite only the CSS rules that must be added at the end to do this, each rule once. Repeat the "
+                          "exact selectors you override, also inside @media if they are there. Select only elements that "
+                          "exist above. Rules for phones go inside @media (max-width: 640px).")
                 value = parts["style"] + "\n" + clean_style(self.call("change", prompt, min(room(prompt, 900), 900), retry))
             elif part == "script":
                 prompt = ("HTML:\n" + parts["markup"] + "\n\nJavaScript:\n" + parts["script"] + "\n\nRequest: " + request + note
@@ -594,7 +611,7 @@ class Builder:
         self.stage("style", prompt, room(prompt, 2600) if spec.get("design") else 1600, clean_style)
         report = evaluate(self.folder, spec, parts)
         if spec.get("design") and not self.state.get("polished"):
-            prompt = polish_prompt(spec, parts["markup"], parts["style"])
+            prompt = polish_prompt(spec, parts["markup"], parts["style"], parts["script"])
             self.stage("polish", prompt, room(prompt, 2200), clean_style)
             trial = dict(parts, style=parts["style"] + "\n" + parts["polish"])
             result = evaluate(self.folder, spec, trial)
