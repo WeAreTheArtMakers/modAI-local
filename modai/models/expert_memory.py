@@ -202,7 +202,9 @@ def report(runs, project, kind):
         and result[0]["deliveries"] * 2 > result[0]["attempts"]
     ):
         recommendation = {k: result[0][k] for k in ("model", "context", "cache_mib")}
+    from .inference_economy import observations, summary
     return dict(
+        economy=summary(observations(runs, project, kind)),
         kind=kind,
         recommended=recommendation,
         profiles=result,

@@ -32,7 +32,7 @@ def _imports(tree, owner):
                     yield base + [alias.name], bool(node.level)
 
 
-def dependency_digest(root, target, tree, profile, *, tracked=None):
+def dependency_digest(root, target, tree, profile, *, tracked=None, project=None):
     """Conservatively include both root and src candidates, plus package initializers."""
     root = Path(root).resolve(strict=True)
     target = Path(target)
@@ -68,7 +68,7 @@ def dependency_digest(root, target, tree, profile, *, tracked=None):
             raise ValueError("dependency budget")
         remaining -= len(data)
         parsed = ast.parse(data)
-        files[relative.as_posix()] = fingerprint(ast.dump(parsed))
+        files[relative.as_posix()] = fingerprint(ast.dump(project(relative, parsed) if project else parsed))
         pending.append((relative, parsed))
 
     for directory in target.parents:

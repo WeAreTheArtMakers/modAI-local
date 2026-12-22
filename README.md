@@ -32,6 +32,28 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.42 · Keep verified work across Git commits
+
+[Download 6.42 for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.42.0) · [Setup and benchmark method](docs/experiments/dependencies642.md) · [DeepSeek measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.42.0/results.json)
+
+If a change is unrelated to a previously verified command-line program, MODAI can recheck the program on the new revision without starting the model. The first supported workflow is **offline Python argv contracts** in a clean Git repository. The original program must have passed independent delivery in the last seven days.
+
+- **Dependency-Aware Inference Reuse** checks the Git ancestry, protected tests, changed paths and Python import graph. It compares individual function bodies for simple named imports from function-only modules. MODAI rebuilds and retests the patch on a clean copy.
+- **Hierarchical Expert Cache** can keep recurring ranges of quantized weights in a small host cache when the lossless compression probe selects bypass. Four readers can use 12 MiB of staging and up to 4 MiB of host payload. The worker still needs RAM for model computation.
+- **Adaptive Inference Economy** records process reads, model calls, tokens, elapsed time and passed tests. It can learn which request format works better in a given project. A reused delivery is counted separately. Two consecutive rejections can suggest reviewing the contract or model. No unrequested cloud fallback is enabled.
+
+Build the [optional 6.42 Apple Silicon worker](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.42.0/predictive-ssd-kit.zip) with `bash scripts/predictive/build.sh` in the extracted kit. Pin your GGUF once with `modai storage pin "/path/to/model.gguf" --as deepseek-agent`. Run this command in a **trusted** project with a tracked [task.json and tests](docs/experiments/dependencies642.md#reproduce-on-an-apple-silicon-mac). It authorizes project test execution.
+
+```bash
+modai --auto-mode --cli-contract task.json --gguf @deepseek-agent \
+  --metal --ssd --predictive-cache --expert-cache-mib auto --expert-trace \
+  --io-budget-gib 256 --num-ctx 1024 --low-memory --allow-write \
+  --trust-project-commands --no-internet --model-timeout 600 --cycles 2
+modai --expert-history argv
+```
+
+In a disposable lab repository, leave the exported patch unapplied, commit an unrelated README edit and repeat the command. Inspect `verified_reuse.match`, `metal.starts` and the new delivery tests. Add `--fresh-inference` to force generation. The read budget is a sampled threshold per worker and can be exceeded between samples. See the [release report](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.42.0) for the 6.41 comparison, including the cost of interrupted work.
+
 ## MODAI 6.41 · Recheck a working program without loading the model again
 
 [macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.41.0) · [Setup and experiment](docs/experiments/graph641.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.41.0/results.json) · [Example programs](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.41.0/deepseek-examples.zip)
@@ -1802,6 +1824,16 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.42 · Git geçmişi değişse de doğrulanmış kodu yeniden kullanma
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.42.0) · [Kurulum ve deney](docs/experiments/dependencies642.md) · [6.41 ile ölçüm karşılaştırması](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.42.0/results.json)
+
+- **Dependency-Aware Inference Reuse** çevrimdışı Python CLI görevlerinde daha önce doğrulanmış programın yeni Git sürümünde kullanılabilirliğini inceler. İlgisiz bir README değişikliği veya bağımsız bir fonksiyon güncellemesi sonrasında aynı programı modeli açmadan tekrar sınayabilir. Yeni testler, değişen bağımlılıklar ve belirsiz durumlarda yeniden üretime döner.
+- **Hierarchical Expert Cache** dört okuyucu için 16 MiB’lik tampon alanının en fazla 4 MiB’sini sık kullanılan ağırlık aralıklarına ayırabilir. Sıkıştırmanın etkisiz kaldığı modellerde devreye girer. SSD kullanımı için yine de RAM gerekir.
+- **Adaptive Inference Economy** model çağrılarını, okuma miktarını, süreyi, tokenları ve geçen testleri kaydeder. İki doğrulanmış teslimden sonra benzer işlerde hangi yanıt biçiminin daha uygun olduğunu ölçümlere göre seçebilir. Kullanıcının seçtiği modeli değiştirmez.
+
+Güvendiğin bir Git projesinde [6.42 komutunu](#modai-642--keep-verified-work-across-git-commits) çalıştır. Önceki teslim yedi günden eskiyse veya doğrulama kanıtları eksikse MODAI yeniden üretim yapar. Değişiklikleri almadan önce yama ve test sonuçlarını incele. Yeni üretim için `--fresh-inference` kullan. Proje belleğini kapatmak için `--expert-trace` seçeneğini kaldırıp `--no-project-memory` ekle.
 
 ### 6.41 · Doğrulanmış kodu modeli tekrar açmadan sınama
 
