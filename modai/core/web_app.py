@@ -102,6 +102,19 @@ def brief(spec):
     return spec["task"] + (f"\n\nRequired element ids:\n{ids}" if ids else "")
 
 
+PLAIN = dict(
+    fill='type "{1}" into #{0}', choose='choose "{1}" in #{0}', click="click #{0}",
+    press='click the button "{1}" inside #{0}', text='#{0} must now contain exactly this text: "{1}"',
+    no_text='#{0} must no longer contain "{1}"', visible="#{0} must be visible", hidden="#{0} must be hidden",
+    drawn="the canvas #{0} must show a drawing", download='click #{0}; it must save a file that contains "{1}"',
+    reload="reload the page")
+
+
+def plain(check):
+    """A check as sentences. The short form of a step reads like a list of words to a small model."""
+    return "; ".join(PLAIN[step[0]].format(*step[1:]) for step in check["steps"])
+
+
 def markup_prompt(spec, problems=()):
     text = (brief(spec) + "\n\nWrite only the HTML that goes inside <body>: header, main and footer. "
             "Real, specific text. No <style>, no <script>, no style or on... attributes, no external files. "
@@ -135,7 +148,7 @@ def polish_prompt(spec, markup, style):
 
 
 def script_prompt(spec, markup):
-    checks = "\n".join(f"- {c['name']}: " + ", ".join(" ".join(s) for s in c["steps"]) for c in spec["checks"])
+    checks = "\n".join(f"- {c['name']}: {plain(c)}" for c in spec["checks"])
     return (brief(spec) + ("\n\nDesign: " + spec["design"] if spec.get("design") else "") + "\n\nHTML:\n" + markup
             + ("\n\nThe page will be tried with these steps:\n" + checks if checks else "")
             + "\n\nWrite only the JavaScript for this page. Plain browser JavaScript, no libraries, no network. "
@@ -191,28 +204,63 @@ def clean_script(text):
     return re.sub(r"</?script[^>]*>", "", unfence(text), flags=re.I).strip()
 
 
-FUNCTION = re.compile(r"^(?:async )?function\s*\*?\s*([\w$]+)\s*\(.*?^\}", re.S | re.M)
-LISTENER = re.compile(r"^([\w$][^\n;{}]*?\.addEventListener\(\s*['\"]\w+['\"])\s*,(?:[^\n]*\);[ \t]*$|.*?^\}\s*(?:,[^\n]*)?\);?)",
-                      re.S | re.M)
+FUNCTION = re.compile(r"^(?:async )?function\s*\*?\s*([\w$]+)\s*\(", re.M)
+LISTENER = re.compile(r"^([\w$][^\n;{}]*?\.addEventListener\(\s*['\"]\w+['\"])\s*,", re.M)
+TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|[\w$]+|[{}()\[\]/]|[^\s]""", re.S)
+REGEX = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/\w*")
+PAIRS = {"{": "}", "(": ")", "[": "]"}
+
+
+def closing(script, at):
+    """Position after the bracket that closes the one at this position, or None.
+
+    Strings, comments and regular expressions may hold brackets of their own."""
+    waiting, before = [], ""
+    while found := TOKEN.search(script, at):
+        token, at = found[0], found.end()
+        if token == "/" and not re.fullmatch(r"[\w$]+|[)\]}]", before) or token == "/" and before in ("return", "typeof", "case"):
+            if literal := REGEX.match(script, found.start()):
+                at = literal.end()
+        elif token in PAIRS:
+            waiting.append(PAIRS[token])
+        elif token in ")]}":
+            if not waiting or waiting.pop() != token:
+                return None
+            if not waiting:
+                return at
+        before = token
+    return None
 
 
 def blocks(script):
-    """Top-level functions and event listeners, by function name or by element and event."""
-    found = {m[1]: m for m in FUNCTION.finditer(script)}
+    """Start and end of top-level functions and event listeners, by function name or by element and event."""
+    found = {}
+    for m in FUNCTION.finditer(script):
+        if any(a < m.start() < b for a, b in found.values()):
+            continue
+        # Parameters first, then the body. The body may share one line with them.
+        after = closing(script, m.end() - 1)
+        body = script.find("{", after) if after else -1
+        if body >= 0 and not script[after:body].strip() and (end := closing(script, body)):
+            found[m[1]] = (m.start(), end)
     for m in LISTENER.finditer(script):
-        found.setdefault(re.sub(r"\s+", "", m[1]).replace('"', "'"), m)
+        end = closing(script, m.start() + m[1].rindex("("))
+        if end and not any(a < m.start() < b for a, b in found.values()):
+            end += script[end:end + 1] == ";"
+            found.setdefault(re.sub(r"\s+", "", m[1]).replace('"', "'"), (m.start(), end))
     return found
 
 
 def splice(script, reply):
     """Replace whole blocks. Return None if the reply holds none."""
-    changes = {name: m[0] for name, m in blocks(clean_script(reply)).items()}
+    reply = clean_script(reply)
+    changes = {name: reply[a:b] for name, (a, b) in blocks(reply).items()}
     if not changes:
         return None
     for name, code in changes.items():
         old = blocks(script).get(name)
         if old:
-            script = script[:old.start()] + code + script[old.end():]
+            script = script[:old[0]] + code + script[old[1]:]
         else:
             script = script + "\n\n" + code if "addEventListener" in name else code + "\n\n" + script
     return script
@@ -587,8 +635,9 @@ class Builder:
             result = evaluate(self.folder, spec, trial)
             better = (result["browser"], result["passed"], -len(result["problems"])) >= (
                 report["browser"], report["passed"], -len(report["problems"]))
+            code = clean_script(reply)
             tried = "" if layout or result["problems"] != report["problems"] else "\n".join(
-                m[0] for m in blocks(clean_script(reply)).values())
+                code[a:b] for a, b in blocks(code).values())
             if better:
                 parts.update(trial)
                 report = result

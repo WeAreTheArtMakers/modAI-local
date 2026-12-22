@@ -440,3 +440,42 @@ def test_a_broken_word_is_a_layout_problem(tmp_path):
     found = page_problems(tmp_path, markup, "#t{width:58px;font-size:32px}")
     assert found and "'19:30' is broken" in found[0]
     assert page_problems(tmp_path, markup, "#t{width:158px;font-size:32px}") == []
+
+
+COMPACT = """function load(){try{return JSON.parse(localStorage.getItem('h')||'[]')}catch(e){return[]}}
+function row(h){var a=document.createElement('span');a.textContent=h.streak;return a}
+const last = 1;
+window.addEventListener('resize',row);
+document.getElementById('form').addEventListener('submit',function(e){e.preventDefault();row({streak:2})});
+row({streak:1});"""
+
+
+def test_a_small_repair_of_a_one_line_function_is_used():
+    reply = "```js\nfunction row(h){var a=document.createElement('span');a.textContent=h.streak+' day';return a}\n```"
+    fixed = web.splice(COMPACT, reply)
+    assert fixed == COMPACT.replace("h.streak;", "h.streak+' day';")
+    assert list(web.blocks(COMPACT)) == ["load", "row", "window.addEventListener('resize'",
+                                             "document.getElementById('form').addEventListener('submit'"]
+
+
+@pytest.mark.parametrize("body", [
+    "return '}'", 'return "{("', "return `a } ${b[0]}`", "return x.replace(/[}/]\\}/g, '')", "/* } */ return 1",
+    "// }\n  return a / b / c", "return {a: {b: [1, (2)]}}"])
+def test_brackets_in_text_do_not_end_a_function(body):
+    code = "function f(a = {b: 1}, c = ')') { " + body + " }"
+    script = "let before = 1;\n" + code + "\nfunction g() {}\n"
+    found = web.blocks(script)
+    a, b = found["f"]
+    assert script[a:b] == code and set(found) == {"f", "g"}
+
+
+def test_an_unfinished_function_is_not_a_block():
+    assert web.blocks("function f() { if (a) { return 1; }") == {}
+    assert web.splice("let a = 1;", "function f() { if (a) {") is None
+
+
+def test_the_model_reads_checks_as_sentences():
+    check = dict(name="done", steps=[["fill", "habit", "Read"], ["press", "list", "Done"], ["text", "list", "1 day"], ["reload"]])
+    told = web.plain(check)
+    assert '#list must now contain exactly this text: "1 day"' in told and told.endswith("reload the page")
+    assert set(web.PLAIN) == set(web.STEPS)
