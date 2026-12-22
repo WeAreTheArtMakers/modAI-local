@@ -324,6 +324,10 @@ SQUEEZED = """()=>[...document.querySelectorAll('body *')].filter(e=>e.offsetPar
 [...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim().length>=6)).filter(e=>{const r=e.getBoundingClientRect(),
 s=getComputedStyle(e),line=parseFloat(s.lineHeight)||parseFloat(s.fontSize)*1.4;return r.width<90&&r.height>line*2.6&&
 e.innerText.trim().length/(r.height/line)<7}).map(e=>e.innerText.trim().replace(/\\s+/g,' ').slice(0,30))[0]"""
+BROKEN = """()=>{const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n,seen=0;while((n=w.nextNode())&&seen<900){
+const p=n.parentElement;if(!p.offsetParent||p.closest('svg,script,style'))continue;for(const m of n.textContent.matchAll(/\\S+/g)){
+if(m[0].length<2||m[0].length>16||/[-\\/\u2013\u2014]/.test(m[0]))continue;seen++;const r=document.createRange();r.setStart(n,m.index);r.setEnd(n,m.index+m[0].length);
+const y=[...r.getClientRects()].filter(q=>q.width>1).map(q=>q.top);if(y.length>1&&Math.max(...y)-Math.min(...y)>8)return m[0]}}}"""
 STRETCHED = """()=>[...document.querySelectorAll('canvas')].filter(e=>e.offsetParent&&e.clientWidth&&e.clientHeight&&e.height)
 .map(e=>({id:e.id,a:e.width/e.height,b:e.clientWidth/e.clientHeight,w:e.clientWidth,h:e.clientHeight,cw:e.width,ch:e.height}))
 .filter(c=>Math.max(c.a/c.b,c.b/c.a)>1.12)[0]"""
@@ -384,12 +388,18 @@ def try_page(path, spec, shots=None):
                         if not failure and (c := page.evaluate(STRETCHED)):
                             also.append(f"The canvas #{c['id']} is stretched. It is drawn at {c['cw']}x{c['ch']} but shown at "
                                        f"{c['w']}x{c['h']}. Set its width and height from clientWidth and clientHeight, also on resize")
+                        if not failure and (word := page.evaluate(BROKEN)):
+                            failure = (f"Layout: at 1100px width the word {word!r} is broken across two lines. Give its column "
+                                       "more room, or use white-space:nowrap or a smaller font")
                         page.set_viewport_size(dict(width=380, height=780))
                         if page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):
                             failure = "Layout: the page scrolls sideways at 380px width"
                         elif label := page.evaluate(SQUEEZED):
                             failure = (f"Layout: at 380px width the text {label!r} is squeezed into a narrow column. "
                                        "Put its columns below each other inside @media(max-width:640px)")
+                        elif not failure and (word := page.evaluate(BROKEN)):
+                            failure = (f"Layout: at 380px width the word {word!r} is broken across two lines. Use a smaller "
+                                       "font or one column inside @media(max-width:640px)")
                         if shots:
                             page.screenshot(path=str(shots / "mobile.png"), full_page=True)
                 except Error as exc:
@@ -474,6 +484,49 @@ class Builder:
         """The element named by a failure on the untouched page, if the HTML holds it."""
         found = re.match(r"Content .*?, step \d+ \(\w+ ([\w-]+)", problem)
         return found[1] if found and element(self.state["parts"]["markup"], found[1]) else None
+
+    def change(self, request):
+        """One requested correction. The model names the part, then returns only what changes."""
+        spec, parts = self.spec, self.state["parts"]
+        base = evaluate(self.folder, spec, parts)
+        names = ", ".join(blocks(parts["script"]))
+        answer = self.call("choose", f"A web page has HTML, CSS and JavaScript. Its functions: {names}.\n\nRequest: {request}"
+                           "\n\nWhich part must change? Answer with one word: css for look and layout, javascript for "
+                           "behavior and canvas drawings, html for text and structure.", 12).lower()
+        part = "script" if "java" in answer or "js" in answer else "markup" if "html" in answer else "style"
+        shown, note = {"style": "css", "script": "javascript", "markup": "html"}[part], ""
+        for retry in range(3):
+            if part == "style":
+                prompt = ("HTML:\n" + parts["markup"] + "\n\nCurrent CSS:\n" + parts["style"] + "\n\nRequest: " + request + note
+                          + "\n\nWrite only the CSS rules that must be added at the end to do this. Repeat the exact "
+                          "selectors you override, also inside @media if they are there.")
+                value = parts["style"] + "\n" + clean_style(self.call("change", prompt, min(room(prompt, 900), 900), retry))
+            elif part == "script":
+                prompt = ("HTML:\n" + parts["markup"] + "\n\nJavaScript:\n" + parts["script"] + "\n\nRequest: " + request + note
+                          + "\n\nReturn only the complete corrected top-level functions or addEventListener statements, and "
+                          "new functions if needed. Do not repeat unchanged code. No explanation.")
+                value = splice(parts["script"], self.call("change", prompt, room(prompt, 1800), retry))
+            else:
+                prompt = ("HTML:\n" + parts["markup"] + "\n\nRequest: " + request + note
+                          + "\n\nReturn the complete corrected HTML. Keep every id. No style, no script.")
+                value = clean_markup(self.call("change", prompt, room(prompt, 2600), retry))
+            if not value or value.strip() == parts[part].strip():
+                note = "\n\nYour last answer changed nothing."
+                continue
+            trial = dict(parts, **{part: value})
+            result = evaluate(self.folder, spec, trial)
+            worse = [p for p in result["problems"] if p not in base["problems"]]
+            # A fault from before the request does not block an improvement.
+            if not worse and len(result["problems"]) <= len(base["problems"]):
+                self.state.setdefault("history", []).append(dict(parts))
+                del self.state["history"][:-5]
+                self.state["parts"] = trial
+                self.state["report"] = result
+                self.save()
+                return shown, result, ""
+            self.say(f"Web · {result['passed']}/{result['total']} · " + (worse or result["problems"])[0])
+            note = "\n\nYour last answer caused this problem: " + (worse or result["problems"])[0]
+        return shown, base, note.strip()
 
     def run(self):
         spec, parts = self.spec, self.state["parts"]
@@ -636,18 +689,133 @@ def written(state):
     return len(state.get("calls") or ()), len((state.get("partial") or {}).get("text") or "")
 
 
-def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr, en: en):
+def place(workspace, name, model, root):
+    """The task, its target file and the private folder that holds its saved state."""
+    spec = load(workspace, name)
+    digest = hashlib.sha256(json.dumps([1, spec, str(workspace), Path(model).name], sort_keys=True).encode()).hexdigest()
+    return spec, workspace / spec["target"], root / digest[:16]
+
+
+def with_model(model, spec, folder, deadline, minutes, job, tx, prepare=lambda state: None):
+    """Run job(builder) with the resident model. Continue after pauses. None means it stayed paused."""
     from modai.models.metal import ResidentGGUF
     from modai.orchestration.scheduler import InferencePaused
+    state_file = folder / "state.json"
+    prior = json.loads(state_file.read_text()) if state_file.is_file() else {}
+    restarts, before = 0, written(prior)
+    while True:
+        # Half the cache after memory pressure. The gate and the live limits stay the same.
+        cap = max(128, prior["cache_mib"] // 2) if prior.get("paused") and prior.get("cache_mib") else None
+        session = ResidentGGUF(model, CONTEXT, deadline, timeout=minutes * 60, ssd=True,
+                               cache_mib="auto", cache_cap=cap)
+        session.wait_until_deadline = True
+        if session.receipt["ssd"]["architecture"] == "deepseek2":
+            session.enable_learning()
+        plan = session.receipt["ssd"]["adaptive_cache"]
+        print(f"SSD · {plan['selected_mib']} MiB expert cache · {plan['free_percent']}% memory free", flush=True)
+        builder = Builder(spec, folder, asker(session))
+        builder.state.update(cache_mib=plan["selected_mib"], paused=False)
+        prepare(builder.state)
+        prepare = lambda state: None  # noqa: E731  only before the first session
+        begun = time.monotonic()
+        paused = result = None
+        try:
+            with session:
+                result = job(builder)
+        except InferencePaused as exc:
+            paused = exc
+            builder.state["paused"] = any(word in str(exc) for word in ("pressure", "capacity unavailable"))
+        finally:
+            builder.state.setdefault("sessions", []).append(dict(
+                cache_mib=plan["selected_mib"], free_percent=plan["free_percent"], paused=str(paused or ""),
+                seconds=round(time.monotonic() - begun, 1), io=session.receipt.get("io"),
+                cooldowns=len(session.receipt.get("cooldowns", ())), pressure=session.receipt["pressure"][-6:]))
+            builder.save()
+        if paused is None:
+            return result
+        prior = builder.state
+        now = written(prior)
+        if now > before:
+            restarts = 0
+        before = now
+        if not prior["paused"] or restarts >= RESTARTS or deadline - time.monotonic() < 120:
+            print(tx(f"Duraklatıldı · {paused}\nYazılanlar kaydedildi. Aynı komutla sürdür.",
+                     f"Paused · {paused}\nThe text so far is saved. Run the same command to continue."), flush=True)
+            return None
+        restarts += 1
+        print(tx("Bellek baskısı · yazılanlar kaydedildi, Mac sakinleşince daha küçük önbellekle sürecek",
+                 "Memory pressure · the text is saved, continuing with a smaller cache when the Mac is quiet"), flush=True)
+
+
+def deliver(folder, spec, target):
+    """Write the accepted page and remember its hash, so a later change never overwrites your own edits."""
+    from modai.security import secure_atomic_text
+    state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    source = assemble(spec, state["parts"])
+    secure_atomic_text(target, source)
+    target.chmod(0o644)
+    state["delivered"] = hashlib.sha256(source.encode()).hexdigest()
+    secure_atomic_text(folder / "state.json", json.dumps(state, ensure_ascii=False, indent=1))
+
+
+def saved_page(workspace, name, model, root):
+    spec, target, folder = place(workspace, name, model, root)
+    if not target.is_file() or target.is_symlink() or not (folder / "state.json").is_file():
+        raise ValueError("Build the page first: modai ssd web, with the same task and model")
+    state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    source = target.read_bytes()
+    draft = folder / "draft.html"
+    known = state.get("delivered") or (hashlib.sha256(draft.read_bytes()).hexdigest() if draft.is_file() else "")
+    if hashlib.sha256(source).hexdigest() != known:
+        raise ValueError(f"{spec['target']} has other edits. MODAI does not overwrite them")
+    return spec, target, folder, state
+
+
+def change(workspace, name, model, root, request, *, minutes=45, tx=lambda tr, en: en):
+    """Correct a finished page. The new version is written only if every check still passes."""
+    request = request.strip()
+    if not 8 <= len(request) <= 1000:
+        raise ValueError("Describe the change in 8 to 1000 characters")
+    if not browser_ready():
+        raise ValueError("A change needs the browser checks. Install the browser: python -m playwright install chromium")
+    spec, target, folder, _ = saved_page(workspace, name, model, root)
+    print(f"MODAI SSD · {Path(model).name} · {spec['target']} · " + tx("düzeltme", "change"), flush=True)
+    started = time.monotonic()
+    result = with_model(model, spec, folder, started + minutes * 60, minutes, lambda b: b.change(request), tx)
+    if result is None:
+        return 1
+    part, report, refused = result
+    if refused:
+        print(tx("Sayfa değiştirilmedi · ", "The page was not changed · ") + refused)
+        return 1
+    deliver(folder, spec, target)
+    word = "PASS" if not report["problems"] else tx("Değişti", "Changed")
+    print(f"Web · {word} · {report['passed']}/{report['total']} " + tx("tarayıcı denetimi", "browser checks")
+          + f" · {part} · {time.monotonic() - started:.0f} s")
+    print(tx("Geri al · modai ssd web --undo", "Undo · modai ssd web --undo"))
+    return 0
+
+
+def undo(workspace, name, model, root, tx=lambda tr, en: en):
+    from modai.security import secure_atomic_text
+    spec, target, folder, state = saved_page(workspace, name, model, root)
+    if not state.get("history"):
+        raise ValueError("There is no change to undo")
+    state["parts"] = state["history"].pop()
+    secure_atomic_text(folder / "state.json", json.dumps(state, ensure_ascii=False, indent=1))
+    deliver(folder, spec, target)
+    print(tx("Önceki sürüm geri geldi · ", "The previous version is back · ") + str(target))
+    return 0
+
+
+def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr, en: en):
     from modai.security import secure_atomic_text
     if not (workspace / name).exists() and sys.stdin.isatty() and sys.stdout.isatty():
         interview(workspace, name, tx)
-    spec = load(workspace, name)
-    target = workspace / spec["target"]
+    spec, target, folder = place(workspace, name, model, root)
     if target.exists() or target.is_symlink():
-        raise ValueError(f"{spec['target']} already exists. Move it or choose another target")
-    digest = hashlib.sha256(json.dumps([1, spec, str(workspace), Path(model).name], sort_keys=True).encode()).hexdigest()
-    folder = root / digest[:16]
+        raise ValueError(f"{spec['target']} already exists. Correct it with --change \"what to change\", "
+                         "move it or choose another target")
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     if fresh:
         (folder / "state.json").unlink(missing_ok=True)
@@ -665,56 +833,19 @@ def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr
     elif report and not report["browser"]:
         report = None  # the saved page was never tried
     renewed = bool(report)
-    restarts, before = 0, written(prior)
-    while not report or report["problems"]:
-        # Half the cache after memory pressure. The gate and the live limits stay the same.
-        cap = max(128, prior["cache_mib"] // 2) if prior.get("paused") and prior.get("cache_mib") else None
-        session = ResidentGGUF(model, CONTEXT, deadline, timeout=minutes * 60, ssd=True,
-                               cache_mib="auto", cache_cap=cap)
-        session.wait_until_deadline = True
-        if session.receipt["ssd"]["architecture"] == "deepseek2":
-            session.enable_learning()
-        plan = session.receipt["ssd"]["adaptive_cache"]
-        print(f"SSD · {plan['selected_mib']} MiB expert cache · {plan['free_percent']}% memory free", flush=True)
-        builder = Builder(spec, folder, asker(session))
-        builder.state.update(cache_mib=plan["selected_mib"], paused=False)
-        if renewed and builder.state["repairs"] >= REPAIRS:
-            builder.state["repairs"] = 0  # an explicit new run gets a new repair budget
-        renewed = False
-        begun = time.monotonic()
-        paused = None
-        try:
-            with session:
-                report = builder.run()
-        except InferencePaused as exc:
-            paused = exc
-            builder.state["paused"] = any(word in str(exc) for word in ("pressure", "capacity unavailable"))
-        finally:
-            builder.state.setdefault("sessions", []).append(dict(
-                cache_mib=plan["selected_mib"], free_percent=plan["free_percent"], paused=str(paused or ""),
-                seconds=round(time.monotonic() - begun, 1), io=session.receipt.get("io"),
-                cooldowns=len(session.receipt.get("cooldowns", ())), pressure=session.receipt["pressure"][-6:]))
-            builder.save()
-        if paused is None:
-            break
-        prior = builder.state
-        now = written(prior)
-        if now > before:
-            restarts = 0
-        before = now
-        if not prior["paused"] or restarts >= RESTARTS or deadline - time.monotonic() < 120:
-            print(tx(f"Duraklatıldı · {paused}\nYazılanlar kaydedildi. Aynı komutla sürdür.",
-                     f"Paused · {paused}\nThe text so far is saved. Run the same command to continue."), flush=True)
+
+    def renew(state):
+        if renewed and state["repairs"] >= REPAIRS:
+            state["repairs"] = 0  # an explicit new run gets a new repair budget
+    if not report or report["problems"]:
+        report = with_model(model, spec, folder, deadline, minutes, lambda builder: builder.run(), tx, renew)
+        if report is None:
             return 1
-        restarts += 1
-        print(tx("Bellek baskısı · yazılanlar kaydedildi, Mac sakinleşince daha küçük önbellekle sürecek",
-                 "Memory pressure · the text is saved, continuing with a smaller cache when the Mac is quiet"), flush=True)
     if report["problems"]:
         print(f"Web · FAIL · {report['passed']}/{report['total']}\n- " + "\n- ".join(report["problems"]))
         print(tx("Taslak projeye yazılmadı · ", "The draft was not written to the project · ") + str(folder / "draft.html"))
         return 1
-    secure_atomic_text(target, (folder / "draft.html").read_text(encoding="utf-8"))
-    target.chmod(0o644)
+    deliver(folder, spec, target)
     if report["browser"]:
         print(f"Web · PASS · {report['passed']}/{report['total']} " + tx("tarayıcı denetimi", "browser checks"))
     else:

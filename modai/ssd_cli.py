@@ -436,6 +436,8 @@ def main(argv, *, workspace, runs, run_main, language="en"):
     page.add_argument("--minutes", type=int, choices=range(5, 181), default=45, metavar="5-180",
                       help=tx("Süre sınırı", "Time limit"))
     page.add_argument("--fresh", action="store_true", help=tx("Kayıtlı aşamaları kullanma", "Ignore saved stages"))
+    page.add_argument("--change", metavar="TEXT", help=tx("Bitmiş sayfada bir şeyi düzelt", "Correct something in the finished page"))
+    page.add_argument("--undo", action="store_true", help=tx("Son düzeltmeyi geri al", "Undo the last change"))
     use = actions.add_parser("apply", help=tx("Doğrulanmış son yamayı göster ve uygula",
                                               "Show and apply the last verified patch"))
     use.add_argument("--yes", action="store_true", help=tx("Sormadan uygula", "Apply without asking"))
@@ -462,8 +464,14 @@ def main(argv, *, workspace, runs, run_main, language="en"):
         if args.action == "new":
             return new(workspace, args.contract, tx)
         if args.action == "web":
-            from modai.core.web_app import build as build_page
-            return build_page(workspace, args.contract, choose_model(args.model, runs), runs.parent / "web",
+            from modai.core.web_app import build as build_page, change, undo
+            chosen = choose_model(args.model, runs)
+            if args.undo:
+                return undo(workspace, args.contract, chosen, runs.parent / "web", tx)
+            if args.change:
+                return change(workspace, args.contract, chosen, runs.parent / "web", args.change,
+                              minutes=args.minutes, tx=tx)
+            return build_page(workspace, args.contract, chosen, runs.parent / "web",
                               minutes=args.minutes, fresh=args.fresh, tx=tx)
         if args.action == "apply":
             return apply(runs, workspace, args.yes, tx)

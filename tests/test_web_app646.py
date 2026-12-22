@@ -387,3 +387,56 @@ def test_a_missing_browser_is_said_before_the_model_starts(tmp_path, monkeypatch
     with pytest.raises(RuntimeError):
         web.build(write(tmp_path), "web.json", "m.gguf", tmp_path / "state")
     assert "No browser is installed" in capsys.readouterr().out
+
+
+def finished(tmp_path, monkeypatch, *replies):
+    """A delivered counter page and a model that answers with the given replies."""
+    work = tmp_path / "work"
+    work.mkdir()
+    write(work)
+    spec, target, folder = web.place(work, "web.json", "m.gguf", tmp_path / "state")
+    folder.mkdir(parents=True)
+    parts = dict(markup=MARKUP, script=GOOD, style="h1{color:red}")
+    (folder / "state.json").write_text(json.dumps(dict(parts=parts, calls=[], repairs=0)))
+    web.deliver(folder, spec, target)
+    ask, seen = fake(*replies)
+    monkeypatch.setattr(web, "browser_ready", lambda: True)
+    monkeypatch.setattr(web, "with_model", lambda model, spec, folder, deadline, minutes, job, tx:
+                        job(web.Builder(spec, folder, ask)))
+    monkeypatch.setattr(web, "evaluate", lambda folder, spec, parts: dict(
+        passed=1, total=2, browser=True, problems=["Check broke"] if "bad" in parts["style"] + parts["script"] else []))
+    return (work, "web.json", "m.gguf", tmp_path / "state"), target, seen
+
+
+def test_a_change_is_delivered_and_can_be_undone(tmp_path, monkeypatch, capsys):
+    where, target, seen = finished(tmp_path, monkeypatch, "css", "h1{color:blue}")
+    first = target.read_text()
+    assert web.change(*where, "Make the title blue") == 0
+    assert "h1{color:blue}" in target.read_text() and "PASS" in capsys.readouterr().out
+    assert [s for s, _ in seen] == ["choose", "change"]
+    assert web.undo(*where) == 0
+    assert target.read_text() == first
+    with pytest.raises(ValueError, match="no change to undo"):
+        web.undo(*where)
+
+
+def test_a_change_that_breaks_the_page_is_not_written(tmp_path, monkeypatch, capsys):
+    where, target, _ = finished(tmp_path, monkeypatch, "javascript", *["function bump() {\n  bad();\n}"] * 3)
+    first = target.read_text()
+    assert web.change(*where, "Count in steps of two") == 1
+    assert target.read_text() == first and "not changed" in capsys.readouterr().out
+
+
+def test_a_change_never_overwrites_your_own_edits(tmp_path, monkeypatch):
+    where, target, seen = finished(tmp_path, monkeypatch, "css")
+    target.write_text(target.read_text() + "<!-- mine -->")
+    with pytest.raises(ValueError, match="other edits"):
+        web.change(*where, "Make the title blue")
+    assert not seen
+
+
+def test_a_broken_word_is_a_layout_problem(tmp_path):
+    markup = '<main><p id="t">19:30</p><p>Golden Hour at the Dome</p></main>'
+    found = page_problems(tmp_path, markup, "#t{width:58px;font-size:32px}")
+    assert found and "'19:30' is broken" in found[0]
+    assert page_problems(tmp_path, markup, "#t{width:158px;font-size:32px}") == []
