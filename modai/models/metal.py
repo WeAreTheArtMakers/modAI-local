@@ -82,6 +82,8 @@ def wait_for_room(
                 heat = sample(snap)["thermal"]
                 status += f", thermal {heat}"
                 available = heat == "nominal"
+                if not available and not eco:
+                    status = f"the Mac is warm (thermal {heat}), letting it cool down. Memory is fine"
             # Leave margin for the first inference even at nominal temperature.
             if eco and heat in {"nominal", "fair"}:
                 load, ceiling = os.getloadavg()[0], 1.6 * (os.cpu_count() or 1)
@@ -102,7 +104,7 @@ def wait_for_room(
             quiet = 0
         if report and clock() >= progress:
             report(f"Metal · waiting for capacity · {int(clock()-start)}s · {status}")
-            if not advised:
+            if not advised and "Memory is fine" not in status:
                 # Tell the user what fills the memory. MODAI never closes other programs.
                 advised = True
                 if advice := memory_advice(getattr(snap, "total_bytes", None) if snap else None):
