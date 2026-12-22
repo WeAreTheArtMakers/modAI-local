@@ -844,3 +844,14 @@ def test_scattered_stars_and_labels_inside_boxes_are_no_grid_fault(tmp_path):
         if not report["browser"]:
             pytest.skip("Chromium is not installed")
         assert not report["problems"], report["problems"]
+
+
+def test_the_brighter_half_is_checked_and_measured(tmp_path):
+    spec = dict(MOONS, checks=[dict(name="side", steps=[["fill", "day", "3"], ["drawn", "sky"], ["bright_right", "sky"], ["fill", "day", "20"], ["bright_left", "sky"]])])
+    script = MOON.replace("50 - 40 * lit, 20, 80 * lit, 60", "SIDE, 20, 30, 60").replace("LIT", "1")
+    good = web.evaluate(tmp_path, spec, dict(markup=MOONPAGE, script=script.replace("SIDE", "day < 15 ? 55 : 15"), style=""))
+    if not good["browser"]:
+        pytest.skip("Chromium is not installed")
+    assert not good["problems"]
+    bad = web.evaluate(tmp_path, spec, dict(markup=MOONPAGE, script=script.replace("SIDE", "55"), style=""))["problems"][0]
+    assert "step 5" in bad and "must be less than half" in bad and web.suspects(script, bad) == ["drawMoon"]

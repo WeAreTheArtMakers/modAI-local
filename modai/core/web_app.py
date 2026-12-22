@@ -16,7 +16,8 @@ CONTEXT = 8192
 REPAIRS = 5
 RESTARTS = 6  # in a row without new text; a restart that adds text starts the count again
 STEPS = {"fill": 3, "choose": 3, "click": 2, "press": 3, "text": 3, "no_text": 3, "visible": 2, "hidden": 2,
-         "drawn": 2, "brighter": 2, "darker": 2, "symmetric": 2, "download": 3, "reload": 1}
+         "drawn": 2, "brighter": 2, "darker": 2, "symmetric": 2, "bright_left": 2, "bright_right": 2,
+         "download": 3, "reload": 1}
 BASE = """:root{--bg:#f7f5f0;--card:#fff;--ink:#22252b;--soft:#646a73;--line:#e0dcd3;--accent:#a3472a;--on-accent:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#16181c;--card:#20242a;--ink:#eceae5;--soft:#a5abb4;--line:#343941;--accent:#e58a68;--on-accent:#1b1210}}
 *{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth}
@@ -88,6 +89,7 @@ def validate(spec):
     return dict(spec, elements=elements, checks=checks)
 
 
+LIGHTS = ("brighter", "darker", "symmetric", "bright_left", "bright_right")
 PASSIVE = {"text", "no_text", "visible", "hidden"}
 
 
@@ -114,7 +116,9 @@ PLAIN = dict(
     no_text='#{0} must no longer contain "{1}"', visible="#{0} must be visible", hidden="#{0} must be hidden",
     drawn="the canvas #{0} must show a drawing", brighter="the drawing in #{0} must now have a larger bright area than before",
     darker="the drawing in #{0} must now have a smaller bright area than before",
-    symmetric="the left and right half of the drawing in #{0} must mirror each other", download='click #{0}; it must save a file that contains "{1}"',
+    symmetric="the left and right half of the drawing in #{0} must mirror each other",
+    bright_left="the left half of the drawing in #{0} must be brighter than the right half",
+    bright_right="the right half of the drawing in #{0} must be brighter than the left half", download='click #{0}; it must save a file that contains "{1}"',
     reload="reload the page")
 
 
@@ -199,7 +203,7 @@ def suspects(script, problem):
     all_blocks = blocks(script)
     code = {name: script[a:b] for name, (a, b) in all_blocks.items() if "addEventListener" not in name}
     named = [n for n, text in code.items() if re.search(r"['\"`#]" + re.escape(found[1]) + r"['\"`]", text)]
-    if "canvas" in problem or "drawing" in problem or "bright area" in problem or "mirrored" in problem:
+    if "canvas" in problem or "drawing" in problem or any(f"({k} " in problem for k in LIGHTS):
         # One function may fill the page and only call the one that draws.
         named += [n for n, text in code.items() if n not in named and PAINT.search(text)
                   and any(re.search(r"\b" + re.escape(n) + r"\s*\(", code[m]) for m in named)]
@@ -462,11 +466,11 @@ def assemble(spec, parts):
 
 
 # Browser ----------------------------------------------------------------
-# Mean light of a canvas on black, and the share of light that differs from its mirror image.
+# Mean light of a canvas on black, the share of light that differs from its mirror image, and how much more light is on the right.
 LIGHT = """e=>{const n=96,c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');x.fillStyle='#000';
-x.fillRect(0,0,n,n);if(e.width&&e.height)x.drawImage(e,0,0,n,n);const d=x.getImageData(0,0,n,n).data,l=[];let sum=0,off=0;
+x.fillRect(0,0,n,n);if(e.width&&e.height)x.drawImage(e,0,0,n,n);const d=x.getImageData(0,0,n,n).data,l=[];let sum=0,off=0,right=0;
 for(let i=0;i<n*n;i++)sum+=l[i]=(.2126*d[4*i]+.7152*d[4*i+1]+.0722*d[4*i+2])/255;
-for(let y=0;y<n;y++)for(let i=0;i<n;i++)off+=Math.abs(l[y*n+i]-l[y*n+n-1-i]);return [sum/n/n,sum?off/2/sum:0]}"""
+for(let y=0;y<n;y++)for(let i=0;i<n;i++){off+=Math.abs(l[y*n+i]-l[y*n+n-1-i]);right+=i<n/2?-l[y*n+i]:l[y*n+i]}return [sum/n/n,sum?off/2/sum:0,sum?right/sum:0]}"""
 
 
 def act(page, step):
@@ -502,6 +506,8 @@ def act(page, step):
                     good = now > was * 1.03 + 0.002 if kind == "brighter" else now < was * 0.97 - 0.002
                 elif kind == "symmetric":
                     good = item.evaluate(LIGHT)[1] < 0.12
+                elif kind in ("bright_left", "bright_right"):
+                    good = item.evaluate(LIGHT)[2] * (1 if kind == "bright_right" else -1) > 0.05
                 elif kind in ("visible", "hidden"):
                     good = item.is_visible() == (kind == "visible")
                 else:
@@ -518,7 +524,9 @@ def act(page, step):
                           "hidden": "should be hidden", "drawn": "canvas is still empty",
                           "brighter": "should have a larger bright area than at the step before",
                           "darker": "should have a smaller bright area than at the step before",
-                          "symmetric": "should look the same when it is mirrored left to right"}[kind]
+                          "symmetric": "should look the same when it is mirrored left to right",
+                          "bright_left": "should be brighter in its left half than in its right half",
+                          "bright_right": "should be brighter in its right half than in its left half"}[kind]
                 raise AssertionError(f"#{rest[0]} {wanted} {rest[1] if len(rest) > 1 else ''}".strip() + shown)
     except Error as exc:
         raise AssertionError(f"could not {kind} #{' '.join(rest)}: {str(exc).splitlines()[0][:160]}") from None
@@ -534,14 +542,16 @@ def measured(page, steps):
             if step[0] in ("fill", "choose", "click", "press", "reload"):
                 act(page, step)
                 last = " ".join(step)
-            elif step[0] in ("drawn", "brighter", "darker", "symmetric"):
+            elif step[0] in ("drawn", *LIGHTS):
                 page.wait_for_timeout(150)
-                light, uneven = page.locator(f"[id='{step[1]}']").evaluate(LIGHT)
+                light, uneven, side = page.locator(f"[id='{step[1]}']").evaluate(LIGHT)
                 note = ""
                 if step[0] in ("brighter", "darker") and before is not None:
                     note = f", must be {'more' if step[0] == 'brighter' else 'less'} than {before:.1%}"
                 elif step[0] == "symmetric":
                     note = f", left and right differ by {uneven:.0%}, must be below 12%"
+                elif step[0] in ("bright_left", "bright_right"):
+                    note = f", {(1 + side) / 2:.0%} of the light is in the right half, must be {'more' if step[0] == 'bright_right' else 'less'} than half"
                 seen.append(f"{last}: {light:.1%}{note}")
                 before = light
     except (AssertionError, Error):
@@ -689,7 +699,7 @@ def try_page(path, spec, shots=None):
                             still = all(s[0] in PASSIVE for s in check["steps"][:number])
                             failure = (f"{'Content' if still else 'Check'} {check['name']!r}, step {number} "
                                        f"({' '.join(step)}): {exc}")
-                            if step[0] in ("brighter", "darker", "symmetric"):
+                            if step[0] in LIGHTS:
                                 failure += measured(page, check["steps"])
                             break
                     if label := page.evaluate(CLIPPED):
