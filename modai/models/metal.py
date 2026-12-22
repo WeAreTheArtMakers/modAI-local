@@ -145,6 +145,7 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     ):
         client.close()
     client.expert_cache_mib = info["expert_cache_mib"]
+    client.storage_profile = info.get("storage_profile", {})
     client.ssd_architecture = info.get("architecture", "qwen4exp")
     client.metal_profile = client.ssd_profile = True
     # The Metal projection includes the expert cache. Reserve headroom for
@@ -261,6 +262,13 @@ class ResidentGGUF:
             if self.stop.is_set():
                 return
             self._measure()
+            from .io_governor import stop_reason
+            if reason := stop_reason(self.receipt):
+                self.reason = reason
+                proc = self.client._process
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+                return
             stage = self.stage
             if previous != stage:
                 hot = 0
@@ -286,6 +294,18 @@ class ResidentGGUF:
                 and self.receipt.get("ssd", {}).get("architecture") == "deepseek2"
                 and len(self.receipt.get("pacing", ())) < 4
             )
+            governor = self.receipt.get("io_governor")
+            if governor and not critical and stage == "candidate" and not hot:
+                from .io_governor import pace
+                if len(self.receipt.get("pacing", ())) < 4 and pace(
+                    governor, self.receipt["io"].get("child_read_bytes"),
+                    time.monotonic(), snap.free_percent, rate
+                ):
+                    early = True
+                    governor["read_yields"] = governor.get("read_yields", 0) + 1
+            elif governor:
+                governor.pop("sample", None)
+                governor["streak"] = 0
             if early or hot >= 3 or critical:
                 proc = self.client._process
                 if not critical and proc is not None and proc.poll() is None and self._cool(proc, early=early):
@@ -336,7 +356,15 @@ class ResidentGGUF:
 
     def _measure(self):
         if self.receipt.get("ssd"):
-            observe_child(self.client, self.receipt.setdefault("io", {}))
+            io = self.receipt.setdefault("io", {})
+            if self.receipt.get("io_governor", {}).get("limit_bytes"):
+                sample = {}
+                observe_child(self.client, sample)
+                io["counter_missing"] = "child_read_bytes" not in sample
+                for key, value in sample.items():
+                    io[key] = max(io.get(key, 0), value)
+            else:
+                observe_child(self.client, io)
 
     def close(self):
         self.stop.set()
@@ -344,6 +372,9 @@ class ResidentGGUF:
             self.watcher.join(timeout=4)
         self._measure()
         self.client.close()
+        if governor := self.receipt.get("io_governor"):
+            governor.pop("sample", None)
+            governor.pop("streak", None)
         if getattr(self.client, "trace_summary", None):
             self.receipt["expert_trace"] = self.client.trace_summary
         if getattr(self.client, "predictive", False):
@@ -353,6 +384,11 @@ class ResidentGGUF:
         self.close()
 
     def ask(self, stage, prompt, cap):
+        if self.receipt.get("io_governor", {}).get("limit_bytes"):
+            from .io_governor import stop_reason
+            self._measure()
+            if reason := stop_reason(self.receipt, before_trial=stage == "candidate", require_sample=True):
+                raise InferencePaused(reason)
         if stage == "candidate":
             # Leave enough time for at least one warm decode and verification.
             probe = self.receipt.get("calibration", {})
@@ -372,6 +408,9 @@ class ResidentGGUF:
             if stage == "candidate"
             else "Return exactly one Python assignment. No preamble, no other statements. The variables are already defined."
         )
+        compact = stage == "candidate" and getattr(self, "compact_instruction", False)
+        if compact:
+            system = "Complete Python 3 CLI code only. Standard library, no markdown. Use import sys."
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         slot = getattr(self, "prompt_slot", None)
         if stage == "candidate" and slot is not None and slot.row["status"] == "pending":
@@ -382,6 +421,8 @@ class ResidentGGUF:
         retries = sum(c["stage"] == "candidate" for c in self.receipt["calls"])
         temperature = min(3, retries + 1) / 10 if stage == "candidate" else 0
         row = dict(stage=stage, reused=bool(self.receipt["calls"]), complete=False)
+        if stage == "candidate" and self.receipt.get("io_governor"):
+            row["compact_instruction"] = compact
         self.receipt["calls"].append(row)
         before = {}
         if self.receipt.get("ssd"):
@@ -413,6 +454,11 @@ class ResidentGGUF:
                 if "child_read_bytes" in after:
                     row["child_read_bytes"] = max(0, after["child_read_bytes"] - before["child_read_bytes"])
             self.stage = "idle"
+        if self.receipt.get("io_governor", {}).get("limit_bytes"):
+            self._measure()
+            if reason := stop_reason(self.receipt, require_sample=True):
+                row["stop"] = "io_budget"
+                raise InferencePaused(reason)
         if self.reason or self.client._process is not self.process or time.monotonic() >= self.deadline:
             raise InferencePaused(self.reason or "Generation interrupted")
         row.update(

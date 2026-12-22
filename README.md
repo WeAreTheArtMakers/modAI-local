@@ -32,6 +32,33 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.40 · Control how much a local coding task reads
+
+[Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.40.0) · [Reproduce the experiment](docs/experiments/io640.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.40.0/results.json) · [Türkçe](#640--disk-okumalarını-yönetme)
+
+Measure reads per **verified delivery**. A smaller cache can save memory and still leave the drive doing more work. MODAI now reports the storage profile, sampled worker reads and pauses alongside acceptance checks. Two offline trials use pinned exports of `toolz` and `more-itertools` with independent library comparisons.
+
+- **Adaptive I/O Governor** pauses the worker under sustained reads with swap pressure. An optional `--io-budget-gib` threshold includes startup, calibration and retries in that process. Sampling can overshoot. A manual resume starts a new budget.
+- **Expert Locality Learning** keeps a rolling 16-pass history per expert and gives more weight to the last four passes. Replay compares the new policy with 6.39 using the same recorded routes.
+- **Storage-Aware Inference** uses a short latency sample and available volume information to choose two, four or eight readers. The 6.40 worker avoids speculative file hints on slower media or tight expert budgets.
+
+```bash
+modai storage pin "/path/to/your/model.gguf" --as deepseek-agent
+modai --ssd-plan @deepseek-agent --num-ctx 1024 --expert-cache-mib auto
+```
+
+For a **trusted** Python project with a tracked [CLI contract](docs/experiments/io640.md), build the optional [6.40 native kit](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.40.0/predictive-ssd-kit.zip) first. Run from the project folder.
+
+```bash
+modai --auto-mode --cli-contract task.json --gguf @deepseek-agent \
+  --metal --ssd --predictive-cache --expert-cache-mib auto --expert-trace \
+  --io-budget-gib 256 --num-ctx 1024 --low-memory --allow-write \
+  --trust-project-commands --no-internet --model-timeout 600
+modai --expert-history argv
+```
+
+The threshold is a cumulative read count. It does not reserve 256 GiB of space. Expert traces are optional and private. The app and the native worker install separately. Model weights stay on the selected drive. Active weights and attention state still require RAM.
+
 ## MODAI 6.39 · Replay real expert routes on Apple Silicon
 
 [Download the macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.39.0) · [Method and setup](docs/experiments/expert639.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.39.0/results.json) · [Türkçe](#639--ssd-ve-uzman-önbelleği)
@@ -1752,6 +1779,17 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.40 · Disk okumalarını yönetme
+
+[macOS paketi](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.40.0) · [Deney ve kullanım](docs/experiments/io640.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.40.0/results.json)
+
+- `modai --ssd-plan @deepseek-agent --num-ctx 1024 --expert-cache-mib auto` ile diskin gecikme örneğini, önerilen okuma sayısını ve bellek tahminini incele. Ağırlıklar yerinde kalır.
+- Yeni [6.40 çalışma motorunu](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.40.0/predictive-ssd-kit.zip) açıp `bash scripts/predictive/build.sh` ile derle. Motor son 16 geçişte hangi uzmanların tekrar kullanıldığını öğrenir. Yavaş depolamada eşzamanlı okumaları azaltır.
+- Çevrimdışı Metal CLI görevinde `--io-budget-gib 256` ile işçi başına okuma eşiği koyabilirsin. Açılış, kalibrasyon ve tekrarlar bu sayaca dahildir. Örnekleme sırasında eşik aşılabilir. Duraklatılan görevi aynı komuta `--resume KOŞU_ID` ekleyerek yeni bütçeyle sürdür.
+- `modai --expert-history argv` son görevlerdeki okuma maliyetini ve duraklamaları gösterir. `--expert-trace` ile kaydettiğin özel izleri `modai --replay-experts KOŞU_ID` ile modeli yüklemeden karşılaştırabilirsin.
+
+Ölçümler 16 GiB M1 Pro ve dahili SSD üzerinde iki küçük Python aracıyla yapıldı. Fiziksel SD kart ve harici disk performansı ölçülmedi. Süreç okuma sayacı SSD aşınmasını göstermez.
 
 ### 6.39 · SSD ve uzman önbelleği
 

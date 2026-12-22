@@ -1,7 +1,8 @@
 #if defined(__APPLE__)
         // At most one page range per single-token layer. The host can ignore
         // this hint. It cannot install a slot or change the experts selected.
-        if (reader && g.host && n_tokens == 1 && g.lru.policy.experts && !l.experts.empty()) {
+        if (reader && g.host && n_tokens == 1 && g.lru.policy.experts && !l.experts.empty()
+                && !std::getenv("MODAI_IO_DEMAND_ONLY")) {
             const int id = g.lru.policy.ahead(pil, g.lru.slot_map[pil], g.lru.n_slots);
             const ggml_tensor * w = l.experts[0];
             if (id >= 0 && id < w->ne[2] && w->data && !pins.has(w)) {

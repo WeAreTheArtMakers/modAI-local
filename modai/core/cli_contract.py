@@ -31,7 +31,7 @@ def dispatch(args, defaults, runs):
     if not args.metal or not args.gguf:
         raise ValueError("Use --metal and --gguf FILE with --calibrate or --auto-mode --cli-contract")
     if args.calibrate:
-        common.add("calibrate")
+        common.update({"calibrate", "predictive_cache"})
     else:
         if not (
             args.cli_contract
@@ -54,6 +54,7 @@ def dispatch(args, defaults, runs):
                 "low_memory",
                 "predictive_cache",
                 "expert_trace",
+                "io_budget_gib",
                 "persist_kv",
                 "resume",
                 "resume_automatically",
@@ -230,6 +231,9 @@ def execute(args, runs, session, *, prior=None):
         if getattr(args, "predictive_cache", False) and not args.no_project_memory:
             from modai.models.expert_memory import prepare
             prepare(session, runs, source, spec["kind"], args.expert_cache_mib)
+        if getattr(args, "predictive_cache", False):
+            from modai.models.io_governor import setup
+            setup(session, spec, low_memory=args.low_memory, persistent=args.persist_kv, limit=args.io_budget_gib)
         program = checkout / spec["target"]
         save()
         with tempfile.TemporaryDirectory() as scratch:
@@ -258,8 +262,13 @@ def execute(args, runs, session, *, prior=None):
         if saved is None and getattr(args, "expert_trace", False):
             from modai.models.expert_trace import companion
             from modai.models.llamacpp import server_binary
-            if not companion().is_file() or server_binary(ssd=True) != str(companion().with_name("llama-server")):
-                raise ValueError("Build the 6.39 predictive worker before using --expert-trace")
+            from modai.models.expert_trace import runtime
+            binary = server_binary(ssd=True)
+            if not companion().is_file() or binary not in {
+                str(runtime(v) / "llama-server") for v in ("639", "640")
+                if (runtime(v) / "modai-expert-replay").is_file()
+            }:
+                raise ValueError("Build the 6.40 predictive worker before using --expert-trace")
             session.client.trace_run = run
         if saved is None and getattr(args, "persist_kv", False):
             from modai.models.slot_checkpoint import PromptSlot
@@ -274,10 +283,16 @@ def execute(args, runs, session, *, prior=None):
             for turn in range(args.cycles):
                 state["phase"] = "generation" if saved is None else "recheck"
                 save()
-                raw = saved if saved is not None else session.ask(
-                    "candidate", cli.prompt(spec, hints, retry=turn + int(bool(state["remembered_failures"])),
-                                            compact=getattr(args, "low_memory", False) and not getattr(args, "persist_kv", False)),
-                    min(512, session.context // 2))
+                if saved is not None:
+                    raw = saved
+                else:
+                    from modai.models.io_governor import instruction
+                    brief = instruction(session.receipt, spec, hints)
+                    session.compact_instruction = brief is not None
+                    prompt = brief or cli.prompt(
+                        spec, hints, retry=turn + int(bool(state["remembered_failures"])),
+                        compact=getattr(args, "low_memory", False) and not getattr(args, "persist_kv", False))
+                    raw = session.ask("candidate", prompt, min(512, session.context // 2))
                 row = dict(turn=turn + 1, hints=hints[:4])
                 calls = session.receipt["calls"]
                 text = candidate(raw, spec["target"], row, stopped=bool(calls and calls[-1]["complete"]))

@@ -324,6 +324,10 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
     if cache_mib not in (0, 128, 256, 512, 1024, 2048, 3072, 4096, 5120, 6144):
         raise ValueError("Choose auto, 0, 128, 256, 512, 1024, 2048, 3072, 4096, 5120 or 6144 MiB for the expert cache")
     info["expert_cache_mib"] = cache_mib
+    if available and cache_mib:
+        from .io_governor import profile
+        probe = info.get("adaptive_cache", {}).get("probe", {})
+        info["storage_profile"] = profile(paths[0], probe, cache_mib)
     error = None
     if not available:
         error = "SSD mode needs supported Qwen4 or DeepSeek V2 Lite weights and a compatible llama-server."
