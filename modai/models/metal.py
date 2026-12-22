@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import re
 import signal
+from statistics import median
 import subprocess
 import threading
 import time
@@ -46,10 +47,17 @@ def idle_cpu():
         return 0
 
 
+WAVES = 45  # seconds of waiting before a short quiet moment is enough
+
+
 def wait_for_room(
     deadline, *, clock=time.monotonic, sleep=time.sleep, probe=mac_resource_snapshot, report=None, size=0,
-    continuous=False, wait_until_deadline=False, eco=False, bounded_prefill=False,
+    continuous=False, wait_until_deadline=False, eco=False, bounded_prefill=False, between_waves=False,
 ):
+    """Wait for free memory without paging. The share of free memory is never negotiable.
+
+    Other programs can page for hours on a full Mac. With between_waves, one quiet second is enough
+    after WAVES seconds of waiting, and a slightly warm Mac may start. The live limits still apply."""
     start = clock()
     end = deadline if wait_until_deadline else min(start + 360, deadline)
     quiet = 0
@@ -83,7 +91,7 @@ def wait_for_room(
                 status += f", thermal {heat}"
                 available = heat == "nominal"
                 if not available and not eco:
-                    status = f"the Mac is warm (thermal {heat}), letting it cool down. Memory is fine"
+                    status = f"the Mac is warm (thermal {heat}), letting it cool down. No program is swapping now"
             # Leave margin for the first inference even at nominal temperature.
             if eco and heat in {"nominal", "fair"}:
                 load, ceiling = os.getloadavg()[0], 1.6 * (os.cpu_count() or 1)
@@ -98,13 +106,20 @@ def wait_for_room(
                 status += f", CPU idle {idle:.0f}% (need 40%)"
                 available = idle >= 40
             quiet = quiet + 1 if available else 0
+            if (between_waves and not busy and clock() - start >= WAVES and clock() < end
+                    and (snap.free_percent or 0) >= minimum and snap.swapout_pages_per_second is not None
+                    and snap.swapout_pages_per_second < 512
+                    and (heat or sample(snap)["thermal"]) in ("nominal", "fair")):
+                if report:
+                    report(f"Metal · started between two paging waves of other programs after {int(clock() - start)}s")
+                return round(clock() - start, 3)
             if quiet >= (3 if eco else 2) and clock() < end:
                 return round(clock() - start, 3)
         else:
             quiet = 0
         if report and clock() >= progress:
             report(f"Metal · waiting for capacity · {int(clock()-start)}s · {status}")
-            if not advised and "Memory is fine" not in status:
+            if not advised and "No program is swapping" not in status:
                 # Tell the user what fills the memory. MODAI never closes other programs.
                 advised = True
                 if advice := memory_advice(getattr(snap, "total_bytes", None) if snap else None):
@@ -118,8 +133,11 @@ def wait_for_room(
     raise InferencePaused("No quiet window for Metal. No new model was started.")
 
 
-def settle_ssd_server(deadline, cancelled):
-    """Do not start prompt evaluation while the loader is still paging."""
+def settle_ssd_server(deadline, cancelled, *, between_waves=False):
+    """Do not start prompt evaluation while the loader is still paging.
+
+    A new load costs more paging than going on. So with between_waves, paging of other programs does not
+    close a loaded worker while enough memory is free."""
     start = time.monotonic()
     end = min(deadline or start + 45, start + 45)
     quiet = 0
@@ -132,6 +150,8 @@ def settle_ssd_server(deadline, cancelled):
             raise InferencePaused("SSD capacity unavailable after loading")
         quiet = quiet + 1 if snap.free_percent >= 22 and snap.swapout_pages_per_second == 0 else 0
         if quiet >= 3 and time.monotonic() < end and not cancelled():
+            return round(time.monotonic() - start, 3)
+        if between_waves and time.monotonic() - start >= 12 and snap.free_percent >= 20:
             return round(time.monotonic() - start, 3)
         time.sleep(0.5)
     raise InferencePaused("memory pressure: no stable window after loading SSD model")
@@ -170,8 +190,11 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     return info, key, required
 
 
-def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limit=None, window=None):
-    """Yield our child during paging. Keep the original request and wall deadline."""
+def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limit=None, window=None, before=None):
+    """Yield our child during paging. Keep the original request and wall deadline.
+
+    With the paging rate from before the pause, the pause is also a test: if paging goes on without our
+    child, other programs cause it and waiting does not help them."""
     pauses = receipt.setdefault("pacing" if early else "cooldowns", [])
     if len(pauses) >= (limit or (4 if early else 2)) or not callable(getattr(proc, "send_signal", None)):
         return False
@@ -181,6 +204,7 @@ def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limi
     proc.send_signal(signal.SIGSTOP)
     try:
         quiet = 0
+        alone = []
         end = min(started + (window or (12 if early else 24)), deadline)
         while time.monotonic() < end:
             if stop.wait(1) or proc.poll() is not None:
@@ -193,6 +217,12 @@ def cool_owned_server(proc, *, stop, deadline, receipt, stage, early=False, limi
             ):
                 return False
             rate = snap.swapout_pages_per_second
+            if before is not None and rate is not None:
+                alone.append(rate)
+                # The first sample still shows our own last pages.
+                if len(alone) >= 5 and snap.free_percent >= 20 and median(alone[1:]) >= max(512, before / 2):
+                    row.update(resumed=True, others=True, before=before, alone=median(alone[1:]))
+                    return True
             if (
                 rate is not None
                 and rate < 128
@@ -266,10 +296,23 @@ class ResidentGGUF:
     def _cool(self, proc, *, early=False):
         if notice := getattr(self, "notice", None):
             notice()
-        return cool_owned_server(proc, stop=self.stop, deadline=self.deadline,
+        extra = {}
+        if getattr(self, "text_saved", None) is not None and not early:
+            recent = [r["swap_pages_s"] for r in self.receipt["pressure"][-3:] if r["swap_pages_s"] is not None]
+            if recent:
+                extra["before"] = median(recent)
+        done = cool_owned_server(proc, stop=self.stop, deadline=self.deadline,
                                  receipt=self.receipt, stage=self.stage, early=early,
                                  limit=self._pause_limit() if self._pause_limit() > 4 else None,
-                                 window=60 if getattr(self, "text_saved", None) is not None else None)
+                                 window=60 if getattr(self, "text_saved", None) is not None else None, **extra)
+        rows = self.receipt.get("cooldowns") or [{}]
+        if done and extra and rows[-1].get("others"):
+            # Pausing did not lower the paging. Test again later, each time after a longer run.
+            self.not_ours = min(getattr(self, "not_ours", 15) * 2, 120)
+            self.grace = time.monotonic() + self.not_ours
+        elif done:
+            self.not_ours = 15
+        return done
 
     def saved(self):
         """The caller stored the text so far. Count recovered pauses again from here."""
@@ -321,6 +364,8 @@ class ResidentGGUF:
             del samples[:-80]
             hot = hot + 1 if rate is None or rate >= 512 else 0
             self._fit_cache(snap)
+            if time.monotonic() < getattr(self, "grace", 0):
+                hot = 0  # the last pause showed that other programs cause the paging
             # A cold load can cause transient paging. Never keep a process
             # across sustained paging, low headroom, critical heat or overload.
             critical = (
@@ -373,6 +418,7 @@ class ResidentGGUF:
                 size=self.preflight_bytes,
                 continuous=self.client.ssd_profile,
                 wait_until_deadline=getattr(self, "wait_until_deadline", False),
+                **({"between_waves": True} if getattr(self, "between_waves", False) else {}),
                 eco=getattr(self.client, "ssd_architecture", "") == "deepseek2",
                 bounded_prefill=getattr(self.client, "predictive", False) is True
                 and self.receipt.get("ssd", {}).get("prefill_policy", {}).get("policy")
@@ -381,6 +427,7 @@ class ResidentGGUF:
         finally:
             self.receipt["wait_s"] = round(time.monotonic() - started, 3)
         self.receipt["starts"] = 1
+        self.client.between_waves = getattr(self, "between_waves", False)
         self.watcher = threading.Thread(target=self._watch, daemon=True)
         self.watcher.start()
         try:

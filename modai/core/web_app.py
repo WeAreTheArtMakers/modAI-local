@@ -775,7 +775,7 @@ def with_model(model, spec, folder, deadline, minutes, job, tx, prepare=lambda s
         cap = max(128, prior["cache_mib"] // 2) if prior.get("paused") and prior.get("cache_mib") else None
         session = ResidentGGUF(model, CONTEXT, deadline, timeout=minutes * 60, ssd=True,
                                cache_mib="auto", cache_cap=cap)
-        session.wait_until_deadline = True
+        session.wait_until_deadline = session.between_waves = True
         if session.receipt["ssd"]["architecture"] == "deepseek2":
             session.enable_learning()
         plan = session.receipt["ssd"]["adaptive_cache"]

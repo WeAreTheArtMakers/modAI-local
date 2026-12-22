@@ -125,6 +125,7 @@ class LlamaCppClient(ChatCompletions):
         self.storage_profile = {}
         self.expert_cache_mib = 0
         self.live_cache = False
+        self.between_waves = False
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
             raise ValueError("MODAI_LLAMA_GPU_LAYERS must be auto or a nonnegative layer count")
@@ -408,7 +409,8 @@ class LlamaCppClient(ChatCompletions):
                                     from .metal import settle_ssd_server
                                     if not self.stats.get("metal_detected") or not self.stats.get("layers_offloaded"):
                                         raise RuntimeError("SSD launch did not confirm Metal offload")
-                                    settle_ssd_server(self.deadline, lambda: not self._running())
+                                    settle_ssd_server(self.deadline, lambda: not self._running(),
+                                                      **({"between_waves": True} if self.between_waves else {}))
                                 # Keep server output off the terminal and remove it after startup.
                                 (directory / "startup.log").unlink()
                                 return
