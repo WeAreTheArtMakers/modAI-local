@@ -115,6 +115,7 @@ class LlamaCppClient(ChatCompletions):
         self.ssd_lookup = False
         self.predictive = False
         self.persist_kv = False
+        self.journal = False
         self.prediction = {}
         self.trace_run = None
         self.trace_summary = None
@@ -244,15 +245,16 @@ class LlamaCppClient(ChatCompletions):
                 "--reasoning",
                 "on" if think else "off",
             ]
-            if self.persist_kv:
+            if self.persist_kv or self.journal:
                 cmd.extend(["--slot-save-path", str(directory) + os.sep])
             if self.metal_profile:
                 if self.ssd_profile and self.ssd_architecture == "deepseek2":
-                    from modai.models.gguf_info import LEARNING_UBATCH, LITE_UBATCH
+                    from modai.models.gguf_info import LEARNING_UBATCH, LITE_UBATCH, PASS_UBATCH
                     # Six of 64 experts per row. Limit simultaneous cold routes.
-                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
-                                "--ubatch-size", str(getattr(self, "predictive_ubatch", LEARNING_UBATCH)
-                                                      if self.predictive else LITE_UBATCH),
+                    width = getattr(self, "predictive_ubatch", LEARNING_UBATCH) if self.predictive else LITE_UBATCH
+                    wide = width >= PASS_UBATCH
+                    cmd.extend(["--threads", "1", "--threads-batch", "4" if wide else "1",
+                                "--batch-size", str(max(32, width)), "--ubatch-size", str(width),
                                 "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 elif self.ssd_profile and self.ssd_eco:
                     # A wide prefill can touch hundreds of distinct experts per layer.

@@ -32,6 +32,28 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.43 · Continue an interrupted model call
+
+[Download 6.43 for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.43.0) · [Method and limits](docs/experiments/journal643.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.43.0/results.json)
+
+When memory pressure stops a local DeepSeek job, MODAI can now continue the same answer from its last saved tokens. Prompts are also read in one pass over the weights instead of one token at a time.
+
+Both DeepSeek tasks that 6.42 left unfinished are now delivered on the same 16 GiB M1 Pro. One was stopped by memory pressure after 33 generated tokens, resumed at token 33 in a new process and passed 197 project tests. The other passed 785 tests without interruption.
+
+| Fresh delivery of the same two tasks | 6.41 | 6.42 | 6.43 |
+| --- | ---: | ---: | ---: |
+| Delivered | 2/2 | 0/2 | **2/2** |
+| Worker reads after calibration | 276.87 GB | not comparable | **114.27 GB** |
+| Two calibration prompts | 54.50 GB | 54.46 GB | **20.24 GB** |
+
+These runs were **not faster overall**. The Mac was busier than during 6.41, and generated tokens still read about 0.87 GB each. The saving comes from prompts. The 6.43 answers were also 17 tokens shorter in total.
+
+- **Persistent Prefill Checkpoints** save the attention state after each 128-token prompt block and every four generated tokens. `--resume RUN_ID` continues from there. A record only matches the same model, worker, commit, contract and prompt. It stays on your Mac for up to 24 hours and contains the prompt and partial code.
+- **Swap-Aware Streaming** requests no new weight reads between windows while the Mac is swapping heavily. If the pressure lasts, MODAI stops the model and keeps the saved progress.
+- **Inference Cost Predictor** prints a read forecast before generation and learns the rate per token from earlier runs. It does not start a call that clearly exceeds the remaining `--io-budget-gib`.
+
+The [6.42 command](#modai-642--keep-verified-work-across-git-commits) and its optional worker stay the same. The model still needs RAM for shared weights, active experts and attention state.
+
 ## MODAI 6.42 · Keep verified work across Git commits
 
 [Download 6.42 for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.42.0) · [Setup and benchmark method](docs/experiments/dependencies642.md) · [DeepSeek measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.42.0/results.json)
@@ -1824,6 +1846,28 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.43 · Yarıda kesilen model çağrısını sürdürme
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.43.0) · [Yöntem ve sınırlar](docs/experiments/journal643.md) · [Ölçümler](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.43.0/results.json)
+
+Bellek baskısı yerel bir DeepSeek görevini durdurduğunda MODAI aynı yanıta son kaydedilen tokenlardan devam edebilir. İstem de artık tek tek tokenlarla değil, ağırlıklar üzerinde tek geçişte işlenir.
+
+6.42’de yarım kalan iki DeepSeek görevi aynı 16 GiB M1 Pro üzerinde teslim edildi. Biri 33 token üretildikten sonra bellek baskısıyla durdu, yeni bir süreçte 33. tokendan sürdü ve 197 proje testini geçti. Diğeri kesintisiz tamamlandı ve 785 testi geçti.
+
+| Aynı iki görevin yeni üretimi | 6.41 | 6.42 | 6.43 |
+| --- | ---: | ---: | ---: |
+| Teslim | 2/2 | 0/2 | **2/2** |
+| Kalibrasyon sonrası okuma | 276,87 GB | karşılaştırılamaz | **114,27 GB** |
+| İki kalibrasyon istemi | 54,50 GB | 54,46 GB | **20,24 GB** |
+
+Bu koşular **toplamda daha hızlı değildi**. Mac 6.41 ölçümüne göre daha yüklüydü ve üretilen her token hâlâ yaklaşık 0,87 GB okuyor. Kazanç istem işlemeden geliyor. 6.43 yanıtları toplamda 17 token daha kısaydı.
+
+- **Persistent Prefill Checkpoints** dikkat durumunu her 128 tokenlık istem bloğundan ve üretilen her dört tokendan sonra kaydeder. `--resume KOŞU_KİMLİĞİ` buradan sürdürür. Kayıt yalnızca aynı model, çalıştırıcı, commit, sözleşme ve istemle eşleşir. En fazla 24 saat Mac’inde kalır, istemi ve yarım kodu içerir.
+- **Swap-Aware Streaming** Mac yoğun takas yaparken pencereler arasında yeni ağırlık okuması istemez. Baskı sürerse model kapanır, kaydedilen ilerleme korunur.
+- **Inference Cost Predictor** üretimden önce okuma tahminini yazar ve token başına maliyeti önceki koşulardan öğrenir. Kalan `--io-budget-gib` sınırını açıkça aşacak çağrıyı başlatmaz.
+
+Komut ve isteğe bağlı çalıştırıcı 6.42 ile aynıdır. Ortak ağırlıklar, etkin uzmanlar ve dikkat durumu için yine de RAM gerekir.
 
 ### 6.42 · Git geçmişi değişse de doğrulanmış kodu yeniden kullanma
 

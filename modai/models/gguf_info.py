@@ -6,6 +6,8 @@ import struct
 
 LITE_UBATCH = 16
 LEARNING_UBATCH = 2
+# One prompt pass this wide reads each routed expert at most once per layer.
+PASS_UBATCH = 128
 
 
 def index(path, full_size=None, *, expert_spans=None, first=None):
@@ -276,13 +278,19 @@ def lite_admission(info, ubatch=LITE_UBATCH):
 
 
 def predictive_admission(info):
-    """Avoid a host fallback when a two-token batch cannot fit the expert banks."""
+    """Evaluate prompt blocks in one layer-by-layer pass over file-backed weights.
+
+    A token-by-token prompt sends every route through the small device banks and
+    rereads evicted experts. A wide block leaves the banks to generation. Its
+    mapped weights are clean pages, so the admission margin stays the one for
+    a single-token bank or bounded pair.
+    """
     row_bytes = info.get("expert_bank_bytes_per_route") or 0
     minimum = LEARNING_UBATCH * info["experts_used"] * row_bytes
     small = minimum > (info["expert_cache_mib"] << 20)
     chosen = lite_admission(info, 1 if small else LEARNING_UBATCH)
-    return dict(chosen, two_token_min_bytes=minimum,
-                policy="single_token_banks" if small else "bounded_pair")
+    return dict(chosen, ubatch=PASS_UBATCH, two_token_min_bytes=minimum,
+                decode_banks="single_token" if small else "bounded_pair", policy="layer_pass")
 
 
 def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_cap=None):
