@@ -210,7 +210,13 @@ def clean_style(text):
 
 
 def clean_script(text):
-    return re.sub(r"</?script[^>]*>", "", unfence(text), flags=re.I).strip()
+    text = unfence(text)
+    # Some replies hold the whole page. Only what is inside the script tags is code.
+    if inside := re.findall(r"<script\b[^>]*>(.*?)(?:</script\s*>|\Z)", text, re.S | re.I):
+        text = "\n".join(inside)
+    elif re.search(r"</script\s*>\s*<", text, re.I):
+        text = re.split(r"</script\s*>", text, maxsplit=1, flags=re.I)[0]
+    return re.sub(r"</?script[^>]*>", "", text, flags=re.I).strip()
 
 
 FUNCTION = re.compile(r"^(?:async )?function\s*\*?\s*([\w$]+)\s*\(", re.M)
@@ -394,6 +400,14 @@ const y=[...r.getClientRects()].filter(q=>q.width>1).map(q=>q.top);if(y.length>1
 STRETCHED = """()=>[...document.querySelectorAll('canvas')].filter(e=>e.offsetParent&&e.clientWidth&&e.clientHeight&&e.height)
 .map(e=>({id:e.id,a:e.width/e.height,b:e.clientWidth/e.clientHeight,w:e.clientWidth,h:e.clientHeight,cw:e.width,ch:e.height}))
 .filter(c=>Math.max(c.a/c.b,c.b/c.a)>1.12)[0]"""
+# Two texts side by side without a gap, like a name and a number.
+TOUCHING = """()=>{const q=e=>{const w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT),a=[];let n;while(n=w.nextNode())
+if(n.textContent.trim())a.push(n);return a},box=(n,i)=>{const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+1);return r.getBoundingClientRect()};
+for(const e of document.querySelectorAll('body *')){const o=e.nextElementSibling;if(!o||!e.offsetParent||!o.offsetParent||e.closest('svg'))continue;
+const between=e.nextSibling;if(between!==o)continue;const x=q(e).pop(),y=q(o)[0];if(!x||!y)continue;const s=x.textContent,t=y.textContent;
+if(!/[\\p{L}\\d]$/u.test(s)||!/^[\\p{L}\\d]/u.test(t)||!(/\\s/.test(s.trim()+t.trim())||/\\d$/.test(s)!==/^\\d/.test(t)))continue;
+const a=box(x,s.length-1),b=box(y,0);if(a.width&&b.width&&Math.abs(a.top-b.top)<a.height/2&&b.left-a.right<2&&b.left-a.right>-4)
+return s.trim().slice(-20)+t.trim().slice(0,20)}}"""
 
 # What a visitor sees of every element: its place, size and paint. Moving elements are left out.
 LOOKS = """()=>[...document.querySelectorAll('body,body *')].filter(e=>e.offsetParent||e===document.body).map(e=>{
@@ -453,6 +467,8 @@ def try_page(path, spec, shots=None):
                     if label := page.evaluate(CLIPPED):
                         # Overflowing text can cover the button of another row.
                         failure = f"Layout: the text of the button {label!r} does not fit inside it"
+                    elif not failure and (label := page.evaluate(TOUCHING)):
+                        failure = f"Layout: two texts touch each other and read as {label!r}. Put a gap between these elements"
                     if not check["steps"]:
                         if shots:
                             page.screenshot(path=str(shots / "desktop.png"), full_page=True)
@@ -631,28 +647,17 @@ class Builder:
             self.say("Web · markup rejected · " + ", ".join(wrong[:4]))
             self.state["markup_problems"] = wrong[:8]
             del parts["markup"]
-        self.stage("script", script_prompt(spec, parts["markup"]), 3600, clean_script)
+        self.script()
         prompt = style_prompt(spec, parts["markup"], parts["script"])
         self.stage("style", prompt, room(prompt, 2600) if spec.get("design") else 1600, clean_style)
-        report = evaluate(self.folder, spec, parts)
-        if spec.get("design") and not self.state.get("polished"):
-            prompt = polish_prompt(spec, parts["markup"], parts["style"], parts["script"])
-            self.stage("polish", prompt, room(prompt, 2200), clean_style)
-            trial = dict(parts, style=parts["style"] + "\n" + parts["polish"])
-            result = evaluate(self.folder, spec, trial)
-            # A nicer page that breaks a check is not better.
-            if len(result["problems"]) <= len(report["problems"]) and result["passed"] >= report["passed"]:
-                parts["style"], report = trial["style"], result
-            else:
-                self.say("Web · polish rejected · " + result["problems"][0])
-            self.state["polished"] = True
-            self.save()
+        report = self.polish(evaluate(self.folder, spec, parts))
         tried = ""
         while report["problems"] and self.state["repairs"] < REPAIRS:
             self.say(f"Web · {report['passed']}/{report['total']} · " + report["problems"][0])
             self.state["repairs"] += 1
             retry = self.state["repairs"]
             trial = dict(parts)
+            rewritten = False
             layout = [p for p in report["problems"] if p.startswith("Layout")]
             if layout:
                 reply = self.call("repair", style_prompt(spec, parts["markup"], parts["script"]) + "\n\nExisting CSS:\n" + parts["style"]
@@ -674,6 +679,7 @@ class Builder:
                 if trial["script"] is None or any("syntax" in p for p in report["problems"]) and retry % 2 == 0:
                     trial["script"] = clean_script(self.call("script", script_prompt(spec, parts["markup"])
                         + "\n\nA previous version failed: " + "; ".join(report["problems"][:3]), 3600, retry))
+                    rewritten = True
             result = evaluate(self.folder, spec, trial)
             better = (result["browser"], result["passed"], -len(result["problems"])) >= (
                 report["browser"], report["passed"], -len(report["problems"]))
@@ -683,10 +689,69 @@ class Builder:
             if better:
                 parts.update(trial)
                 report = result
+                if rewritten:
+                    self.state["restyle"] = True
             self.save()
+        if self.state.get("restyle") and not report["problems"]:
+            report = self.restyle(report)
         report = evaluate(self.folder, spec, parts)
         self.state["report"] = report
         self.save()
+        return report
+
+    def script(self):
+        """A script that does not parse is written again before any style is made for it."""
+        spec, parts = self.spec, self.state["parts"]
+        # The count and the reason are saved, so a pause continues the same attempt.
+        for retry in range(self.state.get("script_tries", 0), 3):
+            prompt = script_prompt(spec, parts["markup"]) + self.state.get("script_note", "")
+            fresh = "script" not in parts
+            self.stage("script", prompt, 3600, clean_script, retry)
+            _, problems = inspect(assemble(spec, dict(markup=parts["markup"], script=parts["script"])))
+            broken = [p for p in problems if "syntax" in p]
+            if not fresh or not broken or retry == 2:
+                return
+            cut = self.state["calls"][-1]["stop"] == "length"
+            self.say("Web · script rejected · " + broken[0])
+            self.state["rejected"] = parts.pop("script")
+            self.state["script_tries"] = retry + 1
+            self.state["script_note"] = (
+                "\n\nA previous version failed: " + broken[0]
+                + (". It was too long and ended in the middle. Write less than half as much code, without comments "
+                   "and without repetition." if cut else "") + " Return only JavaScript, no HTML.")
+            self.save()
+
+    def restyle(self, report):
+        """A new script can create other elements. Rules for the old ones would leave them bare."""
+        spec, parts = self.spec, self.state["parts"]
+        prompt = style_prompt(spec, parts["markup"], parts["script"])
+        self.say("Web · the script is new, so the style is written again")
+        style = clean_style(self.call("style", prompt, room(prompt, 2600) if spec.get("design") else 1600, 1))
+        self.state["restyle"] = False
+        trial = dict(parts, style=style)
+        result = evaluate(self.folder, spec, trial)
+        if style and not result["problems"]:
+            parts.update(trial)
+            parts.pop("polish", None)
+            self.state["polished"] = False
+            report = self.polish(result)
+        self.save()
+        return report
+
+    def polish(self, report):
+        """One stage only for the look. A nicer page that breaks a check is not better."""
+        spec, parts = self.spec, self.state["parts"]
+        if spec.get("design") and not self.state.get("polished"):
+            prompt = polish_prompt(spec, parts["markup"], parts["style"], parts["script"])
+            self.stage("polish", prompt, room(prompt, 2200), clean_style)
+            trial = dict(parts, style=parts["style"] + "\n" + parts["polish"])
+            result = evaluate(self.folder, spec, trial)
+            if len(result["problems"]) <= len(report["problems"]) and result["passed"] >= report["passed"]:
+                parts["style"], report = trial["style"], result
+            else:
+                self.say("Web · polish rejected · " + result["problems"][0])
+            self.state["polished"] = True
+            self.save()
         return report
 
 

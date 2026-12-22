@@ -555,3 +555,58 @@ def test_the_browser_sees_which_rules_change_the_screen(tmp_path):
     assert looks(old + "@media(max-width:640px){#list li{flex-wrap:nowrap}}") == first
     assert looks(old + "@media(max-width:640px){#list li{flex-direction:row}}") != first
     assert looks(old + "li span{color:red}") != first
+
+
+def test_a_cut_script_is_written_again_before_any_style(tmp_path, monkeypatch):
+    spec = SPEC
+    calls = []
+
+    def ask(stage, prompt, limit, temperature, start="", keep=None):
+        calls.append((stage, prompt, start))
+        if len(calls) == 3:
+            keep("var kept = 1;")
+            raise RuntimeError("pause")
+        text = {"markup": MARKUP, "style": "p{margin:0}"}.get(stage, GOOD[:-9] if len(calls) == 2 else GOOD)
+        return dict(text=text, tokens=5, seconds=1, stop="length" if len(calls) == 2 else "stop")
+    monkeypatch.setattr(web, "evaluate", lambda f, s, parts: dict(passed=2, total=2, browser=True, problems=[]))
+    with pytest.raises(RuntimeError):
+        web.Builder(spec, tmp_path, ask).run()
+    report = web.Builder(spec, tmp_path, ask).run()
+    assert not report["problems"] and [c[0] for c in calls] == ["markup", "script", "script", "script", "style"]
+    assert "ended in the middle" in calls[2][1] and calls[3][1] == calls[2][1] and calls[3][2] == "var kept = 1;"
+
+
+def test_only_the_code_of_a_whole_page_is_kept():
+    page = "<!DOCTYPE html><html><body><p>x</p><script>\nlet a = 1;\n</script></body></html>"
+    assert web.clean_script(page) == "let a = 1;"
+    assert web.clean_script("let a = 1;\n</script>\n</body></html>") == "let a = 1;"
+    assert web.clean_script("<script>\nlet a = 1;") == "let a = 1;"
+    assert web.clean_script("let a = '<b>';") == "let a = '<b>';"
+
+
+def test_a_new_script_after_the_style_gets_a_new_style(tmp_path, monkeypatch):
+    spec = SPEC
+    calls = []
+
+    def ask(stage, prompt, limit, temperature, start="", keep=None):
+        calls.append(stage)
+        text = {"markup": MARKUP, "style": f"p{{margin:{len(calls)}px}}", "repair": "nothing useful"}.get(
+            stage, GOOD if calls.count("script") == 1 else GOOD + "\nlet fixed = 1;")
+        return dict(text=text, tokens=5, seconds=1, stop="stop")
+    monkeypatch.setattr(web, "evaluate", lambda f, s, parts: dict(
+        passed=2 if "fixed" in parts["script"] else 1, total=2, browser=True,
+        problems=[] if "fixed" in parts["script"] else ["Check 'count', step 2: wrong"]))
+    builder = web.Builder(spec, tmp_path, ask)
+    assert not builder.run()["problems"]
+    assert calls == ["markup", "script", "style", "repair", "script", "style"]
+    assert builder.state["parts"]["style"] == "p{margin:6px}" and not builder.state["restyle"]
+
+
+@pytest.mark.parametrize("body, touches", [
+    ("<li><span>Read 20 pages</span><span>1 day</span></li>", True),
+    ("<li><span>Read 20 pages</span> <span>1 day</span></li>", False),
+    ("<li style='display:flex;gap:9px'><span>Read 20 pages</span><span>1 day</span></li>", False),
+    ("<h1><span>Pol</span><span>aris</span></h1>", False)])
+def test_touching_texts_are_a_layout_problem(tmp_path, body, touches):
+    found = page_problems(tmp_path, f"<ul>{body}</ul>", "")
+    assert any("touch each other" in p for p in found) is touches, found
