@@ -257,6 +257,9 @@ def execute(args, runs, session, *, prior=None):
         if prior is not None:
             failed, saved = recover(runs, prior, state, labels)
             hints = failed or hints
+            if not saved and getattr(args, "predictive_cache", False):
+                from modai.models.io_governor import recovery_plan
+                recovery_plan(session, spec, state.get("resumed_after_pressure"))
             print(f"CLI · continuing {prior} · {'rechecking program' if saved else 'retrying generation'}", flush=True)
         checkpoint(run, state, "pending", hints)
         if saved is None and getattr(args, "expert_trace", False):
@@ -289,6 +292,7 @@ def execute(args, runs, session, *, prior=None):
                     from modai.models.io_governor import instruction
                     brief = instruction(session.receipt, spec, hints)
                     session.compact_instruction = brief is not None
+                    session.expression_request = bool(brief and session.receipt["io_governor"].get("expression"))
                     prompt = brief or cli.prompt(
                         spec, hints, retry=turn + int(bool(state["remembered_failures"])),
                         compact=getattr(args, "low_memory", False) and not getattr(args, "persist_kv", False))
@@ -296,12 +300,24 @@ def execute(args, runs, session, *, prior=None):
                 row = dict(turn=turn + 1, hints=hints[:4])
                 calls = session.receipt["calls"]
                 text = candidate(raw, spec["target"], row, stopped=bool(calls and calls[-1]["complete"]))
+                if text and saved is None and getattr(session, "expression_request", False):
+                    from modai.models.io_governor import render_expression
+                    if calls and calls[-1]["complete"]:
+                        text = render_expression(text, row)
+                    else:
+                        text = None
                 state["attempts"].append(row)
                 if text is None:
                     row.update(status="discarded", failed=["complete Python syntax"])
                 else:
                     if saved is None and spec["kind"] == "argv":
                         text = restore_cli_import(text, row)
+                        from modai.quality.execution_repair import serialize_mapping
+                        replacement = serialize_mapping(text, spec)
+                        if replacement:
+                            text, row["serialization_repair"] = replacement
+                    elif state.get("checkpoint_repair"):
+                        row["serialization_repair"] = state["checkpoint_repair"]
                     digest = hashlib.sha256(text.encode()).hexdigest()
                     row["sha256"] = digest
                     if digest in known:

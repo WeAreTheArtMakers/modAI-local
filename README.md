@@ -57,6 +57,8 @@ modai --auto-mode --cli-contract task.json --gguf @deepseek-agent \
 modai --expert-history argv
 ```
 
+The two delivered programs passed 197 toolz tests (one version skip) and 785 more-itertools tests. One needed a JSON formatting repair and the other resumed after memory pressure. [Download the programs and run their 20 independent output checks](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.40.0/deepseek-examples.zip) with `python3 verify.py` in the extracted folder.
+
 The threshold is a cumulative read count. It does not reserve 256 GiB of space. Expert traces are optional and private. The app and the native worker install separately. Model weights stay on the selected drive. Active weights and attention state still require RAM.
 
 ## MODAI 6.39 · Replay real expert routes on Apple Silicon
@@ -1788,6 +1790,8 @@ Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrolle
 - Yeni [6.40 çalışma motorunu](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.40.0/predictive-ssd-kit.zip) açıp `bash scripts/predictive/build.sh` ile derle. Motor son 16 geçişte hangi uzmanların tekrar kullanıldığını öğrenir. Yavaş depolamada eşzamanlı okumaları azaltır.
 - Çevrimdışı Metal CLI görevinde `--io-budget-gib 256` ile işçi başına okuma eşiği koyabilirsin. Açılış, kalibrasyon ve tekrarlar bu sayaca dahildir. Örnekleme sırasında eşik aşılabilir. Duraklatılan görevi aynı komuta `--resume KOŞU_ID` ekleyerek yeni bütçeyle sürdür.
 - `modai --expert-history argv` son görevlerdeki okuma maliyetini ve duraklamaları gösterir. `--expert-trace` ile kaydettiğin özel izleri `modai --replay-experts KOŞU_ID` ile modeli yüklemeden karşılaştırabilirsin.
+
+`toolz` görevinde elle yazılan JSON çıktısı Unicode testinde kaldı. MODAI kayıtlı kodun biçimlendirmesini modeli yeniden çağırmadan düzeltti. 197 test geçti, bir sürüm testi atlandı. `more-itertools` görevi bellek baskısında durduktan sonra dört okuyucuyla devam etti ve 785 testi geçti. [İki örneği indirip](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.40.0/deepseek-examples.zip) açtığın klasörde `python3 verify.py` ile 20 kontrolü tekrarlayabilirsin.
 
 Ölçümler 16 GiB M1 Pro ve dahili SSD üzerinde iki küçük Python aracıyla yapıldı. Fiziksel SD kart ve harici disk performansı ölçülmedi. Süreç okuma sayacı SSD aşınmasını göstermez.
 

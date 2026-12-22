@@ -150,3 +150,62 @@ def pace(plan, used, now, free, swap):
         return False
     plan["streak"] = 0
     return True
+
+
+def recovery_plan(session, spec, resumed):
+    """A new process after resource pressure can use a smaller reader queue."""
+    plan = session.receipt.get("io_governor", {})
+    if not resumed or not plan:
+        return
+    storage = plan["storage"]
+    storage.update(readers=min(4, storage["readers"]), demand_only=True)
+    session.client.storage_profile = storage
+    plan["pressure_recovery"] = True
+    print(f"SSD · resume · reader limit {storage['readers']}", flush=True)
+    if plan["compact_first"] and all(e["exit"] == 0 for e in spec["examples"]):
+        plan["expression"] = True
+
+
+EXPRESSION_INSTRUCTION = (
+    "Python 3. Return one expression for stdout using args (list of CLI strings). "
+    "Available modules: collections, itertools, json, math, re, sys. "
+    "No print, imports, comments or markdown."
+)
+
+
+def render_expression(text, details):
+    """Wrap a complete model expression in an argv entry point. Never evaluate in-process."""
+    import ast
+    import hashlib
+
+    if not text:
+        return None
+    tree = ast.parse(text)
+    if len(tree.body) != 1 or not isinstance(tree.body[0], ast.Expr):
+        return text
+    expr = tree.body[0].value
+    modules = {"collections", "itertools", "json", "math", "re", "sys"}
+    used = {
+        n.id
+        for n in ast.walk(expr)
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+    }
+    if not used.intersection({"args", "sys"}):
+        return text
+    imports = sorted((modules & used) | {"sys"})
+    lines = ["import " + name for name in imports]
+    if "args" in used:
+        lines.append("args = sys.argv[1:]")
+    body = ast.unparse(expr)
+    printing = (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "print"
+    )
+    lines.append(body if printing else f"print({body})")
+    code = "\n".join(lines) + "\n"
+    compile(code, "<cli-expression>", "exec")
+    details["entry_point"] = dict(
+        kind="expression", model_sha256=hashlib.sha256(text.encode()).hexdigest()
+    )
+    return code

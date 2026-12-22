@@ -240,3 +240,135 @@ def test_only_bounded_public_examples_enter_a_compact_prompt():
     r = {"calls": [], "io_governor": {"compact_first": True}}
     assert io.instruction(r, spec, []) == 'Keep order\nargv ["z","b","z"] -> "z,b"'
     assert r["io_governor"]["public_example"] == 2
+
+
+def test_recovery_limits_new_workers_only_on_a_confirmed_pause():
+    plan = dict(compact_first=True, storage=dict(readers=8, demand_only=False))
+    session = NS(receipt={"io_governor": plan}, client=NS())
+    spec = dict(examples=[{"exit": 0}])
+    io.recovery_plan(session, spec, False)
+    assert plan["storage"]["readers"] == 8 and "expression" not in plan
+    io.recovery_plan(session, spec, True)
+    assert plan["expression"] and session.client.storage_profile["readers"] == 4
+    assert session.client.storage_profile["demand_only"]
+    card = dict(compact_first=True, storage=dict(readers=2))
+    session.receipt["io_governor"] = card
+    io.recovery_plan(session, dict(examples=[{"exit": 1}]), True)
+    assert card["storage"]["readers"] == 2 and "expression" not in card
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("len(args)", "2"),
+        ("print(len(args))", "2"),
+        ("json.dumps(args)", '["a", "b"]'),
+        ("sys.argv[1].upper()", "A"),
+        ("sum(1 for a in args)", "2"),
+    ],
+)
+def test_only_complete_model_expression_gets_cli_entry_point(
+    tmp_path, source, expected
+):
+    import sys
+
+    details = {}
+    code = io.render_expression(source, details)
+    assert details["entry_point"]["kind"] == "expression"
+    path = tmp_path / "app.py"
+    path.write_text(code)
+    result = subprocess.run(
+        [sys.executable, "-I", str(path), "a", "b"],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert result.stdout == expected + "\n" and not result.stderr
+
+
+def test_expression_adapter_does_not_invent_missing_code():
+    assert io.render_expression(None, {}) is None
+    for script in ("import sys\nprint(sys.argv)", "'just text'", "x=0"):
+        assert io.render_expression(script, {}) == script
+
+
+def test_verified_json_output_repair_is_specific_to_direct_mapping(tmp_path):
+    import json
+    import sys
+    from modai.quality.execution_repair import serialize_mapping
+
+    keys = ['t"est', "bar\\baz", "ı"]
+    src = '''import sys
+data = dict.fromkeys(sys.argv[1:], 3)
+print(f"""{{
+{', '.join(f'"{k}": {data[k]}' for k in data)}
+}}""")
+'''.replace("{{\n{", "{{{").replace("}\n}}", "}}}")
+    spec = {
+        "kind": "argv",
+        "task": "Print a JSON object",
+        "examples": [{"output": "{}", "exit": 0}, {"output": '{"a": 3}', "exit": 0}],
+    }
+    result = serialize_mapping(src, spec)
+    assert result and result[1]["kind"] == "json_mapping"
+    script = tmp_path / "test.py"
+    script.write_text(result[0])
+    assert (
+        subprocess.check_output([sys.executable, "-I", str(script), *keys], text=True)
+        == json.dumps(dict.fromkeys(keys, 3)) + "\n"
+    )
+    for variant in ("for k in data if k", "for k in sorted(data)", "for k in items"):
+        assert not serialize_mapping(src.replace("for k in data", variant), spec)
+    assert not serialize_mapping(src.replace("data[k]", "data[k] + 1"), spec)
+    assert not serialize_mapping(src, dict(spec, task="normal table"))
+    assert not serialize_mapping(
+        src, dict(spec, examples=[dict(output='{"a":3}', exit=0)])
+    )
+
+
+def test_retry_cannot_reuse_failed_delivery_or_changed_checkpoint(tmp_path):
+    import hashlib
+    import json
+    from modai.core.cli_continuity import recover
+
+    old = "20261222-122420-112200"
+    d = tmp_path / old
+    d.mkdir()
+    spec = dict(
+        kind="argv", task="Print JSON", examples=[dict(output='{"x": 1}', exit=0)]
+    )
+    state = dict(
+        engine="cli-contract",
+        workspace="p",
+        model="m",
+        base_commit="git",
+        cli_spec_name="task.json",
+        cli_contract=spec,
+    )
+    text = 'print("x")\n'
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    checks = [
+        dict(name=k, verdict="PASS") for k in ("cli_acceptance", "test_integrity")
+    ]
+    checks.append(dict(name="pytest", verdict="FAIL"))
+    receipt = dict(
+        state,
+        offline=True,
+        phase="delivery_failed",
+        status="needs_attention",
+        delivery=dict(verdict="FAIL", checks=checks),
+        attempts=[dict(status="accepted", failed=[], sha256=digest)],
+        checkpoint=dict(stage="accepted", sha256=digest),
+    )
+    (d / "state.json").write_text(json.dumps(receipt))
+    target = d / "accepted.py.txt"
+    target.write_text(text)
+    with pytest.raises(ValueError, match="No supported"):
+        recover(tmp_path, old, state.copy(), [])
+    target.write_text(text + "# changed")
+    with pytest.raises(ValueError, match="integrity"):
+        recover(tmp_path, old, state.copy(), [])
+    checks[1]["verdict"] = "FAIL"
+    (d / "state.json").write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match="isolated"):
+        recover(tmp_path, old, state.copy(), [])

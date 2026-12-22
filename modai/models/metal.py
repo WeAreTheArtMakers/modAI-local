@@ -411,6 +411,9 @@ class ResidentGGUF:
         compact = stage == "candidate" and getattr(self, "compact_instruction", False)
         if compact:
             system = "Complete Python 3 CLI code only. Standard library, no markdown. Use import sys."
+        if compact and getattr(self, "expression_request", False):
+            from .io_governor import EXPRESSION_INSTRUCTION
+            system = EXPRESSION_INSTRUCTION
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         slot = getattr(self, "prompt_slot", None)
         if stage == "candidate" and slot is not None and slot.row["status"] == "pending":

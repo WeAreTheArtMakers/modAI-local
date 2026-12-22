@@ -59,3 +59,58 @@ def propose(text, spec, result):
     compile(proposal, "<repair>", "exec")
     return proposal, dict(kind=cause, previous_failed=list(errors),
                           source_sha256=hashlib.sha256(text.encode()).hexdigest())
+
+
+def serialize_mapping(text, spec):
+    """Recognize a direct hand-rendered mapping, without inferring the computation."""
+    import json
+
+    if spec.get("kind") != "argv" or not re.search(r"\bjson\b", spec["task"], re.I):
+        return
+    try:
+        examples = [json.loads(x["output"]) for x in spec["examples"]]
+        if not any(examples) or not all(
+            isinstance(value, dict) and not case["exit"] and json.dumps(value) == case["output"]
+            for case, value in zip(spec["examples"], examples)
+        ):
+            return
+    except (ValueError, RecursionError):
+        return
+    if "_modai_json" in text:
+        return
+    tree = ast.parse(text)
+    matches = []
+    for node in ast.walk(tree):
+        # Only accept a whole unfiltered mapping. Never change the selected
+        # keys, value computation, printf conversions or destination stream.
+        match node:
+            case ast.Call(func=ast.Name(id="print"), keywords=[], args=[
+                ast.JoinedStr(values=[
+                    ast.Constant(value="{"),
+                    ast.FormattedValue(conversion=-1, format_spec=None, value=ast.Call(
+                        func=ast.Attribute(value=ast.Constant(value=", "), attr="join"),
+                        keywords=[], args=[ast.GeneratorExp(
+                            generators=[ast.comprehension(target=ast.Name(id=key),
+                                iter=ast.Name(id=mapping), ifs=[], is_async=0)],
+                            elt=ast.JoinedStr(values=[
+                                ast.Constant(value='"'),
+                                ast.FormattedValue(value=ast.Name(id=label), conversion=-1, format_spec=None),
+                                ast.Constant(value='": '),
+                                ast.FormattedValue(conversion=-1, format_spec=None, value=ast.Subscript(
+                                    value=ast.Name(id=source), slice=ast.Name(id=index)))
+                            ]))])),
+                    ast.Constant(value="}")
+                ])]) if key == label == index and mapping == source and key != mapping:
+                matches.append((node, mapping))
+    if len(matches) != 1:
+        return
+    call, name = matches[0]
+    call.args[0] = ast.Call(func=ast.Attribute(value=ast.Name(id="_modai_json", ctx=ast.Load()),
+        attr="dumps", ctx=ast.Load()), args=[ast.Name(id=name, ctx=ast.Load())], keywords=[])
+    pos = int(ast.get_docstring(tree) is not None)
+    while pos < len(tree.body) and isinstance(tree.body[pos], ast.ImportFrom) and tree.body[pos].module == "__future__":
+        pos += 1
+    tree.body.insert(pos, ast.Import(names=[ast.alias(name="json", asname="_modai_json")]))
+    proposal = ast.unparse(ast.fix_missing_locations(tree)) + "\n"
+    compile(proposal, "<serializer>", "exec")
+    return proposal, dict(kind="json_mapping", source_sha256=hashlib.sha256(text.encode()).hexdigest())
