@@ -618,8 +618,8 @@ def test_a_reply_that_repeats_itself_is_stopped():
     kept, why = web.finished("style", rules + rules)
     assert why == "loop" and kept.count("{") <= 18
     line = "ctx.lineTo(centerX + radius, centerY - radius);\n"
-    assert web.finished("script", GOOD + line * 5) is None
-    kept, why = web.finished("script", GOOD + "\n" + line * 6)
+    assert web.finished("script", GOOD + line * 20) is None
+    kept, why = web.finished("script", GOOD + "\n" + line * 40)
     assert why == "loop" and kept.count("lineTo") == 1
     assert web.finished("script", GOOD + "\n" + GOOD) == (GOOD, "loop")
     assert web.finished("script", GOOD) is None
@@ -639,7 +639,7 @@ def test_the_stream_ends_when_the_model_repeats_itself(capsys):
             closed.append(1)
     session = NS(client=NS(chat=stream), model="m", context=8192, reason="", saved=lambda: None)
     reply = web.asker(session)("script", "p", 3600, 0.2)
-    assert closed == [1] and reply["stop"] == "loop" and reply["tokens"] == 32 and reply["text"] == line * 27
+    assert closed == [1] and reply["stop"] == "loop" and reply["tokens"] == 32 and reply["text"] == line
     assert "repeated itself" in capsys.readouterr().out
 
 
@@ -681,3 +681,29 @@ document.getElementById('day').addEventListener('input',e=>draw(+e.target.value)
 def test_a_covered_button_is_a_layout_problem(tmp_path, style, covered):
     found = page_problems(tmp_path, '<main style="position:relative"><button>Send</button><div id="veil"></div></main>', style)
     assert any("covered by #veil" in p for p in found) is covered, found
+
+
+def every_length(stage, text):
+    return [web.finished(stage, text[:n]) for n in range(1, len(text) + 1, 7) if web.finished(stage, text[:n])]
+
+
+def test_correct_code_with_repetition_is_not_stopped():
+    """Cases from a review by another model. Each length of the reply is tried, because the check runs at any time."""
+    stars = "function sky() {\n  box.innerHTML = `\n" + '<span class="star"></span>\n' * 20 + "`;\n}\n"
+    cards = "function wait() {\n  box.innerHTML = `\n" + ('<div class="card skeleton"><p class="line"></p><p class="line short"></p>'
+                                                            '<p class="line"></p></div>\n') * 6 + "`;\n}\n"
+    parts = "".join("(()=>{\nfunction draw(){ box.textContent = '%s'; }\nfunction update(){ draw(); }\nupdate();\n})();\n" % n
+                    for n in ("clock", "chart", "map"))
+    for script in (stars, cards, parts):
+        assert not every_length("script", script)
+    rules = "".join(f".c{i}{{margin:{i}px}}\n" for i in range(12))
+    assert not every_length("style", rules + "@media (max-width:600px){\n" + rules + "}\n@media print{\n" + rules + "}\n")
+    assert web.finished("change", '<script src="chart.js"></script>\n') is None
+
+
+def test_empty_loops_are_stopped():
+    assert web.finished("script", GOOD + "\n});" * 300)[1] == "loop"
+    assert web.finished("script", GOOD + "\n            });" * 90)[1] == "loop"
+    numbered = "".join(f".star:nth-child({i}){{left:{i * 7 % 100}%;top:{i * 3 % 100}%}}\n" for i in range(90))
+    assert web.finished("style", numbered)[1] == "loop"
+    assert web.finished("style", numbered[:1500]) is None

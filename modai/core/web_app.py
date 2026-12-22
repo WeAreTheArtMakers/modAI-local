@@ -294,30 +294,61 @@ def splice(script, reply):
     return script
 
 
+def scoped_rules(style):
+    """CSS rules in order, each with the @media block around it, and where they start."""
+    found, around, start = [], [], 0
+    for m in re.finditer(r"[{}]", style):
+        if m[0] == "{":
+            around.append((" ".join(style[start:m.start()].split()), start))
+        elif around:
+            name, at = around.pop()
+            if not name.startswith("@"):
+                found.append(((*[n for n, _ in around], name, " ".join(style[start:m.start()].split())), at))
+        start = m.end()
+    return found
+
+
+def twice(script):
+    """Top-level functions that are written again. The later one replaces the first, so a page never needs both."""
+    depth, at, seen, again = 0, 0, {}, []
+    for m in FUNCTION.finditer(script):
+        depth += sum((t in "{([") - (t in "})]") for t in TOKEN.findall(script, at, m.start()) if len(t) == 1)
+        at = m.start()
+        if not depth:
+            again += [m] * (m[1] in seen)
+            seen.setdefault(m[1], m.start())
+    return seen, again
+
+
 def finished(stage, text):
     """Stop a reply that has nothing more to give. Returns the useful text and the reason, or None.
 
-    A model that repeats itself fills the whole limit. At 5 tokens per second that costs over ten minutes."""
+    A model that repeats itself fills the whole limit. At 5 tokens per second that costs over ten minutes.
+    Real pages repeat short pieces too, so only about 300 repeated tokens count."""
     if stage in ("script", "repair", "change"):
-        if end := re.search(r"</script\s*>", text, re.I):
+        end = re.search(r"</script\s*>", text, re.I)
+        if end and len(clean_script(text[:end.end()])) >= 40:
             return text[:end.end()], "stop"
     if fence := re.match(r"\s*```[\w-]*\n.*?^```\s*$", text, re.S | re.M):
         return fence[0], "stop"
     for size in range(24, min(600, len(text) // 3) + 1):
-        times = 3 if size >= 80 else 6
+        times = max(3, -(-1200 // size))
         unit = text[-size:]
-        if text[-2 * size:-size] == unit and len(set(unit)) >= 6 and text.endswith(unit * times):
-            return text[:len(text) - (times - 1) * size], "loop"
+        if text[-2 * size:-size] == unit and text.endswith(unit * times):
+            while text.endswith(unit * 2):
+                text = text[:-size]
+            return text, "loop"
+    if len(tail := "".join(text[-1600:].split())) >= 300 and len(set(tail[-300:])) <= 5:
+        return text[:-1200].rstrip(), "loop"  # only brackets and signs
     if stage in ("style", "polish"):
-        found = list(re.finditer(r"[^{}]+\{[^{}]*\}", text))
-        rules = [" ".join(m[0].split()) for m in found]
-        if len(rules) >= 20 and set(rules[-10:]) <= set(rules[:-10]):
-            return text[:found[-10].start()], "loop"
+        rules = scoped_rules(text)
+        keys = [k for k, _ in rules]
+        if len(rules) >= 20 and set(keys[-10:]) <= set(keys[:-10]):
+            return text[:rules[-10][1]], "loop"
+        if len(rules) >= 60 and len({re.sub(r"[\d.]+", "#", " ".join(k)) for k in keys[-40:]}) <= 2:
+            return text, "loop"  # .star:nth-child(137) and so on
     if stage == "script":
-        seen, again = {}, []
-        for m in FUNCTION.finditer(text):
-            again += [m] * (m[1] in seen)
-            seen.setdefault(m[1], m.start())
+        seen, again = twice(text)
         if len(again) >= 2:  # the model starts its script over
             before, copy = text[:seen[again[0][1]]].splitlines(), text[:again[0].start()].splitlines()
             while before and copy and before[-1] == copy[-1]:  # the lines above the function were repeated too
