@@ -113,6 +113,7 @@ class LlamaCppClient(ChatCompletions):
         self.ssd_architecture = "qwen4exp"
         self.ssd_eco = False
         self.ssd_lookup = False
+        self.ssd_drafts = 0
         self.predictive = False
         self.persist_kv = False
         self.journal = False
@@ -267,11 +268,13 @@ class LlamaCppClient(ChatCompletions):
                                 "--ubatch-size", "512" if wide else "128"])
                 cmd.extend(["--no-warmup", "--no-repack", "--verbosity", "4"])
                 if self.ssd_profile:
-                    from modai.models.gguf_info import ssd_flags
+                    from modai.models.gguf_info import draft_flags, ssd_flags
                     cmd.extend(ssd_flags(self.expert_cache_mib, self.ssd_architecture))
                     if self.ssd_lookup:
                         cmd.extend(["--spec-type", "ngram-simple", "--spec-draft-n-max", "2",
                                     "--spec-ngram-simple-size-m", "2"])
+                    elif self.expert_cache_mib:
+                        cmd.extend(draft_flags(self.ssd_drafts))
             elif self.low_memory:
                 cmd.extend(["--batch-size", "256", "--ubatch-size", "128"])
                 if not self.warm_before_inference:
@@ -390,6 +393,7 @@ class LlamaCppClient(ChatCompletions):
                                             self.stats["read_buffer_mib"] = int(staging[1]) * int(staging[2])
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib
                                         self.stats["lookup_requested"] = self.ssd_lookup
+                                        self.stats["draft_tokens"] = self.ssd_drafts if "implementation 'draft-mtp'" in startup else 0
                                         if self.predictive:
                                             self.read_prediction()
                                             self.stats["predictive_active"] = self.prediction.get("active", False)

@@ -260,6 +260,7 @@ def inspect_indexes(paths, *, full_sizes=None, expert_spans=None):
             if deepseek_lite else None
         ),
         experts_used=rows[0]["active_per_layer"],
+        draft_layers=rows[0]["draft_layers"],
         supports_ssd=bool(full_sizes is None and (deepseek_lite or
                           (arch == "qwen4exp" and spans["ngram"] and spans["experts"]))),
     )
@@ -315,6 +316,9 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
     info["runtime_flags"] = {f: f in help_text for f in flags}
     info["lookup_supported"] = all(s in help_text for s in
         ("--spec-type", "ngram-simple", "--spec-draft-n-max", "--spec-ngram-simple-size-m"))
+    # Some models carry a small block that guesses the next tokens. The model then checks
+    # the guesses together, so wrong ones cost time but never change the text.
+    info["draft_tokens"] = draft_tokens(info, help_text)
     info["volume_free_bytes"] = shutil.disk_usage(paths[0].parent).free
     info["non_ngram_file_bytes"] = info["model_bytes"] - info["tensor_bytes"]["ngram"]
     available = info["supports_ssd"] and all(info["runtime_flags"][k] for k in flags[:3])
@@ -348,6 +352,8 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
         try:
             extra = ("deepseek2",) if info["architecture"] == "deepseek2" else ()
             info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
+            drafting = DRAFT_MIB if info["draft_tokens"] and cache_mib else 0
+            info["estimate"]["metal_mib"] += drafting
             while True:
                 if info["architecture"] == "deepseek2":
                     info["prefill_policy"] = lite_admission(info)
@@ -363,6 +369,7 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
                 info["expert_cache_mib"] = cache_mib
                 info["storage_profile"] = profile(paths[0], row["probe"], cache_mib)
                 info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
+                info["estimate"]["metal_mib"] += drafting
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             error = str(exc)[:250]
     if error:
@@ -372,6 +379,29 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
     if "adaptive_cache" in info:
         info["measurement"] += " Read latency is a short file sample, not decoding throughput."
     return info
+
+
+DRAFT_TOKENS = 2
+DRAFT_MIB = 192  # KV cache and buffers of the drafting block. The fit tool does not count them
+
+
+def draft_tokens(info, help_text):
+    """How many tokens the built-in drafting block may guess. 0 turns it off."""
+    import os
+    if not info.get("draft_layers") or info["architecture"] != "qwen4exp" or not all(
+            s in help_text for s in ("draft-mtp", "--spec-draft-n-max", "--spec-draft-n-ubatch")):
+        return 0
+    wanted = os.getenv("MODAI_SSD_DRAFTS", str(DRAFT_TOKENS))
+    if wanted not in ("0", "1", "2", "3", "4"):
+        raise ValueError("MODAI_SSD_DRAFTS must be 0 to 4")
+    return int(wanted)
+
+
+def draft_flags(count):
+    if not count:
+        return ()
+    return ("--spec-type", "draft-mtp", "--spec-draft-n-max", str(count), "--spec-draft-n-ubatch", "32",
+            "--spec-draft-type-k", "q8_0", "--spec-draft-type-v", "q8_0")
 
 
 MMAP_FLAGS = (
@@ -478,6 +508,7 @@ def ssd_settings(path, base_key, context=2048, cache_mib=None, *, cache_cap=None
             (str(shard.resolve()), stamp.st_size, stamp.st_ino, stamp.st_mtime_ns, stamp.st_ctime_ns)
         )
     key = hashlib.sha256(
-        json.dumps([base_key, ssd_flags(info["expert_cache_mib"], info["architecture"]), signatures]).encode()
+        json.dumps([base_key, (*ssd_flags(info["expert_cache_mib"], info["architecture"]),
+                               *draft_flags(info["draft_tokens"])), signatures]).encode()
     ).hexdigest()
     return info, key
