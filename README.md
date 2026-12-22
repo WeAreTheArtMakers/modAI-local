@@ -32,6 +32,27 @@ Follow MODAI’s first 93 days, from an idea on September 13 to v6.6. See why on
 
 [**English homepage**](https://wearetheartmakers.github.io/modAI-local/) · [2:08 installation and coding guide](https://wearetheartmakers.github.io/modAI-local/#video) · [Türkçe site ve altyazılı video](https://wearetheartmakers.github.io/modAI-local/tr.html#video) · [Command builder](https://wearetheartmakers.github.io/modAI-local/#komut) · [Experiments](docs/experiments/README.md)
 
+## MODAI 6.41 · Recheck a working program without loading the model again
+
+[macOS release](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.41.0) · [Setup and experiment](docs/experiments/graph641.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.41.0/results.json) · [Example programs](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.41.0/deepseek-examples.zip)
+
+For offline Python CLI contracts on Apple Silicon, **Verified Inference Reuse** can retrieve a program that passed independent delivery in the last seven days. The project, Git revision, task, tests, Python, local model and engine must match. A new checkout still has to pass acceptance, pytest and integrity checks before MODAI exports a patch. Changing the expert cache size alone no longer invalidates the program.
+
+The optional [6.41 native worker](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.41.0/predictive-ssd-kit.zip) adds two policies. **Predictive Expert Graph** learns which experts tend to follow one another and uses that signal in cache eviction. **Adaptive Expert Compression** samples required reads and switches off when lossless compression saves too little. On the DeepSeek Agent Q4_K_M model, the sample saved about 2% with zlib. The worker bypassed compression.
+
+Build the worker with `bash scripts/predictive/build.sh` from the kit root. Register your GGUF once with `modai storage pin "/path/to/model.gguf" --as deepseek-agent`. From a **trusted, clean Git project** with a tracked [task.json and tests](docs/experiments/graph641.md#try-the-workflow), run the following command twice. It authorizes execution of repository tests.
+
+```bash
+modai --auto-mode --cli-contract task.json --gguf @deepseek-agent \
+  --metal --ssd --predictive-cache --expert-cache-mib auto --expert-trace \
+  --io-budget-gib 256 --num-ctx 1024 --low-memory --allow-write \
+  --trust-project-commands --no-internet --model-timeout 600 --cycles 2
+```
+
+Add `--fresh-inference` to measure a new generation. To disable project memory, remove `--expert-trace` and add `--no-project-memory`. A 256 GiB threshold is a sampled allowance for cumulative reads in one model process. It does not reserve disk space. The model still needs RAM for active weights and attention.
+
+**Measured on a 16 GiB M1 Pro.** DeepSeek completed two small CLI features on local copies of toolz and more-itertools. Both passed on the first response. Repeating the tasks with automatic cache sizing produced identical patches in 4.23 and 15.25 seconds with no additional model calls. Completed generation calls read 271.90 GB combined, down from 340.25 GB in 6.40. Almost all the difference came from a shorter toolz answer. [See the pressure stop, the extra development calibration and the full comparison](docs/experiments/graph641.md#live-results-on-the-m1-pro).
+
 ## MODAI 6.40 · Control how much a local coding task reads
 
 [Download for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.40.0) · [Reproduce the experiment](docs/experiments/io640.md) · [Measurements](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.40.0/results.json) · [Türkçe](#640--disk-okumalarını-yönetme)
@@ -1781,6 +1802,18 @@ The benchmark sends a fixed two-function prompt for `gpt-6.3-astra` and `claude-
 ### Yoğun bir Mac’te çalışmayı sürdürme
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](docs/experiments/native-sessions.md)
+
+### 6.41 · Doğrulanmış kodu modeli tekrar açmadan sınama
+
+[macOS sürümü](https://github.com/WeAreTheArtMakers/modAI-local/releases/tag/v6.41.0) · [Kurulum ve ölçüm yöntemi](docs/experiments/graph641.md) · [Örnek uygulamalar](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.41.0/deepseek-examples.zip)
+
+- **Verified Inference Reuse** aynı proje, Git sürümü, görev, test, Python, model ve motor için son yedi gün içinde doğrulanmış CLI programını yeniden kullanabilir. Önbellek boyutu değişse de önceki kod yeniden sınanabilir. Her teslimde temiz kopya, kabul örnekleri, proje testleri ve bütünlük kontrolleri yeniden çalışır.
+- **Predictive Expert Graph** bir sonraki katmanda gerekebilecek uzmanları geçmiş erişimlerden öğrenir. Düşük doğrulukta tahminlerin önbellek kararına etkisini kapatır.
+- **Adaptive Expert Compression** LZ4 ve zlib ile örnekleme yapar. Kazanç %12,5’in altındaysa ek sıkıştırmayı kapatır. DeepSeek Agent Q4_K_M ile bu koruma devreye girdi.
+
+Apple Silicon için [6.41 motorunu](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.41.0/predictive-ssd-kit.zip) açıp paket kökünde `bash scripts/predictive/build.sh` çalıştır. Model dosyası pakete dahil değildir. Güvendiğin temiz bir Git projesinde, testler ve kayıtlı CLI görev tanımı ile [yukarıdaki komutu](#modai-641--recheck-a-working-program-without-loading-the-model-again) tekrarla. Yeni üretimi zorlamak için `--fresh-inference` ekle. Proje belleğini kapatmak için `--expert-trace` seçeneğini kaldırıp `--no-project-memory` ekle.
+
+**16 GiB M1 Pro ölçümü** — DeepSeek iki yerel depo kopyasına küçük birer komut satırı aracı ekledi. İlk yanıtta toolz için 197 test geçti, bir sürüm testi atlandı. more-itertools için 785 test geçti. Otomatik önbellek ayarıyla tekrarlandığında aynı yamalar sırasıyla 4,23 ve 15,25 saniyede model açılmadan yeniden doğrulandı. Tamamlanan üretim çağrılarının toplam okuması 340,25 GB’tan 271,90 GB’a indi. Farkın neredeyse tamamı toolz yanıtının kısalmasından geldi. [Duraklatılan denemeler ve karşılaştırma](docs/experiments/graph641.md#live-results-on-the-m1-pro).
 
 ### 6.40 · Disk okumalarını yönetme
 

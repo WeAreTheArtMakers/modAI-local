@@ -17,12 +17,24 @@ def instrument(path):
     original = loader.read_bytes()
     if hashlib.sha256(original).hexdigest() != MODEL:
         raise ValueError("Expected unmodified llama.cpp b13513 src/llama-model.cpp")
-    code = data.decode()
+    code = '#ifdef __APPLE__\n#include <compression.h>\n#include <zlib.h>\n#endif\n' + data.decode()
     header = Path(__file__).with_name("retention.h").read_text()
+    header = header.replace('#include "graph.h"', Path(__file__).with_name("graph.h").read_text())
     header = Path(__file__).with_name("trace.h").read_text() + "\n" + header
     ahead = Path(__file__).with_name("advise.inc").read_text()
     # Keep selected-slot protection, free-slot preference and actual transfers intact.
     for needle, replacement in [
+        ("struct moe_cache_reader {", Path(__file__).with_name("packed.h").read_text() +
+            "\nstruct moe_cache_reader {\n#ifdef __APPLE__\n    modai_packed packed;\n#endif"),
+        ("            const bool res = read_piece(p);", """#ifdef __APPLE__
+            bool res = packed.get(p.fd, p.offs, p.n_need, p.buf);
+            if (!res) {
+                res = read_piece(p);
+                if (res) packed.put(p.fd, p.offs, p.n_need, p.buf);
+            }
+#else
+            const bool res = read_piece(p);
+#endif"""),
         ("        if (!uploads.empty()) {", ahead + "\n        if (!uploads.empty()) {"),
         ("struct moe_cache_lru {", header + "\nstruct moe_cache_lru {\n    modai_predictor policy;\n    modai_trace routes;"),
         ("this->n_expert = n_expert;", "this->n_expert = n_expert;\n        policy.init(n_layer, n_expert);"),
@@ -52,6 +64,8 @@ def instrument(path):
             if (n < 0 && errno == EINTR)"""),
         ("g.lru.reset_slots(g.n_slots);", """g.lru.routes.record((int) g.lru.clock.size(), g.lru.n_expert, g.n_slots, -1, 0, 0, {});
         g.lru.reset_slots(g.n_slots);"""),
+        ("        int32_t * slots = slot_map[il];", "        policy.begin(il, uniq, (int)n_tokens);\n        int32_t * slots = slot_map[il];"),
+        ("this->n_slots = n_slots;", "policy.graph.boundary();\n        this->n_slots = n_slots;"),
         ("clock[il] += n_tokens;", "routes.record((int) clock.size(), n_expert, n_slots, il, (int) n_tokens, (int) n_hit, uniq);\n        policy.learn(il, uniq, (int) n_hit, (int) n_tokens);\n        clock[il] += n_tokens;"),
         ("bool in_graph = trace == nullptr", "bool in_graph = !modai_predictor::enabled() && trace == nullptr"),
     ]:
@@ -72,6 +86,10 @@ def instrument(path):
     if text.count(at) != 1:
         raise ValueError("Unexpected model loader layout")
     loader.write_text(text.replace(at, guarded + at))
+    cmake = path.with_name("CMakeLists.txt")
+    if cmake.is_file():
+        with cmake.open("a") as f:
+            f.write('\nif(APPLE)\n    target_link_libraries(llama PRIVATE compression z)\nendif()\n')
     path.write_text(code)
     # The standalone replay tool and the server use the same compiled eviction logic.
     path.with_name("modai-policy.h").write_text(

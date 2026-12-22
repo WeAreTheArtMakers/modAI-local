@@ -5871,6 +5871,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--metal", action="store_true", help="Use Apple Silicon GGUF with --calibrate, --cli-contract or --ssd --auto-mode")
     parser.add_argument("--planner-gguf", metavar="FILE", help="One offline SSD planner, then release it before the --gguf writer")
     parser.add_argument("--planner-seconds", type=int, help="Planner budget including wait and load (30–900 seconds, default 180)")
+    parser.add_argument("--fresh-inference", action="store_true", help="Ignore previously verified programs for this offline predictive CLI job")
     parser.add_argument("--expert-trace", action="store_true", help="Save bounded private MoE routes for offline CLI replay")
     parser.add_argument("--io-budget-gib", type=int, help="Pause a predictive CLI worker at a sampled process read threshold in GiB")
     parser.add_argument("--replay-experts", metavar="RUN_ID", help="Compare cache policies on an existing routing trace without loading weights")
@@ -6036,6 +6037,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 result = report(RUNS, Path(args.workspace or ".").expanduser().resolve(), args.expert_history)
             print(json.dumps(result, indent=2))
             return 0
+        if args.fresh_inference and not (
+            args.cli_contract and args.auto_mode and args.predictive_cache and args.metal
+            and args.ssd and args.no_internet and not args.resume and not args.persist_kv
+        ):
+            raise ValueError("--fresh-inference needs a new offline predictive Metal CLI job without --persist-kv")
         if args.io_budget_gib is not None and not (
             args.cli_contract and args.auto_mode and args.predictive_cache and args.metal
             and args.ssd and args.no_internet and 1 <= args.io_budget_gib <= 65536

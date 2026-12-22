@@ -21,8 +21,11 @@ def runtime(version):
 
 
 def companion():
-    latest = runtime("640") / "modai-expert-replay"
-    return latest if latest.is_file() else runtime("639") / "modai-expert-replay"
+    for version in ("641", "640"):
+        latest = runtime(version) / "modai-expert-replay"
+        if latest.is_file():
+            return latest
+    return runtime("639") / "modai-expert-replay"
 
 
 def read(path, limit):
@@ -45,15 +48,19 @@ def replay(data, policy="639"):
     ):
         raise ValueError("Invalid expert trace")
     tool = companion()
-    modern = tool.parent == runtime("640")
-    if policy not in ("639", "640") or not tool.is_file() or (policy == "640" and not modern):
-        raise ValueError("Build the 6.40 predictive worker to replay expert traces")
+    extra = ("641", "640") if tool.parent == runtime("641") else (
+        ("640",) if tool.parent == runtime("640") else ()
+    )
+    if policy not in ("639", "640", "641"):
+        raise ValueError("Unknown expert replay policy")
+    if policy not in (*extra, "639") or not tool.is_file():
+        raise ValueError(f"Build the 6.{policy[1:]} or newer predictive worker to replay expert traces")
     results = {}
     reference = None
     # Neither the executable path nor options come from the receipt.
     with tempfile.TemporaryDirectory() as folder:
-        for mode in (("640",) if modern else ()) + MODES:
-            option = "640-" + mode if policy == "640" and mode in ("half", "double") else mode
+        for mode in extra + MODES:
+            option = policy + "-" + mode if policy in extra and mode in ("half", "double") else mode
             response = subprocess.run(
                 [str(tool), option],
                 input=data,
