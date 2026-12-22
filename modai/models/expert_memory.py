@@ -76,6 +76,14 @@ def evidence(runs, project, kind, *, engine=None, gains=True):
                 pressure=False,
                 verified=False,
             )
+            worker_bytes = metal.get("io", {}).get("child_read_bytes")
+            if type(worker_bytes) is int and 0 < worker_bytes < 2**60:
+                item["worker_bytes"] = worker_bytes
+            if state["status"] == "paused" and state.get("reason", "").startswith(
+                ("SSD worker read budget", "SSD read budget insufficient")
+            ):
+                yield dict(item, io_stop=True)
+                continue
             if state["status"] == "paused" and "resource pressure" in state.get(
                 "reason", ""
             ):
@@ -126,7 +134,7 @@ def evidence(runs, project, kind, *, engine=None, gains=True):
                     == trace["sha256"]
                 ):
                     policies = trace["policies"]
-                    now = policies["639"]["hit_rate"]
+                    now = policies[trace.get("policy", "639")]["hit_rate"]
                     more = policies["double"]["hit_rate"]
                     if 0 <= now <= more <= 1:
                         item["gain"] = round(more - now, 6)
@@ -154,6 +162,9 @@ def report(runs, project, kind):
         recent = rows[:12]
         times = [r["seconds"] for r in recent if r["verified"]]
         reads = [r["read_bytes"] for r in recent if "read_bytes" in r]
+        # Include interrupted work only when all observed attempts have a
+        # sample. A missing counter must not make a failing policy look cheap.
+        workers = [r["worker_bytes"] for r in recent if "worker_bytes" in r]
         example = rows[0]
         result.append(
             dict(
@@ -164,6 +175,10 @@ def report(runs, project, kind):
                 attempts=len(recent),
                 rejected=sum(bool(r.get("rejected")) for r in recent),
                 deadlines=sum(bool(r.get("timeout")) for r in recent),
+                io_budget_stops=sum(bool(r.get("io_stop")) for r in recent),
+                sampled_worker_bytes_per_delivery=(
+                    round(sum(workers) / len(times)) if times and len(workers) == len(recent) else None
+                ),
                 median_candidate_bytes=median(reads) if reads else None,
                 pressure_runs=sum(r["pressure"] for r in recent),
                 median_candidate_s=round(median(times), 3) if times else None,
@@ -237,10 +252,14 @@ def prepare(session, runs, project, kind, requested):
         observations=len(records),
     )
     if target != plan["selected_mib"]:
+        from .io_governor import profile
         info, session.key, session.preflight_bytes = configure_ssd(
             session.client, session.context, target, session.engine_key
         )
         info["adaptive_cache"] = dict(plan, selected_mib=target)
+        info["storage_profile"] = session.client.storage_profile = profile(
+            Path(session.model.removeprefix("llamacpp:")), plan["probe"], target
+        )
         session.receipt["ssd"] = info
         session.enable_learning()
     session.receipt["expert_budget"] = decision

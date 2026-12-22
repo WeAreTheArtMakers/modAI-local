@@ -5872,6 +5872,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--planner-gguf", metavar="FILE", help="One offline SSD planner, then release it before the --gguf writer")
     parser.add_argument("--planner-seconds", type=int, help="Planner budget including wait and load (30–900 seconds, default 180)")
     parser.add_argument("--expert-trace", action="store_true", help="Save bounded private MoE routes for offline CLI replay")
+    parser.add_argument("--io-budget-gib", type=int, help="Pause a predictive CLI worker at a sampled process read threshold in GiB")
     parser.add_argument("--replay-experts", metavar="RUN_ID", help="Compare cache policies on an existing routing trace without loading weights")
     parser.add_argument("--expert-history", choices=["argv", "file-digest"], help="Show verified local model and budget evidence for this project")
     parser.add_argument("--predictive-cache", action="store_true", help="Request the optional b13513 expert retention extension for SSD mode")
@@ -6035,6 +6036,12 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
                 result = report(RUNS, Path(args.workspace or ".").expanduser().resolve(), args.expert_history)
             print(json.dumps(result, indent=2))
             return 0
+        if args.io_budget_gib is not None and not (
+            args.cli_contract and args.auto_mode and args.predictive_cache and args.metal
+            and args.ssd and args.no_internet and 1 <= args.io_budget_gib <= 65536
+            and not args.resume_automatically
+        ):
+            raise ValueError("--io-budget-gib needs 1..65536 GiB, an offline predictive Metal CLI task and manual resume")
         if args.expert_trace and not (args.cli_contract and args.auto_mode and args.predictive_cache
                                       and args.ssd and args.no_internet and not args.no_project_memory):
             raise ValueError("--expert-trace needs an offline predictive SSD CLI contract with project memory")
@@ -6100,9 +6107,13 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         if args.persist_kv and not (args.ssd and args.auto_mode and args.cli_contract and args.metal
                                     and not args.no_project_memory and args.no_internet):
             raise ValueError("Use --persist-kv with offline --auto-mode --cli-contract --metal --ssd and project memory")
-        if args.predictive_cache and not (args.ssd and args.auto_mode and (args.task or args.cli_contract)
-                                         and args.expert_cache_mib != 0):
-            raise ValueError("Use --predictive-cache with --ssd --auto-mode and a nonzero expert cache")
+        if args.predictive_cache and not (
+            args.ssd and args.expert_cache_mib != 0 and (
+                (args.auto_mode and (args.task or args.cli_contract))
+                or (args.calibrate and args.metal and args.gguf and args.no_internet)
+            )
+        ):
+            raise ValueError("Use --predictive-cache with --ssd and a nonzero cache in Auto Mode or offline Metal calibration")
         if args.planner_gguf is not None:
             if (not args.ssd or not args.metal or not args.gguf or not args.task or not args.auto_mode
                     or not args.no_internet or args.allow_cloud or args.cloud_coder or args.ssd_lookup

@@ -33,15 +33,34 @@ def recover(runs: Path, name, state, labels):
         raise ValueError("Invalid CLI receipt")
     old = json.loads(path.read_text(encoding="utf-8"))
     keys = ("engine", "workspace", "model", "base_commit", "cli_spec_name", "cli_contract")
-    if (not isinstance(old, dict) or old.get("status") != "paused" or old.get("offline") is not True
+    if (not isinstance(old, dict) or old.get("offline") is not True
             or any(old.get(k) != state[k] for k in keys)):
         raise ValueError("Paused CLI run, model, contract, workspace and base commit must match")
+    failed_delivery = old.get("status") == "needs_attention" and old.get("phase") == "delivery_failed"
+    if failed_delivery:
+        delivery = old.get("delivery")
+        if not isinstance(delivery, dict) or delivery.get("verdict") != "FAIL":
+            raise ValueError("Missing independent failure receipt")
+        checks = delivery.get("checks")
+        if not isinstance(checks, list) or any(not isinstance(row, dict) for row in checks):
+            raise ValueError("Invalid independent checks")
+        passed = {row.get("name") for row in checks if row.get("verdict") == "PASS"}
+        failed = [row.get("name") for row in checks if row.get("verdict") != "PASS"]
+        if failed != ["pytest"] or not {"cli_acceptance", "test_integrity"} <= passed:
+            raise ValueError("Only an isolated pytest failure can request a format repair")
+    elif old.get("status") != "paused":
+        raise ValueError("Expected a paused CLI run")
     record = old.get("checkpoint", {})
     if not isinstance(record, dict) or not isinstance(record.get("failed", []), list):
         raise ValueError("Invalid CLI checkpoint")
+    if failed_delivery and record.get("stage") != "accepted":
+        raise ValueError("Missing acceptance checkpoint")
     hints = [s for s in record.get("failed", []) if s in [*labels, "complete Python syntax"]][:32]
     state["resumed_from"] = name
     if record.get("stage") != "accepted":
+        reason = str(old.get("reason", ""))
+        if "resource pressure" in reason or reason.startswith(("SSD worker read budget", "SSD read budget insufficient")):
+            state["resumed_after_pressure"] = True
         return hints, None
     data = prior / "accepted.py.txt"
     if data.is_symlink() or not data.is_file() or data.stat().st_size > 24000:
@@ -53,4 +72,11 @@ def recover(runs: Path, name, state, labels):
             or attempts[-1].get("status") != "accepted" or attempts[-1].get("failed") != []
             or digest != record.get("sha256") or attempts[-1].get("sha256") != digest):
         raise ValueError("CLI checkpoint integrity check failed")
+    if failed_delivery:
+        from modai.quality.execution_repair import serialize_mapping
+        repair = serialize_mapping(text.decode("utf-8"), state["cli_contract"])
+        if not repair:
+            raise ValueError("No supported serializer repair. Start a fresh task.")
+        program, state["checkpoint_repair"] = repair
+        return [], program
     return [], text.decode("utf-8")

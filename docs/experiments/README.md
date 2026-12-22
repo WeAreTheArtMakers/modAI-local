@@ -1,4 +1,6 @@
-# MODAI Local · 12–21 Aralık 2026 deney raporu
+# MODAI Local · 12–22 Aralık 2026 deney raporu
+
+[6.40 · Disk okuma bütçesi ve gerçek Python projeleri](io640.md)
 
 [6.39 · DeepSeek Agent, gerçek uzman izleri ve uyarlamalı bellek](expert639.md)
 

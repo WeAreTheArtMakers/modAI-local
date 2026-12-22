@@ -34,10 +34,18 @@ def instrument(path):
         ("                res_score = score;", "                res_score = score;\n            }"),
         ("n_slots*slot_size + pad", "read_slots()*slot_size + pad"),
         ("i < n_slots; ++i) {\n                st.slots", "i < read_slots(); ++i) {\n                st.slots"),
-        ("n_threads, n_slots, slot_size/1024", "n_threads, read_slots(), slot_size/1024"),
+        ("i < n_threads; ++i) {", "i < readers(); ++i) {"),
+        ("n_threads, n_slots, slot_size/1024", "readers(), read_slots(), slot_size/1024"),
         ("static constexpr int32_t n_threads = 8;", """static constexpr int32_t n_threads = 8;
+    static int32_t readers() {
+        const char * count = std::getenv("MODAI_IO_READERS");
+        if (!count) return n_threads;
+        if (count[0] == '2' && !count[1]) return 2;
+        if (count[0] == '4' && !count[1]) return 4;
+        return n_threads;
+    }
     static int32_t read_slots() {
-        return std::getenv("MODAI_SMALL_IO") ? 2*n_threads : n_slots;
+        return std::getenv("MODAI_SMALL_IO") ? 2*readers() : 4*readers();
     }"""),
         ("            if (n < 0 && errno == EINTR)", """            if (n > 0 && modai_trace::enabled())
                 modai_trace::reads().fetch_add(n, std::memory_order_relaxed);

@@ -25,7 +25,7 @@ def server_binary(*, ssd=False):
     """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
     configured = os.getenv("MODAI_LLAMA_SERVER")
     if ssd and not configured:
-        for engine in ("llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
+        for engine in ("llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
             pinned = Path.home() / ".local/share/modai/runtimes" / engine / "llama-server"
             if pinned.is_file() and os.access(pinned, os.X_OK):
                 return str(pinned)
@@ -37,7 +37,7 @@ def bundled_residency():
     binary = server_binary(ssd=True)
     return any(binary == str(path) and path.is_file() and os.access(path, os.X_OK)
                for path in (Path.home()/".local/share/modai/runtimes"/engine/"llama-server"
-                            for engine in ("llama-b13513-modai639", "llama-b13513-modai638")))
+                            for engine in ("llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
 
 
 def metal_stats(startup):
@@ -118,6 +118,8 @@ class LlamaCppClient(ChatCompletions):
         self.prediction = {}
         self.trace_run = None
         self.trace_summary = None
+        self.trace_policy = "639"
+        self.storage_profile = {}
         self.expert_cache_mib = 0
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
@@ -176,7 +178,7 @@ class LlamaCppClient(ChatCompletions):
                 self.read_prediction()
                 if self.trace_run is not None and self.trace_summary is None:
                     from .expert_trace import collect
-                    self.trace_summary = collect(self._directory.name, self.trace_run)
+                    self.trace_summary = collect(self._directory.name, self.trace_run, self.trace_policy)
                 self._directory.cleanup()
                 self._directory = None
 
@@ -288,6 +290,11 @@ class LlamaCppClient(ChatCompletions):
                 if self.predictive:
                     self.prediction.clear()
                     env["MODAI_MOE_PREDICT"] = "1"
+                    from .expert_trace import runtime
+                    if binary == str(runtime("640") / "llama-server"):
+                        from .io_governor import native_options
+                        env.update(native_options(self.storage_profile or dict(readers=4, demand_only=True)))
+                        self.trace_policy = "640"
                     if self.trace_run is not None:
                         env["MODAI_MOE_TRACE"] = "1"
                     if self.ssd_architecture == "deepseek2" and self.expert_cache_mib <= 256:
@@ -348,6 +355,11 @@ class LlamaCppClient(ChatCompletions):
                                     if self.ssd_profile:
                                         self.stats["direct_io_confirmed"] = "reading the uploaded experts with direct I/O" in startup
                                         staging = re.search(r"(\d+) pinned slots of (\d+) MiB per device", startup)
+                                        workers = re.search(r"direct I/O, (\d+) threads", startup)
+                                        if workers:
+                                            self.stats["read_threads"] = int(workers[1])
+                                        if self.predictive:
+                                            self.stats["expert_policy"] = self.trace_policy
                                         if staging:
                                             self.stats["read_buffer_mib"] = int(staging[1]) * int(staging[2])
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib

@@ -16,11 +16,13 @@ TRACE = "expert-routes.mtr"
 MODES = ("639", "638", "half", "double")
 
 
+def runtime(version):
+    return Path.home() / ".local/share/modai/runtimes" / ("llama-b13513-modai" + version)
+
+
 def companion():
-    return (
-        Path.home()
-        / ".local/share/modai/runtimes/llama-b13513-modai639/modai-expert-replay"
-    )
+    latest = runtime("640") / "modai-expert-replay"
+    return latest if latest.is_file() else runtime("639") / "modai-expert-replay"
 
 
 def read(path, limit):
@@ -33,7 +35,7 @@ def read(path, limit):
     return data
 
 
-def replay(data):
+def replay(data, policy="639"):
     """Reject stale or partial evidence. Byte counts cover the sampled prefix only."""
     if not data.endswith(b"\n") or len(data) > MAX_BYTES:
         raise ValueError("Incomplete expert trace")
@@ -43,15 +45,17 @@ def replay(data):
     ):
         raise ValueError("Invalid expert trace")
     tool = companion()
-    if not tool.is_file():
-        raise ValueError("Build the 6.39 predictive worker to replay expert traces")
+    modern = tool.parent == runtime("640")
+    if policy not in ("639", "640") or not tool.is_file() or (policy == "640" and not modern):
+        raise ValueError("Build the 6.40 predictive worker to replay expert traces")
     results = {}
     reference = None
     # Neither the executable path nor options come from the receipt.
     with tempfile.TemporaryDirectory() as folder:
-        for mode in MODES:
+        for mode in (("640",) if modern else ()) + MODES:
+            option = "640-" + mode if policy == "640" and mode in ("half", "double") else mode
             response = subprocess.run(
-                [str(tool), mode],
+                [str(tool), option],
                 input=data,
                 capture_output=True,
                 cwd=folder,
@@ -78,7 +82,7 @@ def replay(data):
                 or (reference and reference != identity)
             ):
                 raise ValueError("Inconsistent expert replay")
-            if mode == "639" and (diff or hits != observed):
+            if mode == policy and (diff or hits != observed):
                 raise ValueError("Expert replay did not reproduce the recorded hits")
             reference = identity
             results[mode] = dict(
@@ -86,6 +90,7 @@ def replay(data):
             )
     return dict(
         status="verified",
+        policy=policy,
         rows=rows,
         routes=routes,
         measured_hits=observed,
@@ -96,10 +101,10 @@ def replay(data):
     )
 
 
-def collect(directory, run):
+def collect(directory, run, policy="639"):
     try:
         data = read(Path(directory) / "modai-trace", MAX_BYTES)
-        summary = replay(data)
+        summary = replay(data, policy)
         secure_atomic_text(run / TRACE, data.decode("ascii"))
         return summary
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -125,6 +130,6 @@ def inspect(runs, name):
     ):
         raise ValueError("Trace differs from the run receipt")
     try:
-        return replay(data)
+        return replay(data, saved.get("policy", "639"))
     except subprocess.TimeoutExpired as exc:
         raise ValueError("Expert replay timed out") from exc

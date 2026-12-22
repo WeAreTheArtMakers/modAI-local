@@ -19,9 +19,18 @@ struct modai_predictor {
     int experts = 0;
     // In offline replay, reproduce the previous release on exactly the same routes.
     bool legacy = false;
+    bool locality = std::getenv("MODAI_MOE_LOCALITY") != nullptr;
     double eviction(int key, float frequency, int64_t age, int c) const {
         const double original = std::ldexp((double) age + (experts ? 1 : 0), -c) * factor(key);
         if (!experts || legacy || window(key / experts) == 1) return original;
+        if (locality) {
+            // Count actual selections over 16 passes through this layer. Give
+            // the last four passes a second vote. Age still releases stale
+            // experts, even after a burst. Never change the router's top-k.
+            const unsigned mask = reuse[key];
+            const int votes = __builtin_popcount(mask) + __builtin_popcount(mask & 15u);
+            return (1.0 + age) / (1.0 + votes * votes * std::max(1.0f, frequency));
+        }
         // Distinguish routes in the same log-frequency class. A short reuse burst
         // alone must not displace the recurrent experts of all other layers.
         return original * std::ldexp(1.0, c) / std::max(1.0f, frequency);

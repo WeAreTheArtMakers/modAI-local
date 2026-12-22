@@ -29,8 +29,10 @@ struct group {
 
 int main(int argc, char ** argv) {
     if (argc != 2) return 2;
-    const std::string mode(argv[1]);
-    if (mode != "638" && mode != "639" && mode != "half" && mode != "double") return 2;
+    std::string mode(argv[1]);
+    const bool locality = mode == "640" || mode == "640-half" || mode == "640-double";
+    if (locality && mode.size() > 3) mode.erase(0, 4);
+    if (!locality && mode != "638" && mode != "639" && mode != "half" && mode != "double") return 2;
     std::array<group, 8> groups;
     std::string line;
     int rows = 0, routes = 0, hits = 0, observed = 0, different = 0, slots = 0;
@@ -58,6 +60,7 @@ int main(int argc, char ** argv) {
             slots += n;
             p.init(layers, width, n);
             p.policy.legacy = mode == "638";
+            p.policy.locality = locality;
             g.mapping.assign(layers*width, n);
             for (int i = 0; i < layers; ++i) p.slot_map[i] = g.mapping.data()+i*width;
         }
