@@ -16,7 +16,7 @@ CONTEXT = 8192
 REPAIRS = 5
 RESTARTS = 6  # in a row without new text; a restart that adds text starts the count again
 STEPS = {"fill": 3, "choose": 3, "click": 2, "press": 3, "text": 3, "no_text": 3, "visible": 2, "hidden": 2,
-         "drawn": 2, "download": 3, "reload": 1}
+         "drawn": 2, "brighter": 2, "darker": 2, "symmetric": 2, "download": 3, "reload": 1}
 BASE = """:root{--bg:#f7f5f0;--card:#fff;--ink:#22252b;--soft:#646a73;--line:#e0dcd3;--accent:#a3472a;--on-accent:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#16181c;--card:#20242a;--ink:#eceae5;--soft:#a5abb4;--line:#343941;--accent:#e58a68;--on-accent:#1b1210}}
 *{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth}
@@ -53,12 +53,17 @@ def check_steps(check, elements):
         raise ValueError("Each check needs a name and steps")
     if not isinstance(check["steps"], list) or not 0 < len(check["steps"]) <= 40:
         raise ValueError(f"{check['name']}: use 1 to 40 steps")
+    measured = set()
     for step in check["steps"]:
         if (not isinstance(step, list) or not step or STEPS.get(step[0]) != len(step)
                 or not all(isinstance(v, str) for v in step)):
             raise ValueError(f"{check['name']}: invalid step {json.dumps(step)[:100]}")
         if len(step) > 1 and step[1] not in elements:
             raise ValueError(f"{check['name']}: {step[1]!r} is not listed in elements")
+        if step[0] in ("brighter", "darker") and step[1] not in measured:
+            raise ValueError(f"{check['name']}: {step[0]} compares with an earlier step. Put drawn {step[1]} before it")
+        if step[0] in ("drawn", "brighter", "darker"):
+            measured.add(step[1])
 
 
 def validate(spec):
@@ -107,7 +112,9 @@ PLAIN = dict(
     fill='type "{1}" into #{0}', choose='choose "{1}" in #{0}', click="click #{0}",
     press='click the button "{1}" inside #{0}', text='#{0} must now contain exactly this text: "{1}"',
     no_text='#{0} must no longer contain "{1}"', visible="#{0} must be visible", hidden="#{0} must be hidden",
-    drawn="the canvas #{0} must show a drawing", download='click #{0}; it must save a file that contains "{1}"',
+    drawn="the canvas #{0} must show a drawing", brighter="the drawing in #{0} must now have a larger bright area than before",
+    darker="the drawing in #{0} must now have a smaller bright area than before",
+    symmetric="the left and right half of the drawing in #{0} must mirror each other", download='click #{0}; it must save a file that contains "{1}"',
     reload="reload the page")
 
 
@@ -287,6 +294,38 @@ def splice(script, reply):
     return script
 
 
+def finished(stage, text):
+    """Stop a reply that has nothing more to give. Returns the useful text and the reason, or None.
+
+    A model that repeats itself fills the whole limit. At 5 tokens per second that costs over ten minutes."""
+    if stage in ("script", "repair", "change"):
+        if end := re.search(r"</script\s*>", text, re.I):
+            return text[:end.end()], "stop"
+    if fence := re.match(r"\s*```[\w-]*\n.*?^```\s*$", text, re.S | re.M):
+        return fence[0], "stop"
+    for size in range(24, min(600, len(text) // 3) + 1):
+        times = 3 if size >= 80 else 6
+        unit = text[-size:]
+        if text[-2 * size:-size] == unit and len(set(unit)) >= 6 and text.endswith(unit * times):
+            return text[:len(text) - (times - 1) * size], "loop"
+    if stage in ("style", "polish"):
+        found = list(re.finditer(r"[^{}]+\{[^{}]*\}", text))
+        rules = [" ".join(m[0].split()) for m in found]
+        if len(rules) >= 20 and set(rules[-10:]) <= set(rules[:-10]):
+            return text[:found[-10].start()], "loop"
+    if stage == "script":
+        seen, again = {}, []
+        for m in FUNCTION.finditer(text):
+            again += [m] * (m[1] in seen)
+            seen.setdefault(m[1], m.start())
+        if len(again) >= 2:  # the model starts its script over
+            before, copy = text[:seen[again[0][1]]].splitlines(), text[:again[0].start()].splitlines()
+            while before and copy and before[-1] == copy[-1]:  # the lines above the function were repeated too
+                before.pop(), copy.pop()
+            return "\n".join(copy).rstrip(), "loop"
+    return None
+
+
 class Finder(HTMLParser):
     """Source range of the element with one id."""
 
@@ -341,6 +380,13 @@ def assemble(spec, parts):
 
 
 # Browser ----------------------------------------------------------------
+# Mean light of a canvas on black, and the share of light that differs from its mirror image.
+LIGHT = """e=>{const n=96,c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');x.fillStyle='#000';
+x.fillRect(0,0,n,n);if(e.width&&e.height)x.drawImage(e,0,0,n,n);const d=x.getImageData(0,0,n,n).data,l=[];let sum=0,off=0;
+for(let i=0;i<n*n;i++)sum+=l[i]=(.2126*d[4*i]+.7152*d[4*i+1]+.0722*d[4*i+2])/255;
+for(let y=0;y<n;y++)for(let i=0;i<n;i++)off+=Math.abs(l[y*n+i]-l[y*n+n-1-i]);return [sum/n/n,sum?off/2/sum:0]}"""
+
+
 def act(page, step):
     """Run one contract step. Raise AssertionError with a plain description."""
     from playwright.sync_api import Error
@@ -369,6 +415,11 @@ def act(page, step):
                 if kind == "drawn":
                     good = item.evaluate("e=>{const b=document.createElement('canvas');b.width=e.width;b.height=e.height;"
                                          "return e.width>0&&e.toDataURL()!==b.toDataURL()}")
+                elif kind in ("brighter", "darker"):
+                    now, was = item.evaluate(LIGHT)[0], page.light.get(rest[0], 0)
+                    good = now > was * 1.03 + 0.002 if kind == "brighter" else now < was * 0.97 - 0.002
+                elif kind == "symmetric":
+                    good = item.evaluate(LIGHT)[1] < 0.12
                 elif kind in ("visible", "hidden"):
                     good = item.is_visible() == (kind == "visible")
                 else:
@@ -377,10 +428,15 @@ def act(page, step):
                 if good or time.monotonic() > deadline:
                     break
                 page.wait_for_timeout(100)
+            if good and kind in ("drawn", "brighter", "darker"):
+                page.light = {**getattr(page, "light", {}), rest[0]: item.evaluate(LIGHT)[0]}
             if not good:
                 shown = f". It shows {seen[:160]!r}" if kind in ("text", "no_text") else ""
                 wanted = {"text": "should contain", "no_text": "should not contain", "visible": "should be visible",
-                          "hidden": "should be hidden", "drawn": "canvas is still empty"}[kind]
+                          "hidden": "should be hidden", "drawn": "canvas is still empty",
+                          "brighter": "should have a larger bright area than at the step before",
+                          "darker": "should have a smaller bright area than at the step before",
+                          "symmetric": "should look the same when it is mirrored left to right"}[kind]
                 raise AssertionError(f"#{rest[0]} {wanted} {rest[1] if len(rest) > 1 else ''}".strip() + shown)
     except Error as exc:
         raise AssertionError(f"could not {kind} #{' '.join(rest)}: {str(exc).splitlines()[0][:160]}") from None
@@ -408,6 +464,16 @@ const between=e.nextSibling;if(between!==o)continue;const x=q(e).pop(),y=q(o)[0]
 if(!/[\\p{L}\\d]$/u.test(s)||!/^[\\p{L}\\d]/u.test(t)||!(/\\s/.test(s.trim()+t.trim())||/\\d$/.test(s)!==/^\\d/.test(t)))continue;
 const a=box(x,s.length-1),b=box(y,0);if(a.width&&b.width&&Math.abs(a.top-b.top)<a.height/2&&b.left-a.right<2&&b.left-a.right>-4)
 return s.trim().slice(-20)+t.trim().slice(0,20)}}"""
+
+# A control that something else covers completely, in the middle and near all corners.
+COVERED = """()=>{for(const e of document.querySelectorAll('button,a[href],input,select,textarea')){if(!e.offsetParent||e.disabled)continue;
+e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+if(r.width<12||r.height<12||s.pointerEvents=='none'||s.opacity<.1)continue;let hit,open=0,seen=0;
+for(const [a,b] of [[.5,.5],[.15,.2],[.85,.2],[.15,.8],[.85,.8]]){const x=r.left+r.width*a,y=r.top+r.height*b;
+if(x<0||y<0||x>=innerWidth||y>=innerHeight)continue;seen++;const t=document.elementFromPoint(x,y);
+if(t&&(e.contains(t)||t.contains(e)||t.closest('label')?.contains(e)))open++;else hit=t}
+if(seen&&!open&&hit){const n=t=>(t.id?'#'+t.id:t.innerText?.trim().slice(0,24)||t.placeholder||t.tagName.toLowerCase());
+scrollTo(0,0);return n(e)+' is covered by '+n(hit)}}scrollTo(0,0)}"""
 
 # What a visitor sees of every element: its place, size and paint. Moving elements are left out.
 LOOKS = """()=>[...document.querySelectorAll('body,body *')].filter(e=>e.offsetParent||e===document.body).map(e=>{
@@ -485,6 +551,8 @@ def try_page(path, spec, shots=None):
                         elif label := page.evaluate(SQUEEZED):
                             failure = (f"Layout: at 380px width the text {label!r} is squeezed into a narrow column. "
                                        "Put its columns below each other inside @media(max-width:640px)")
+                        elif not failure and (label := page.evaluate(COVERED)):
+                            failure = f"Layout: at 380px width {label}, so nobody can use it"
                         elif not failure and (word := page.evaluate(BROKEN)):
                             failure = (f"Layout: at 380px width the word {word!r} is broken across two lines. Use a smaller "
                                        "font or one column inside @media(max-width:640px)")
@@ -558,7 +626,10 @@ class Builder:
             self.save()
         if start:
             self.say(f"Web · {stage} · continues after {len(start)} saved characters")
-        reply = self.ask(stage, prompt, limit, min(0.2 + 0.15 * retry, 0.7), start, keep)
+        reply = self.ask(stage, prompt, limit, min(0.2 + 0.1 * retry, 0.4), start, keep)
+        # The raw replies show later why a stage went wrong.
+        with open(os.open(self.folder / "replies.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as log:
+            log.write(json.dumps(dict(stage=stage, retry=retry, limit=limit, **reply), ensure_ascii=False) + "\n")
         self.state.pop("partial", None)
         self.state["calls"].append(dict(stage=stage, **{k: reply[k] for k in ("tokens", "seconds", "stop")}))
         return reply["text"]
@@ -711,7 +782,7 @@ class Builder:
             broken = [p for p in problems if "syntax" in p]
             if not fresh or not broken or retry == 2:
                 return
-            cut = self.state["calls"][-1]["stop"] == "length"
+            cut = self.state["calls"][-1]["stop"] in ("length", "loop")
             self.say("Web · script rejected · " + broken[0])
             self.state["rejected"] = parts.pop("script")
             self.state["script_tries"] = retry + 1
@@ -771,10 +842,12 @@ def asker(session):
                          "no explanation and no code fences."), dict(role="user", content=prompt)]
         if start:
             messages.append(dict(role="assistant", content=start))
+        reply, early = None, None
         try:
-            for chunk in session.client.chat(model=session.model, messages=messages, stream=True, think=False,
+            reply = session.client.chat(model=session.model, messages=messages, stream=True, think=False,
                                              options=dict(num_ctx=session.context, temperature=temperature,
-                                                          num_predict=limit)):
+                                                          num_predict=limit))
+            for chunk in reply:
                 if piece := chunk["message"]["content"]:
                     text.append(piece)
                     count += 1
@@ -784,6 +857,10 @@ def asker(session):
                     if count % 32 == 0:
                         keep("".join(text))
                         session.saved()
+                        if early := finished(stage, "".join(text)):
+                            last = dict(eval_count=count, done_reason=early[1])
+                            text[:] = [early[0]]
+                            break
                 if chunk.get("done_reason"):
                     last = chunk
         except InferencePaused:
@@ -793,13 +870,16 @@ def asker(session):
                 keep("".join(text))
             raise InferencePaused(session.reason or f"Worker stopped: {exc}") from None
         finally:
+            if early:
+                reply.close()  # the worker stops writing when the connection ends
             if live:
                 print("\r\033[K", end="", flush=True)
         if last is None or session.reason:
             raise InferencePaused(session.reason or "The stream ended early")
         seconds = round(time.monotonic() - started, 1)
         tokens = last.get("eval_count") or count
-        print(f"Web · {stage} · {tokens} tokens · {seconds:.0f} s", flush=True)
+        note = " · stopped, it repeated itself" if early and early[1] == "loop" else ""
+        print(f"Web · {stage} · {tokens} tokens · {seconds:.0f} s{note}", flush=True)
         return dict(text="".join(text), tokens=tokens, seconds=seconds, stop=last["done_reason"])
     return ask
 

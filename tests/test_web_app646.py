@@ -610,3 +610,74 @@ def test_a_new_script_after_the_style_gets_a_new_style(tmp_path, monkeypatch):
 def test_touching_texts_are_a_layout_problem(tmp_path, body, touches):
     found = page_problems(tmp_path, f"<ul>{body}</ul>", "")
     assert any("touch each other" in p for p in found) is touches, found
+
+
+def test_a_reply_that_repeats_itself_is_stopped():
+    rules = "".join(f".c{i}{{margin:{i}px;color:red}}\n" for i in range(14))
+    assert web.finished("style", rules) is None
+    kept, why = web.finished("style", rules + rules)
+    assert why == "loop" and kept.count("{") <= 18
+    line = "ctx.lineTo(centerX + radius, centerY - radius);\n"
+    assert web.finished("script", GOOD + line * 5) is None
+    kept, why = web.finished("script", GOOD + "\n" + line * 6)
+    assert why == "loop" and kept.count("lineTo") == 1
+    assert web.finished("script", GOOD + "\n" + GOOD) == (GOOD, "loop")
+    assert web.finished("script", GOOD) is None
+    assert web.finished("script", "<script>" + GOOD + "</script>\n<p>more") == ("<script>" + GOOD + "</script>", "stop")
+    assert web.finished("style", "```css\na{b:c}\n```\nThis page")[1] == "stop"
+
+
+def test_the_stream_ends_when_the_model_repeats_itself(capsys):
+    from types import SimpleNamespace as NS
+    closed, line = [], "ctx.lineTo(centerX + radius, centerY - radius);\n"
+
+    def stream(**_k):
+        try:
+            for _ in range(5000):
+                yield dict(message=dict(content=line))
+        finally:
+            closed.append(1)
+    session = NS(client=NS(chat=stream), model="m", context=8192, reason="", saved=lambda: None)
+    reply = web.asker(session)("script", "p", 3600, 0.2)
+    assert closed == [1] and reply["stop"] == "loop" and reply["tokens"] == 32 and reply["text"] == line * 27
+    assert "repeated itself" in capsys.readouterr().out
+
+
+def test_raw_replies_are_kept(tmp_path):
+    ask, _ = fake("one", "two")
+    builder = web.Builder(SPEC, tmp_path, ask)
+    builder.call("script", "p", 10)
+    builder.call("script", "p", 10, 1)
+    log = tmp_path / "replies.jsonl"
+    assert [json.loads(x)["text"] for x in log.read_text().splitlines()] == ["one", "two"]
+    assert log.stat().st_mode & 0o077 == 0
+
+
+def test_light_on_a_canvas_can_be_compared(tmp_path):
+    with pytest.raises(ValueError, match="Put drawn"):
+        web.check_steps(dict(name="m", steps=[["brighter", "c"]]), {"c": ""})
+    page = """<!DOCTYPE html><html><head><title>t</title></head><body><input id=day><canvas id=c width=200 height=200></canvas><script>
+const x=document.getElementById('c').getContext('2d');function draw(d){x.fillStyle='#113';x.fillRect(0,0,200,200);x.fillStyle='#eed';
+if(d==15){x.beginPath();x.arc(100,100,90,0,7);x.fill()}if(d==7)x.fillRect(100,20,80,160)}
+document.getElementById('day').addEventListener('input',e=>draw(+e.target.value));draw(0)</script></body></html>"""
+    (tmp_path / "p.html").write_text(page)
+    day = lambda n: ["fill", "day", str(n)]
+
+    def problems(*steps):
+        spec = dict(checks=[dict(name="moon", steps=list(steps))], elements={"day": "", "c": ""}, target="p.html", task="x")
+        web.check_steps(spec["checks"][0], spec["elements"])
+        report = web.try_page(tmp_path / "p.html", spec)
+        if report is None:
+            pytest.skip("no browser")
+        return report["problems"]
+    assert not problems(["drawn", "c"], day(7), ["brighter", "c"], day(15), ["brighter", "c"], ["symmetric", "c"], day(7), ["darker", "c"])
+    assert "larger bright area" in problems(day(15), ["drawn", "c"], day(7), ["brighter", "c"])[0]
+    assert "mirrored" in problems(day(7), ["symmetric", "c"])[0]
+
+
+@pytest.mark.parametrize("style, covered", [
+    ("#veil{position:absolute;inset:0;background:#fff}", True), ("#veil{display:none}", False),
+    ("#veil{position:absolute;inset:0;pointer-events:none}", False)])
+def test_a_covered_button_is_a_layout_problem(tmp_path, style, covered):
+    found = page_problems(tmp_path, '<main style="position:relative"><button>Send</button><div id="veil"></div></main>', style)
+    assert any("covered by #veil" in p for p in found) is covered, found
