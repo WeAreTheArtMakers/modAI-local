@@ -32,7 +32,7 @@ label{display:grid;gap:.25rem;font-size:.9rem;color:var(--soft)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.1rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem}
 table{border-collapse:collapse;width:100%;display:block;overflow-x:auto}th,td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--line)}
-.bleed{width:100vw;max-width:none;margin-inline:calc(50% - 50vw)}ul,ol{padding-left:1.2rem}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}"""
+.bleed{width:100vw!important;max-width:none!important;margin-inline:calc(50% - 50vw)!important}ul,ol{padding-left:1.2rem}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}"""
 
 
 def load(workspace, name):
@@ -146,7 +146,7 @@ def style_prompt(spec, markup, script=""):
     return ("Task: " + spec["task"] + "\n\nHTML:\n" + markup + made + wish + "\n\nWrite only extra CSS for this page, at most 60 short "
             "rules. Base styles for body, buttons, inputs, forms, tables, .card and .grid already exist. Use the variables "
             "--bg, --card, --ink, --soft, --line, --accent, --on-accent for every color. The class bleed already makes a section as wide as the window. Make a distinct, polished "
-            "layout that also works at 380px width. Buttons show words, so never give them a fixed width or height. No @import, no url().")
+            "layout. Rules for phones go inside @media (max-width: 640px). Buttons show words, so never give them a fixed width or height. No @import, no url().")
 
 
 def polish_prompt(spec, markup, style, script=""):
@@ -155,7 +155,7 @@ def polish_prompt(spec, markup, style, script=""):
             + ("\n\nThe script that adds elements:\n" + made if made else "") + "\n\nCurrent CSS:\n" + style
             + "\n\nThe class bleed already makes a section as wide as the window. Improve this page like an art director. Write only additional CSS, at most 45 rules: hierarchy and "
             "spacing, depth, the signature visual of the design, hover and focus states, one restrained entrance "
-            "animation, and rules for 380px width. Keep strong text contrast. Content must be visible without the "
+            "animation, and rules for phones inside @media (max-width: 640px). Keep strong text contrast. Content must be visible without the "
             "animation. No @import, no url().")
 
 
@@ -496,6 +496,35 @@ if(!/[\\p{L}\\d]$/u.test(s)||!/^[\\p{L}\\d]/u.test(t)||!(/\\s/.test(s.trim()+t.t
 const a=box(x,s.length-1),b=box(y,0);if(a.width&&b.width&&Math.abs(a.top-b.top)<a.height/2&&b.left-a.right<2&&b.left-a.right>-4)
 return s.trim().slice(-20)+t.trim().slice(0,20)}}"""
 
+# The outermost large element that reaches past the right edge, also if the page hides that part.
+WIDE = """()=>{const inside=e=>{for(let p=e.parentElement;p&&p!==document.body;p=p.parentElement)
+if(p.getBoundingClientRect().right<=innerWidth+1&&getComputedStyle(p).overflowX!='visible')return true};for(const e of document.querySelectorAll('body *')){const r=e.getBoundingClientRect();if(e.offsetParent&&r.width>innerWidth*.5&&r.right>innerWidth+4&&r.left<innerWidth&&!e.getAnimations().length&&!inside(e)){
+const n=e.id?'#'+e.id:e.tagName.toLowerCase()+(typeof e.className=='string'&&e.className?'.'+e.className.trim().split(/\\s+/)[0]:'');
+return n+' ends at '+Math.round(r.right)+'px'}}if(document.documentElement.scrollWidth>innerWidth+1)return 'an element wider than the window'}"""
+
+# Text of which a reader sees less than 60%, with or without dots at the end.
+CUT = """()=>{for(const e of document.querySelectorAll('body *')){const t=e.innerText?.trim();if(!e.offsetParent||!t||t.length<3||e.closest('svg')
+||e.childElementCount||e.clientWidth<1)continue;const s=getComputedStyle(e);if(!/hidden|clip/.test(s.overflowX))continue;
+const r=document.createRange();r.selectNodeContents(e);const w=r.getBoundingClientRect().width||e.scrollWidth;
+if(Math.max(w,e.scrollWidth)>e.clientWidth*1.67)return t.slice(0,30)}}"""
+
+# Remember the small boxes that a page draws, to see if they fit on the canvas and stand out from it.
+DRAWN = """(()=>{const P=CanvasRenderingContext2D.prototype;for(const n of ['fillRect','roundRect']){const old=P[n];if(!old)continue;
+P[n]=function(x,y,w,h,...more){const c=this.canvas,m=this.getTransform(),b={x:m.a*x+m.e,y:m.d*y+m.f,w:m.a*w,h:m.d*h,t:performance.now()};
+if(!m.b&&!m.c&&b.w>=4&&b.h>=4&&b.w<c.width/2&&b.h<c.height/2){const l=c.__boxes||=[];l.push(b);if(l.length>3000)l.splice(0,1500)}
+return old.call(this,x,y,w,h,...more)}}})()"""
+DRAWING = """()=>{for(const c of document.querySelectorAll('canvas')){const all=c.__boxes;if(!all||!c.offsetParent||!c.width||!c.height)continue;
+const end=all[all.length-1].t;if(performance.now()-end<60)continue;const l=all.filter(b=>end-b.t<40);if(l.length<12)continue;
+const down=Math.max(...l.map(b=>b.y+b.h))-c.height,side=Math.max(...l.map(b=>b.x+b.w))-c.width,n=c.id?'#'+c.id:'canvas';
+if(down>2||side>2)return `The drawing in ${n} is cut off: it is ${Math.ceil(Math.max(down,side))}px too ${down>=side?'high':'wide'} for the `+
+`canvas of ${c.width}x${c.height}. Compute the size of its parts from both the width and the height of the canvas, or make the canvas larger`;
+let bg=[0,0,0],chain=[];for(let e=c;e;e=e.parentElement)chain.unshift(getComputedStyle(e).backgroundColor);
+for(const s of chain){const v=s.match(/[\\d.]+/g)?.map(Number);if(!v||!s.startsWith('rgb'))continue;const a=v[3]??1;bg=bg.map((q,i)=>q*(1-a)+v[i]*a)}
+const lum=v=>v.map(q=>(q/=255)<=.04045?q/12.92:((q+.055)/1.055)**2.4).reduce((t,q,i)=>t+q*[.2126,.7152,.0722][i],0),x=c.getContext('2d');
+let weak=0;for(const b of l){const d=x.getImageData(b.x+b.w/2,b.y+b.h/2,1,1).data,a=d[3]/255,p=[0,1,2].map(i=>d[i]*a+bg[i]*(1-a)),
+u=lum(p),v=lum(bg);if((Math.max(u,v)+.05)/(Math.min(u,v)+.05)<1.06)weak++}
+if(weak>l.length*.7)return `Most boxes in the drawing in ${n} have almost the same color as the background, so nobody sees them. Use a clearly different color`}}"""
+
 # A control that something else covers completely, in the middle and near all corners.
 COVERED = """()=>{for(const e of document.querySelectorAll('button,a[href],input,select,textarea')){if(!e.offsetParent||e.disabled)continue;
 e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect(),s=getComputedStyle(e);
@@ -547,6 +576,7 @@ def try_page(path, spec, shots=None):
                 context = browser.new_context(viewport=dict(width=1100, height=800), accept_downloads=True, offline=True)
                 page, errors = context.new_page(), []
                 page.set_default_timeout(2500)
+                page.add_init_script(DRAWN)
                 page.route(re.compile(r"^(?!file:|data:|blob:)"), lambda route: route.abort())
                 page.on("pageerror", lambda exc, errors=errors: errors.append(str(exc).splitlines()[0][:200]))
                 page.on("dialog", lambda dialog: dialog.accept())
@@ -564,6 +594,8 @@ def try_page(path, spec, shots=None):
                     if label := page.evaluate(CLIPPED):
                         # Overflowing text can cover the button of another row.
                         failure = f"Layout: the text of the button {label!r} does not fit inside it"
+                    elif not failure and (label := page.evaluate(CUT)):
+                        failure = f"Layout: most of the text {label!r} is cut off. Give it more room"
                     elif not failure and (label := page.evaluate(TOUCHING)):
                         failure = f"Layout: two texts touch each other and read as {label!r}. Put a gap between these elements"
                     if not check["steps"]:
@@ -576,6 +608,11 @@ def try_page(path, spec, shots=None):
                         if not failure and (word := page.evaluate(BROKEN)):
                             failure = (f"Layout: at 1100px width the word {word!r} is broken across two lines. Give its column "
                                        "more room, or use white-space:nowrap or a smaller font")
+                        for width in (1100, 1440):
+                            page.set_viewport_size(dict(width=width, height=800))
+                            if not failure and (wide := page.evaluate(WIDE)):
+                                failure = (f"Layout: at {width}px width the page is wider than the window, so it looks shifted: {wide}. "
+                                           "Give this element margin-inline and a width that keep it inside")
                         page.set_viewport_size(dict(width=380, height=780))
                         if page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):
                             failure = "Layout: the page scrolls sideways at 380px width"
@@ -589,6 +626,26 @@ def try_page(path, spec, shots=None):
                                        "font or one column inside @media(max-width:640px)")
                         if shots:
                             page.screenshot(path=str(shots / "mobile.png"), full_page=True)
+                    elif not failure and not errors:
+                        # The steps filled the page. Look at it on phones too, not only when it is empty.
+                        for width in (380, 430):
+                            page.set_viewport_size(dict(width=width, height=780))
+                            page.wait_for_timeout(100)
+                            if wide := page.evaluate(WIDE):
+                                failure = f"Layout: the page is wider than the window at {width}px: {wide}"
+                            elif label := page.evaluate(CUT):
+                                failure = (f"Layout: at {width}px width most of the text {label!r} is cut off. Give it a full line of "
+                                           "its own above the other parts inside @media(max-width:640px)")
+                            elif label := page.evaluate(CLIPPED):
+                                failure = f"Layout: at {width}px width the text of the button {label!r} does not fit inside it"
+                            elif label := page.evaluate(TOUCHING):
+                                failure = (f"Layout: at {width}px width two texts touch each other and read as {label!r}. "
+                                           "Put a gap between them")
+                            if failure:
+                                break
+                        if not failure and (fault := page.evaluate(DRAWING)):
+                            also.append(fault)
+                        del errors[:]
                 except Error as exc:
                     failure = f"Check {check['name']!r}: {str(exc).splitlines()[0][:200]}"
                 if errors:

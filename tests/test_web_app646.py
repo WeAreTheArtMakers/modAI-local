@@ -707,3 +707,41 @@ def test_empty_loops_are_stopped():
     numbered = "".join(f".star:nth-child({i}){{left:{i * 7 % 100}%;top:{i * 3 % 100}%}}\n" for i in range(90))
     assert web.finished("style", numbered)[1] == "loop"
     assert web.finished("style", numbered[:1500]) is None
+
+
+@pytest.mark.parametrize("style, wanted", [
+    ("#wide{width:1300px}", "#wide ends at 1308px"), ("#wide{width:100%}", None),
+    ("li span{display:block;width:12px;overflow:hidden;white-space:nowrap}", "is cut off"),
+    ("@media(max-width:640px){li span{display:block;width:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}", "380px width most of the text 'Morning walk'")])
+def test_wide_pages_and_cut_names_are_layout_problems(tmp_path, style, wanted):
+    spec = dict(checks=[dict(name="add", steps=[["click", "add"]])], elements={"add": "", "list": ""}, target="p.html", task="x")
+    (tmp_path / "p.html").write_text(
+        f"<!DOCTYPE html><html><head><title>t</title><style>{style}</style></head><body><div id=wide>x</div><button id=add>Add</button>"
+        "<ul id=list></ul><script>document.getElementById('add').addEventListener('click',()=>{const li=document.createElement('li');"
+        "li.innerHTML='<span>Morning walk</span>';document.getElementById('list').append(li)})</script></body></html>")
+    report = web.try_page(tmp_path / "p.html", spec)
+    if report is None:
+        pytest.skip("no browser")
+    assert any(wanted in p for p in report["problems"]) if wanted else not report["problems"], report
+
+
+@pytest.mark.parametrize("draw, wanted", [
+    ("x.fillStyle='#7a7';for(let i=0;i<12;i++)for(let j=0;j<7;j++)x.fillRect(i*20,j*20,16,16)", "cut off"),
+    ("x.fillStyle='#7a7';for(let i=0;i<12;i++)for(let j=0;j<7;j++)x.fillRect(i*20,j*14,12,12)", None),
+    ("x.fillStyle='#fefefe';for(let i=0;i<12;i++)for(let j=0;j<7;j++)x.fillRect(i*20,j*14,12,12)", "almost the same color")])
+def test_a_drawing_must_fit_and_be_seen(tmp_path, draw, wanted):
+    spec = dict(checks=[dict(name="chart", steps=[["drawn", "c"]])], elements={"c": ""}, target="p.html", task="x")
+    (tmp_path / "p.html").write_text("<!DOCTYPE html><html><head><title>t</title></head><body style='background:#fff'><canvas id=c width=300 height=120>"
+                                     f"</canvas><script>const x=document.getElementById('c').getContext('2d');{draw}</script></body></html>")
+    report = web.try_page(tmp_path / "p.html", spec)
+    if report is None:
+        pytest.skip("no browser")
+    assert any(wanted in p for p in report["problems"]) if wanted else not report["problems"], report
+
+
+def test_a_full_width_section_cannot_be_shifted(tmp_path):
+    parts = dict(markup='<main><section class="bleed" id="hero"><h1>Polaris</h1></section></main>', script="", style="section{margin:0;width:100%}")
+    report = web.evaluate(tmp_path, dict(SPEC, elements={}, checks=[]), parts)
+    if not report["browser"]:
+        pytest.skip("no browser")
+    assert not report["problems"], report
