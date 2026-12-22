@@ -13,7 +13,8 @@ modai ssd web        # build the page described in web.json
 
 READMEEN
 
-- **Cache sized from free memory.** A new worker uses up to 2 GB for experts when the Mac has room and 128 MiB when it does not. Under memory pressure MODAI pauses, halves the cache and continues after the last saved word.
+- **Cache sized from free memory.** A new worker uses up to 2 GB for experts when the Mac has room and 128 MiB when it does not. 
+- **Work continues on a busy Mac.** When other programs make macOS swap, MODAI freezes the model and continues when the wave has passed. Before, it closed and loaded the model again. `modai ssd` names the program that fills the memory.
 - **Better first answers.** On 12 small command line tasks that we wrote, the first DeepSeek answer passed 11 times instead of 4.
 - **Prebuilt worker.** The download is compared with a fixed SHA-256. It has no Apple signature. See the [Apple and Sentinel notes](GUIDE.md#install-modai-on-macos) if macOS blocks it, or use `modai ssd setup --build`.
 - **In the main menu.** Start `modai` and choose *Run a large model from the SSD*.

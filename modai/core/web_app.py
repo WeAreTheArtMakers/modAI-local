@@ -394,6 +394,11 @@ def evaluate(folder, spec, parts):
 
 
 # Building ---------------------------------------------------------------
+def room(prompt, wanted):
+    """Tokens left for the reply. Code has about three characters per token."""
+    return max(1200, min(wanted, CONTEXT - len(prompt) // 3 - 300))
+
+
 class Builder:
     """Each finished stage is saved. The same command continues after a pause."""
 
@@ -455,10 +460,12 @@ class Builder:
             self.state["markup_problems"] = wrong[:8]
             del parts["markup"]
         self.stage("script", script_prompt(spec, parts["markup"]), 3600, clean_script)
-        self.stage("style", style_prompt(spec, parts["markup"], parts["script"]), 1600, clean_style)
+        prompt = style_prompt(spec, parts["markup"], parts["script"])
+        self.stage("style", prompt, room(prompt, 2600) if spec.get("design") else 1600, clean_style)
         report = evaluate(self.folder, spec, parts)
         if spec.get("design") and not self.state.get("polished"):
-            self.stage("polish", polish_prompt(spec, parts["markup"], parts["style"]), 1600, clean_style)
+            prompt = polish_prompt(spec, parts["markup"], parts["style"])
+            self.stage("polish", prompt, room(prompt, 2200), clean_style)
             trial = dict(parts, style=parts["style"] + "\n" + parts["polish"])
             result = evaluate(self.folder, spec, trial)
             # A nicer page that breaks a check is not better.

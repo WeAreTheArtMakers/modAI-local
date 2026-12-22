@@ -343,3 +343,9 @@ def test_streamed_text_is_reported_as_saved():
     kept = []
     reply = web.asker(session)("style", "p", 100, 0.2, "", kept.append)
     assert len(reply["text"]) == 70 and [len(k) for k in kept] == [32, 64] and len(calls) == 3
+
+
+def test_a_designed_page_gets_more_css_when_the_context_has_room():
+    assert web.room("x" * 6000, 2600) == 2600
+    assert web.room("x" * 18000, 2600) == web.CONTEXT - 6300
+    assert web.room("x" * 30000, 2600) == 1200
