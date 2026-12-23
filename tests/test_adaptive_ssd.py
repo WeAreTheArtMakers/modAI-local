@@ -19,13 +19,23 @@ def snapshot(gib=16, free=60, rate=0):
 
 
 @pytest.mark.parametrize("host,latency,cap,expect", [
-    (snapshot(16), .3, None, 128), (snapshot(16), 5, None, 256),
-    (snapshot(32), 4, None, 1024), (snapshot(64), 4, None, 2048),
+    (snapshot(16, 70), .3, None, 2048), (snapshot(16), .3, None, 2048),
+    (snapshot(16, 56), 5, None, 1024), (snapshot(16, 51), .3, None, 512), (snapshot(16, 49), 5, None, 256),
+    (snapshot(16, 45), .3, None, 128), (snapshot(8), .3, None, 128),
+    (snapshot(32), 4, None, 2048), (snapshot(64), 4, None, 2048),
     (snapshot(64, rate=1), 4, None, 128), (snapshot(64, 28), 5, None, 128),
     (snapshot(64), 5, 256, 256), (ResourceSnapshot(), None, None, 128),
 ])
 def test_cache_policy(host, latency, cap, expect):
     assert ec.choose(host, {"p95_ms": latency}, cap)["selected_mib"] == expect
+
+
+def test_large_cache_must_fit_the_memory_gate():
+    info = dict(estimate={"metal_mib": 3400}, predictive_prefill={"admission_mib": 5200})
+    assert ec.admitted(info, 16384, 47)
+    assert not ec.admitted(info, 16384, 46)
+    info["predictive_prefill"]["admission_mib"] = 3200
+    assert ec.admitted(info, 16384, 42)
 
 
 def test_cache_backoff_bound_to_same_writer():

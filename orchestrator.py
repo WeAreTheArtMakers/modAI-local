@@ -5667,6 +5667,8 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
             (tx("Sistem durumu", "System status"), tx("Model, oturum, internet ve güvenlik ayarları", "Model, session, network, and safety settings")),
             (tx("Bulut modeli", "Cloud model"), tx("API anahtarını Keychain'de sakla; görev başına açık izin", "Store API key in Keychain; explicit consent per task")),
             ("Türkçe / English", tx("Arayüz dilini değiştir", "Change interface language")),
+            (tx("Büyük modeli SSD'den çalıştır", "Run a large model from the SSD"),
+             tx("RAM'e sığmayan yerel model · görev, web uygulaması, kurulum", "Local model larger than RAM · task, web app, setup")),
             (tx("Çıkış", "Exit"), tx("MODAI'ı kapat", "Close MODAI")),
         ]
         footer = [
@@ -5685,7 +5687,7 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
         if getattr(orchestrator, "update_notice", ""):
             footer.insert(0, orchestrator.update_notice)
         choice = dashboard.choose(tx("ANA MERKEZ", "COMMAND CENTER") + f" · MODAI v{VERSION}", options, selected=selected, footer=footer)
-        if choice is None or choice == 9:
+        if choice is None or choice == 10:
             dashboard.clear()
             return
         selected = choice
@@ -5747,6 +5749,34 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
                 set_language(language)
                 ui.language = language
                 dashboard.language = language
+        elif choice == 9:
+            ssd_menu(orchestrator, ui, dashboard)
+
+
+def ssd_menu(orchestrator, ui, dashboard) -> None:
+    """The same commands as modai ssd, for people who do not know them yet."""
+    from modai.ssd_cli import main as ssd_main
+    tx = ui.t
+    actions = [
+        ("status", tx("Hazırlığı denetle", "Check readiness"), tx("Worker, model, bellek ve proje", "Worker, model, memory and project")),
+        ("new", tx("Yeni görev hazırla", "Prepare a new task"), tx("Birkaç soruyla komut satırı programı tarif et", "Describe a command line program in a few answers")),
+        ("run", tx("Görevi başlat", "Start the task"), "task.json"),
+        ("resume", tx("Duraklayan görevi sürdür", "Continue a paused task"), tx("Kayıtlı ilerlemeden", "From the saved progress")),
+        ("web", tx("Web uygulaması üret", "Build a web app"), "web.json"),
+        ("apply", tx("Yamayı gör ve uygula", "See and apply the patch"), tx("Doğrulanmış son sonuç", "The last verified result")),
+        ("setup", tx("SSD worker kur", "Install the SSD worker"), tx("Bir kez gerekir", "Needed once")),
+    ]
+    pick = dashboard.choose(tx("SSD'DEN BÜYÜK MODEL", "LARGE MODEL FROM SSD"), [row[1:] for row in actions], show_logo=False,
+                            subtitle=str(get_workspace()))
+    if pick is None:
+        return
+    dashboard.clear()
+    ssd_main([actions[pick][0]], workspace=get_workspace(), runs=RUNS,
+             run_main=main, language=ui.language)
+    try:
+        input(tx("\nMenüye dönmek için Enter · ", "\nPress Enter to return to the menu · "))
+    except (EOFError, KeyboardInterrupt):
+        pass
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -6008,6 +6038,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     if command[:1] == ["storage"]:
         from modai.models.storage import main as storage
         return storage(command[1:])
+    if command[:1] == ["ssd"]:
+        from modai.ssd_cli import main as ssd
+        return ssd(command[1:], workspace=argv[1] if argv[:1] == ["--workspace"] else Path.cwd(),
+                   runs=RUNS, run_main=lambda full: main(full, on_run=on_run),
+                   language=load_settings().language)
     if command[:2] == ["lab", "batch"]:
         from modai.core.repair_cli import batch
         return batch(command[2:], main)

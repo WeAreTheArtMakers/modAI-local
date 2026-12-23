@@ -1,6 +1,6 @@
 # Verified completion on a 16 GiB M1 Pro
 
-13 December 2026 · [Recorded results](completion.json) · [Earlier baseline](autonomous.md) · [Commands](../../README.md#overnight-coding-with-a-small-model)
+13 December 2026 · [Recorded results](completion.json) · [Earlier baseline](autonomous.md) · [Commands](../GUIDE.md#overnight-coding-with-a-small-model)
 
 LM Studio served google/gemma-4-e2b locally with a 4,096-token context and a single managed model slot. Total tokens sum separate requests. The model never received the whole project history at once. Test timings include competing host processes. RSS samples and system swap do not measure peak model memory.
 

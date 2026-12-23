@@ -2,7 +2,7 @@
 
 14 December 2026 · Apple M1 Pro · 16 GiB · 4,096 tokens · one local writer at a time
 
-[Machine-readable observations](preflight-pilot.json) · [Calibration guide](../../README.md#calibrate-a-local-writer)
+[Machine-readable observations](preflight-pilot.json) · [Calibration guide](../GUIDE.md#calibrate-a-local-writer)
 
 ## What worked
 
@@ -117,4 +117,4 @@ run_pilot --auto-model
 
 ## API status
 
-The OpenAI and Anthropic checks stopped at credential lookup with `missing_api_key`. Neither produced a provider response, verified a model ID or supplied a latency or quality measurement. No project content was submitted. See [optional API calibration](../../README.md#optional-api-calibration) for the separate opt-in run.
+The OpenAI and Anthropic checks stopped at credential lookup with `missing_api_key`. Neither produced a provider response, verified a model ID or supplied a latency or quality measurement. No project content was submitted. See [optional API calibration](../GUIDE.md#optional-api-calibration) for the separate opt-in run.

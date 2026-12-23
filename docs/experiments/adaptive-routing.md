@@ -2,7 +2,7 @@
 
 14 December 2026 · Apple M1 Pro · 16 GiB · Python 3.12 · 4,096-token context · offline
 
-[Run records and patch digests](adaptive-routing.json) · [Usage](../../README.md#adaptive-routing-during-auto-mode) · [Earlier preflight pilot](preflight-pilot.md)
+[Run records and patch digests](adaptive-routing.json) · [Usage](../GUIDE.md#adaptive-routing-during-auto-mode) · [Earlier preflight pilot](preflight-pilot.md)
 
 ## Repair task
 
@@ -91,4 +91,4 @@ On the same Mac, 71 focused tests passed in 5.57 seconds. The full local run wit
 
 ## Cloud scope
 
-The requested identifiers `gpt-6.3-astra` and `claude-opus-5-5` were passed separately to API calibration with a 6,000-token cap. Both stopped at `missing_api_key` before a provider call. No provider confirmed either identifier. No latency, quality or price was measured for either model. Separate simulated HTTP responses exercised request formatting, token accounting and cost arithmetic. [API setup and command](../../README.md#optional-api-calibration).
+The requested identifiers `gpt-6.3-astra` and `claude-opus-5-5` were passed separately to API calibration with a 6,000-token cap. Both stopped at `missing_api_key` before a provider call. No provider confirmed either identifier. No latency, quality or price was measured for either model. Separate simulated HTTP responses exercised request formatting, token accounting and cost arithmetic. [API setup and command](../GUIDE.md#optional-api-calibration).

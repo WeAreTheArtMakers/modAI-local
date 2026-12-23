@@ -80,8 +80,8 @@ def test_previous_pressure_beats_history_and_never_changes_fixed_setting():
     assert session.receipt == {"engine_key": session.engine_key}
 
 
-def test_dynamic_cache_can_only_recover_the_probe_discount():
-    host = NS(total_bytes=16 << 30, free_percent=60, swapout_pages_per_second=0)
+def test_replay_gain_never_exceeds_the_free_memory_budget():
+    host = NS(total_bytes=16 << 30, free_percent=49, swapout_pages_per_second=0)
     gain = [dict(verified=True, pressure=False, gain=0.08, cache_mib=128)]
     assert memory.budget(expert_cache.choose(host, {"p95_ms": 0.5}), gain)[0] == 256
     assert (

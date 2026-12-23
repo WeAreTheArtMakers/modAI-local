@@ -282,10 +282,10 @@ def execute(args, runs, session, *, prior=None):
             from modai.models.expert_trace import runtime
             binary = server_binary(ssd=True)
             if not companion().is_file() or binary not in {
-                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642", "644")
+                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642", "644", "645", "646")
                 if (runtime(v) / "modai-expert-replay").is_file()
             }:
-                raise ValueError("Build the 6.44 predictive worker before using --expert-trace")
+                raise ValueError("Build the 6.46 predictive worker before using --expert-trace")
             session.client.trace_run = run
         if saved is None and getattr(args, "persist_kv", False):
             from modai.models.slot_checkpoint import PromptSlot
@@ -394,6 +394,8 @@ def execute(args, runs, session, *, prior=None):
                 save()
             else:
                 state.update(status="needs_attention", phase="rejected")
+                print(f"No verified program · your project is unchanged · clarify {args.cli_contract}"
+                      " or try another model", flush=True)
                 return 1
         # Release model memory before the full project suite and independent replay.
         state.update(
@@ -416,7 +418,11 @@ def execute(args, runs, session, *, prior=None):
             or delivery.get("sha256") != hashlib.sha256(patch).hexdigest()
         ):
             state.update(status="needs_attention", phase="delivery_failed")
-            print("Delivery failed. See the run receipt.", flush=True)
+            print("Delivery failed · your project is unchanged", flush=True)
+            for check in delivery.get("checks", []):
+                if check.get("verdict") != "PASS":
+                    for line in (check.get("errors") or ["no details"])[:2]:
+                        print(f"  {check.get('name')} · {line}", flush=True)
             return 1
         published = dict(state, status="completed", phase="complete")
         path = export_patch(checkout, run, published, "guarded")
@@ -426,6 +432,8 @@ def execute(args, runs, session, *, prior=None):
         if "verified_reuse" in state:
             state["verified_reuse"]["status"] = "reverified"
         print("Delivery · PASS ·", path)
+        import shlex
+        print("Next · review the patch, then run: git apply " + shlex.quote(str(path)), flush=True)
         return 0
     except Exception as exc:
         state["reason"] = redact(str(exc))[:400]

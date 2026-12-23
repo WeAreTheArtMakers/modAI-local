@@ -25,7 +25,7 @@ def server_binary(*, ssd=False):
     """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
     configured = os.getenv("MODAI_LLAMA_SERVER")
     if ssd and not configured:
-        for engine in ("llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
+        for engine in ("llama-b13513-modai646", "llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
             pinned = Path.home() / ".local/share/modai/runtimes" / engine / "llama-server"
             if pinned.is_file() and os.access(pinned, os.X_OK):
                 return str(pinned)
@@ -37,7 +37,7 @@ def bundled_residency():
     binary = server_binary(ssd=True)
     return any(binary == str(path) and path.is_file() and os.access(path, os.X_OK)
                for path in (Path.home()/".local/share/modai/runtimes"/engine/"llama-server"
-                            for engine in ("llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
+                            for engine in ("llama-b13513-modai646", "llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
 
 
 def metal_stats(startup):
@@ -113,6 +113,7 @@ class LlamaCppClient(ChatCompletions):
         self.ssd_architecture = "qwen4exp"
         self.ssd_eco = False
         self.ssd_lookup = False
+        self.ssd_drafts = 0
         self.predictive = False
         self.persist_kv = False
         self.journal = False
@@ -123,6 +124,8 @@ class LlamaCppClient(ChatCompletions):
         self.trace_policy = "639"
         self.storage_profile = {}
         self.expert_cache_mib = 0
+        self.live_cache = False
+        self.between_waves = False
         self.gpu_layers = os.getenv("MODAI_LLAMA_GPU_LAYERS", "auto")
         if self.gpu_layers != "auto" and not re.fullmatch(r"[0-9]{1,4}", self.gpu_layers):
             raise ValueError("MODAI_LLAMA_GPU_LAYERS must be auto or a nonnegative layer count")
@@ -258,19 +261,22 @@ class LlamaCppClient(ChatCompletions):
                                 "--batch-size", str(max(32, width)), "--ubatch-size", str(width),
                                 "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 elif self.ssd_profile and self.ssd_eco:
-                    # A wide prefill can touch hundreds of distinct experts per layer.
-                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "32",
-                                "--ubatch-size", "1", "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
+                    # One pass per layer reads each expert once. Token-sized blocks reread evicted ones.
+                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "512",
+                                "--ubatch-size", "512", "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 else:
-                    cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "192",
-                                "--ubatch-size", "128"])
+                    wide = self.ssd_profile
+                    cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "512" if wide else "192",
+                                "--ubatch-size", "512" if wide else "128"])
                 cmd.extend(["--no-warmup", "--no-repack", "--verbosity", "4"])
                 if self.ssd_profile:
-                    from modai.models.gguf_info import ssd_flags
+                    from modai.models.gguf_info import draft_flags, ssd_flags
                     cmd.extend(ssd_flags(self.expert_cache_mib, self.ssd_architecture))
                     if self.ssd_lookup:
                         cmd.extend(["--spec-type", "ngram-simple", "--spec-draft-n-max", "2",
                                     "--spec-ngram-simple-size-m", "2"])
+                    elif self.expert_cache_mib:
+                        cmd.extend(draft_flags(self.ssd_drafts))
             elif self.low_memory:
                 cmd.extend(["--batch-size", "256", "--ubatch-size", "128"])
                 if not self.warm_before_inference:
@@ -297,7 +303,7 @@ class LlamaCppClient(ChatCompletions):
                     self.prediction.clear()
                     env["MODAI_MOE_PREDICT"] = "1"
                     from .expert_trace import runtime
-                    direct = binary == str(runtime("644") / "llama-server")
+                    direct = next((v for v in ("646", "645", "644") if binary == str(runtime(v) / "llama-server")), None)
                     tiered = direct or binary == str(runtime("642") / "llama-server")
                     modern = tiered or binary == str(runtime("641") / "llama-server")
                     if modern or binary == str(runtime("640") / "llama-server"):
@@ -312,6 +318,12 @@ class LlamaCppClient(ChatCompletions):
                         if direct and self.direct_bank:
                             # Reader threads place experts in the shared bank. No transfer buffer per read.
                             env["MODAI_DIRECT_BANK"] = "1"
+                        if direct in ("646", "645"):
+                            # Prompt blocks below 32 tokens otherwise run on the CPU through page faults.
+                            env["GGML_OP_OFFLOAD_MIN_BATCH"] = "2"
+                        if direct == "646" and self.live_cache and self.trace_run is None:
+                            # The host may change the size of the expert cache while this worker runs.
+                            env["MODAI_LIVE_CACHE"] = "1"
                         if modern:
                             env.update(MODAI_MOE_GRAPH="1", MODAI_PACKED_EXPERTS="1")
                     if self.trace_run is not None:
@@ -326,6 +338,7 @@ class LlamaCppClient(ChatCompletions):
                     # Keep the file-backed layout instead of allocating a
                     # second set of packed CPU weights on supported builds.
                     env["LLAMA_ARG_REPACK"] = "0"
+            self.live_cache_active = "MODAI_LIVE_CACHE" in env
             atexit.register(self.close)
             try:
                 with (directory / "startup.log").open("w+b") as log:
@@ -380,12 +393,13 @@ class LlamaCppClient(ChatCompletions):
                                         if self.predictive:
                                             self.stats["expert_policy"] = self.trace_policy
                                             if "MODAI_HOST_TIER" in env:
-                                                self.stats["native_worker"] = "644" if direct else "642"
+                                                self.stats["native_worker"] = direct or "642"
                                                 self.stats["direct_bank_requested"] = "MODAI_DIRECT_BANK" in env
                                         if staging:
                                             self.stats["read_buffer_mib"] = int(staging[1]) * int(staging[2])
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib
                                         self.stats["lookup_requested"] = self.ssd_lookup
+                                        self.stats["draft_tokens"] = self.ssd_drafts if "implementation 'draft-mtp'" in startup else 0
                                         if self.predictive:
                                             self.read_prediction()
                                             self.stats["predictive_active"] = self.prediction.get("active", False)
@@ -395,7 +409,8 @@ class LlamaCppClient(ChatCompletions):
                                     from .metal import settle_ssd_server
                                     if not self.stats.get("metal_detected") or not self.stats.get("layers_offloaded"):
                                         raise RuntimeError("SSD launch did not confirm Metal offload")
-                                    settle_ssd_server(self.deadline, lambda: not self._running())
+                                    settle_ssd_server(self.deadline, lambda: not self._running(),
+                                                      **({"between_waves": True} if self.between_waves else {}))
                                 # Keep server output off the terminal and remove it after startup.
                                 (directory / "startup.log").unlink()
                                 return
