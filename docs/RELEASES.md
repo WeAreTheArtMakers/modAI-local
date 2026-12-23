@@ -11,7 +11,7 @@ modai ssd setup      # download the checked worker once, no build tools needed
 modai ssd web        # build the page described in web.json
 ```
 
-On a busy 16 GiB M1 Pro, a designed observatory page took 37 minutes and passed 5 of 5 checks. A habit tracker took 12.5 minutes and passed 7 of 7, after an earlier attempt had failed because of a MODAI fault that is now fixed.
+On a busy 16 GiB M1 Pro, a designed observatory page passed 6 of 6 checks after 64 minutes and a second run of the same command. A habit tracker passed 7 of 7 in 38 minutes. Earlier runs on a less busy Mac took 25 and 9.5 minutes, but those pages had faults that MODAI now finds.
 
 - **Cache sized from free memory.** A new worker uses up to 2 GB for experts when the Mac has room and 128 MiB when it does not. The cache of a running model now shrinks and grows too, in about 0.1 to 0.2 s and without loading the model again. [How this compares with Magnitude](experiments/magnitude646.md)
 - **Faster writing with Qwen4.** The model guesses two tokens ahead and checks them in one pass. In our runs this gave 11 to 50% more tokens per second, without more SSD reads per token.
@@ -19,6 +19,8 @@ On a busy 16 GiB M1 Pro, a designed observatory page took 37 minutes and passed 
 - **Shorter waits before the start.** `modai ssd web` used to wait until macOS stopped swapping, which took 15 to 24 minutes on our busy Mac. After 45 seconds, a short quiet moment is now enough, also on a slightly warm Mac. The required free memory has not changed.
 - **Better first answers.** On 12 small command line tasks that we wrote, the first DeepSeek answer passed 11 times instead of 4.
 - **Correct what you see.** `modai ssd web --change "make the title larger"` changes a finished page and runs every check again. `--undo` brings the previous version back. If a CSS correction changes nothing on the screen, MODAI asks the model again and does not call it PASS.
+- **A way out when the model is stuck.** If the same check fails again, MODAI hides the failed code, gives the measured values and asks for another method. A drawing that had failed 25 repairs passed after 4.
+- **More faults found before you see the page.** Shifted sections, cut names, squeezed or hidden drawings, and drawings that disappear when the window changes its size.
 - **Prebuilt worker.** The download is compared with a fixed SHA-256. It has no Apple signature. See the [Apple and Sentinel notes](GUIDE.md#install-modai-on-macos) if macOS blocks it, or use `modai ssd setup --build`.
 - **In the main menu.** Start `modai` and choose *Run a large model from the SSD*.
 
