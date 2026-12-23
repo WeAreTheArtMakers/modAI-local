@@ -675,6 +675,12 @@ def browser_ready():
         return False
 
 
+def install_browser():
+    """Download the Chromium build that fits this MODAI. The user's own browsers are not touched."""
+    import subprocess
+    return subprocess.run([sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"]).returncode == 0 and browser_ready()
+
+
 def try_page(path, spec, shots=None):
     """Load the page offline in a fresh browser profile per check. None means no browser is installed."""
     try:
@@ -1267,7 +1273,7 @@ def change(workspace, name, model, root, request, *, minutes=45, tx=lambda tr, e
     if not waiting or any(not 8 <= len(r) <= 1000 for r in waiting):
         raise ValueError("Describe the change in 8 to 1000 characters")
     if not browser_ready():
-        raise ValueError("A change needs the browser checks. Install the browser: python -m playwright install chromium")
+        raise ValueError("A change needs the browser checks. Install the browser: modai ssd setup")
     spec, target, folder, _ = saved_page(workspace, name, model, root)
     print(f"MODAI SSD · {Path(model).name} · {spec['target']} · " + tx("düzeltme", "change"), flush=True)
     started = time.monotonic()
@@ -1329,9 +1335,9 @@ def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr
     report = prior.get("report")
     ready = browser_ready()
     if not ready:
-        print(tx("Uyarı · Tarayıcı kurulu değil, sayfan denenmeden yazılır. Önce kur: python -m playwright install chromium",
+        print(tx("Uyarı · Tarayıcı kurulu değil, sayfan denenmeden yazılır. Önce kur: modai ssd setup",
                  "Warning · No browser is installed, so your checks cannot run. Install it first: "
-                 "python -m playwright install chromium"), flush=True)
+                 "modai ssd setup"), flush=True)
     elif report and not report["browser"]:
         report = None  # the saved page was never tried
     renewed = bool(report)
@@ -1351,7 +1357,7 @@ def build(workspace, name, model, root, *, minutes=45, fresh=False, tx=lambda tr
     if report["browser"]:
         print(f"Web · PASS · {report['passed']}/{report['total']} " + tx("tarayıcı denetimi", "browser checks"))
     else:
-        print(tx("Web · Yalnızca sözdizimi denetlendi. Tarayıcı denemesi için: python -m playwright install chromium",
-                 "Web · Only the syntax was checked. For browser checks: python -m playwright install chromium"))
+        print(tx("Web · Yalnızca sözdizimi denetlendi. Tarayıcı denemesi için: modai ssd setup",
+                 "Web · Only the syntax was checked. For browser checks: modai ssd setup"))
     print(f"{target} · {time.monotonic() - started:.0f} s")
     return 0

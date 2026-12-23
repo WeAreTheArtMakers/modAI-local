@@ -881,3 +881,19 @@ def test_a_correction_knows_which_pictures_the_script_draws(tmp_path, monkeypatc
         builder.state["parts"] = dict(markup=page, script=script, style="p{}")
         assert builder.change("Move it to the middle")[0] == "javascript"
         assert ("CSS cannot change what is inside them: #sky (canvas)" in seen[0][1]) is named
+
+
+@pytest.mark.parametrize("ready,yes,answer,works,code,asked", [
+    (True, False, "", True, 0, 0), (False, True, "", True, 0, 1), (False, True, "", False, 1, 1),
+    (False, False, "n", True, 0, 0), (False, False, "y", True, 0, 1)])
+def test_setup_also_installs_the_test_browser(monkeypatch, capsys, ready, yes, answer, works, code, asked):
+    from modai import ssd_cli
+    calls = []
+    monkeypatch.setattr(web, "browser_ready", lambda: ready)
+    monkeypatch.setattr(web, "install_browser", lambda: calls.append(1) or works)
+    monkeypatch.setattr(ssd_cli, "setup_worker", lambda *a: 0)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", lambda *_: answer)
+    assert ssd_cli.setup(lambda tr, en: en, yes) == code and len(calls) == asked
+    assert ("Next · modai ssd" in capsys.readouterr().out) == (code == 0)

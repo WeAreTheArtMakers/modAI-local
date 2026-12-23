@@ -1,84 +1,117 @@
+<div align="center">
+
+<img src="site/modai.png" width="96" alt="MODAI logo">
+
 # MODAI
 
-**Build software with AI models on your own Mac, including models that do not fit in its memory.**
+**A free AI coding assistant for your Mac.**<br>Say what you want in plain words. MODAI writes and tests the code,<br>even with models larger than your Mac’s memory.
+
+[![Release](https://img.shields.io/github/v/release/WeAreTheArtMakers/modAI-local?color=c0fb70&labelColor=0b0f16)](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest) [![Tests](https://github.com/WeAreTheArtMakers/modAI-local/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/WeAreTheArtMakers/modAI-local/actions/workflows/tests.yml) [![MIT license](https://img.shields.io/badge/license-MIT-36cfff?labelColor=0b0f16)](LICENSE)
 
 [![Sponsor MODAI on GitHub](site/sponsor.svg)](https://github.com/sponsors/WeAreTheArtMakers)
 
-[Install](#install) · [Use](#use) · [Türkçe](#türkçe) · [Website](https://wearetheartmakers.github.io/modAI-local/) · [Guide](docs/GUIDE.md) · [Changes by version](docs/RELEASES.md)
+[Install](#install) · [Use](#use) · [Technology](#technology) · [Guide](docs/GUIDE.md) · [Website](https://wearetheartmakers.github.io/modAI-local/) · [**Türkçe**](docs/README.tr.md)
 
-MODAI is an open-source coding agent for the terminal. It runs a local model, writes code in your project, tests the result and shows you what changed. Your code stays on your computer unless you choose a cloud model.
+[![A 23 GB model builds a website and an app on a 16 GB Mac](site/demo-646.gif)](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.46.0/MODAI-6.46-Big-Model-Small-Mac-EN.mp4)
 
-[![A 23 GB model builds a website and an app on a 16 GB Mac](site/video-646.jpg)](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.46.0/MODAI-6.46-Big-Model-Small-Mac-EN.mp4)
+**[▶ Watch the full video (5 min)](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.46.0/MODAI-6.46-Big-Model-Small-Mac-EN.mp4)** · real sessions, long waits sped up
 
-*Watch: a 23 GB model builds a website and an app on a 16 GB Mac (5 min). Real sessions, long waits sped up.*
+</div>
 
-## What makes it different
+## How it works
 
-- **Models larger than your RAM.** MODAI streams the weights of supported mixture-of-experts models from the SSD. A 23.4 GB Qwen4 35B builds web apps on a 16 GB M1 Pro.
-- **Work survives a busy Mac.** MODAI watches memory, heat and swap. When the Mac is under pressure it saves the text, waits and continues from the same place.
-- **Tests decide, not the model.** A program must pass your examples. A page must pass your steps in a real browser. Otherwise MODAI does not deliver it.
-- **You stay in control.** Every task ends with a list of changed files and network use. `/undo` restores the files.
+![You describe, a local model writes, MODAI tests, you decide. If a test fails, the model gets the reason and tries again.](site/how-en.svg)
+
+With a local model, the AI runs on your Mac and your code stays there. Cloud models are optional.
 
 ## Install
 
-You need macOS. The SSD features need an Apple Silicon Mac.
+Press **⌘ Space**, type **Terminal** and press **Return**. Paste this line and press **Return**:
 
 ```bash
 curl -fsSL https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/install.sh | /bin/bash
 ```
 
-You can also [download the installer](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/modai-macos.zip) and open **Install MODAI.command**. The package has no Apple signature. If macOS stops it, compare the [SHA-256 value](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest) and read [Apple's guidance](https://support.apple.com/en-us/102445). [Sentinel](https://github.com/alienator88/Sentinel) is an optional third-party app for unsigned software. [Full installation notes](docs/GUIDE.md#install-modai-on-macos)
+Prefer a file? [Download MODAI for macOS](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest/download/modai-macos.zip), unzip it and open **Install MODAI.command**.
+
+<details>
+<summary>macOS blocks the file?</summary>
+
+The package has no Apple signature. Compare its [SHA-256 value](https://github.com/WeAreTheArtMakers/modAI-local/releases/latest) first, then follow [Apple's guidance](https://support.apple.com/en-us/102445). [Sentinel](https://github.com/alienator88/Sentinel) is an optional third-party app for unsigned software. [All installation notes](docs/GUIDE.md#install-modai-on-macos)
+
+</details>
 
 ## Use
 
-Open a project folder and start MODAI. It works with models from LM Studio, Ollama or a GGUF file.
+### Start with a small model
+
+1. Install [LM Studio](https://lmstudio.ai), download **Qwen2.5-Coder 7B Instruct** in it and start its local server. [Ollama](https://ollama.com) works too.
+2. Open Terminal, make a folder and start MODAI:
+
+   ```bash
+   mkdir -p ~/my-project && cd ~/my-project
+   modai
+   ```
+
+3. Choose **Start a new task** and write what you need, for example *"Create a homepage with a dark mode button."* `/undo` takes the last task back.
+
+### Use a model larger than your memory
+
+You need an Apple Silicon Mac (M1 or newer). Download both files of [Qwen4 35B (23.4 GB)](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-IQ2_XXS) into one folder. This is the model in the video.
 
 ```bash
-cd my-project
-modai
+# only once: give the model a short name, then install the SSD part and the test browser
+modai storage pin ~/Downloads/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf --as big
+modai ssd setup
+
+# in an empty folder: describe your page and how to test it
+modai ssd web --model @big
 ```
 
-For a model larger than your memory:
+| Command | What it does |
+| --- | --- |
+| `modai ssd` | Shows what is ready and what is missing |
+| `modai ssd web --change "make the title larger"` | Corrects a finished page |
+| `modai ssd web --undo` | Takes the last correction back |
 
-```bash
-modai storage pin /path/to/model.gguf --as big   # name a GGUF file you already have
-modai ssd setup                                  # install the SSD worker once
-modai ssd                                        # see what is ready and what is missing
-modai ssd web --model @big                       # build a web app and test it in a browser
-modai ssd new && modai ssd run --model @big      # build a command line program from examples
-```
+DeepSeek Coder V2 Lite files also run from the SSD, for command line programs. [Step-by-step guide](docs/GUIDE.md)
 
-Supported for SSD streaming: Qwen4 MoE and DeepSeek Coder V2 Lite GGUF files. [Task format, measurements and limits](docs/experiments/ssd646.md)
+## Made with MODAI
 
-## Built with
+A 23.4 GB model built both of these on a laptop with 16 GB of memory.
 
-Python · [llama.cpp](https://github.com/ggml-org/llama.cpp) with a patched worker for SSD streaming · Apple Metal · [Playwright](https://playwright.dev) and Chromium for browser checks · isolated Git copies for coding runs · LM Studio and Ollama as optional model servers
+| Polaris, a website | Streak, an app |
+| :---: | :---: |
+| ![Polaris, an observatory website with a star map](site/polaris-646.jpg) | ![Streak, a habit tracker with a calendar](site/streak-646.jpg) |
+| 64 minutes, 6 of 6 browser checks | 38 minutes, 7 of 7 browser checks |
 
-The design of the persistent agent loop was informed by [pi](https://github.com/earendil-works/pi). [Architecture](docs/HARNESS_ARCHITECTURE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+It is not fast. Polaris needed a second run, and we corrected a few details afterwards in plain words. [How we measured](docs/experiments/ssd646.md)
+
+## Why MODAI?
+
+- **Big models on an ordinary Mac.** The model stays on the SSD. MODAI reads only the parts it needs.
+- **Your other apps come first.** When memory gets tight, MODAI pauses the model and continues later.
+- **Tests decide, not the model.** A page that fails your steps in the browser is not handed over.
+- **A way out when the model is stuck.** MODAI hides the failed code and asks for another method.
+- **You stay in control.** Every task ends with a list of changed files and network use.
+
+## Technology
+
+| Part | We use |
+| --- | --- |
+| Agent and commands | Python |
+| Running models | [llama.cpp](https://github.com/ggml-org/llama.cpp) with our SSD streaming worker, Apple Metal |
+| Large models | Mixture-of-experts GGUF files, an expert cache that follows free memory, draft tokens |
+| Testing pages | [Playwright](https://playwright.dev) with Chromium, offline |
+| Safe changes | Isolated Git copies and saved versions of your files |
+| Optional model servers | LM Studio, Ollama |
+
+[Architecture](docs/HARNESS_ARCHITECTURE.md) · [Changes by version](docs/RELEASES.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · The agent loop was informed by [pi](https://github.com/earendil-works/pi)
 
 ## Support MODAI
 
-MODAI is free and MIT licensed. It is built and measured on one 16 GB laptop. Sponsorship pays for development time and for testing on more Macs and more models.
+MODAI is free and is built on a single 16 GB Mac. Your support pays for development time and for tests on Macs with other chips and memory sizes.
 
-**[Become a sponsor](https://github.com/sponsors/WeAreTheArtMakers)** · Star the repository · [Report a problem](https://github.com/WeAreTheArtMakers/modAI-local/issues)
+**[♥ Become a sponsor](https://github.com/sponsors/WeAreTheArtMakers)** · Star this repository · [Report a problem](https://github.com/WeAreTheArtMakers/modAI-local/issues)
 
-## Türkçe
-
-**Kendi Mac’inde, belleğine sığmayan modellerle bile yazılım geliştir.**
-
-MODAI, terminalde çalışan açık kaynaklı bir kodlama ajanıdır. Yerel bir model çalıştırır, projende kod yazar, sonucu test eder ve neyin değiştiğini gösterir. Bulut modeli seçmediğin sürece kodun bilgisayarından çıkmaz.
-
-[Videoyu izle](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.46.0/MODAI-6.46-Big-Model-Small-Mac-EN.mp4): 23 GB’lık bir model, 16 GB’lık bir Mac’te bir web sitesi ve bir uygulama üretiyor (5 dk, İngilizce).
-
-- **RAM’den büyük modeller.** Desteklenen uzman karışımı modellerin ağırlıklarını SSD’den okur. 23,4 GB’lık Qwen4 35B, 16 GB’lık bir M1 Pro’da web uygulaması üretir.
-- **Yoğun Mac’te kaybolmayan iş.** Bellek, ısı ve takas izlenir. Baskı artınca yazılanlar kaydedilir, MODAI bekler ve aynı yerden sürdürür.
-- **Kararı testler verir.** Program örneklerini, sayfa gerçek tarayıcıdaki adımlarını geçmeden teslim edilmez.
-- **Kontrol sende.** Her görev değişen dosyaları ve ağ kullanımını yazarak biter. `/geri-al` dosyaları geri getirir.
-
-Kurulum için yukarıdaki `curl` komutunu çalıştır, proje klasöründe `modai` yaz. RAM’den büyük modeller için `modai ssd setup`, ardından `modai ssd` yaz. macOS imzasız paketi durdurursa [kurulum notlarına](docs/KILAVUZ.md#macos-için-hızlı-kurulum) bak.
-
-[Ayrıntılı Türkçe kılavuz](docs/KILAVUZ.md) · [Türkçe site](https://wearetheartmakers.github.io/modAI-local/tr.html) · **[Sponsor ol](https://github.com/sponsors/WeAreTheArtMakers)**
-
-## License
-
-[MIT](LICENSE) · Built by [We Are The Art Makers](https://wearetheartmakers.com)
+[MIT license](LICENSE) · Built by [We Are The Art Makers](https://wearetheartmakers.com)

@@ -1,6 +1,6 @@
 # MODAI kılavuzu
 
-[README](../README.md) · [English guide](GUIDE.md) · [Changes by version](RELEASES.md)
+[README](README.tr.md) · [English guide](GUIDE.md) · [Changes by version](RELEASES.md)
 
 ## Gece modu ve yerel kodlama
 
@@ -15,7 +15,7 @@ Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrolle
 `modai ssd web`, 23,4 GB’lık Qwen4 35B modeline 16 GiB’lik bir Mac’te tek dosyalık web uygulaması yazdırır. Sayfayı ve tarayıcıda çalışması gereken adımları sen tarif edersin. MODAI her aşamayı kaydeder, sayfayı internetsiz Chromium’da dener ve hataları modele geri gönderir.
 
 ```bash
-modai ssd setup      # denetlenen worker’ı bir kez indir, derleme aracı gerekmez
+modai ssd setup      # denetlenen worker’ı ve deneme tarayıcısını bir kez indir
 modai ssd web        # web.json dosyasındaki sayfayı üret
 ```
 

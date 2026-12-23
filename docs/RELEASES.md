@@ -7,7 +7,7 @@
 `modai ssd web` lets a 23.4 GB Qwen4 35B build a single-file web app on a 16 GiB Mac. You describe the page and the browser steps that must work. MODAI saves every stage, tries the page in an offline Chromium and sends failures back to the model.
 
 ```bash
-modai ssd setup      # download the checked worker once, no build tools needed
+modai ssd setup      # download the checked worker and the test browser once
 modai ssd web        # build the page described in web.json
 ```
 

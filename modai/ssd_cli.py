@@ -162,6 +162,11 @@ def status(runs, workspace, contract, model, tx):
         add(True, "Model", f"{path.name} · {path.stat().st_size / 1e9:.1f} GB")
     except (OSError, ValueError, RuntimeError) as exc:
         add(False, "Model", str(exc))
+    from modai.core.web_app import browser_ready
+    if browser_ready():
+        add(True, "Browser", tx("Chromium hazır", "Chromium is ready"))
+    else:
+        add(None, "Browser", tx("sayfa denetimleri için gerekli · modai ssd setup", "needed for page checks · modai ssd setup"))
     free = shutil.disk_usage(Path.home()).free
     add(free >= MIN_FREE, "Disk", tx(f"{free / 1e9:.0f} GB boş", f"{free / 1e9:.0f} GB free"))
     if mac:
@@ -377,6 +382,35 @@ def prebuilt():
 
 
 def setup(tx, yes, build=False):
+    """The worker first, then the browser that tries the pages."""
+    code = setup_worker(tx, yes, build) or setup_browser(tx, yes)
+    if not code:
+        print(tx("\nSıradaki adım · modai ssd", "\nNext · modai ssd"))
+    return code
+
+
+def setup_browser(tx, yes):
+    from modai.core.web_app import browser_ready, install_browser
+    if browser_ready():
+        print("Browser · Chromium · " + tx("hazır", "ready"))
+        return 0
+    if not yes:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print(tx("Tarayıcı eksik. Kurmak için: modai ssd setup --yes", "The browser is missing. Install it with: modai ssd setup --yes"))
+            return 0
+        print(tx("MODAI, ürettiği sayfaları ayrı bir Chromium’da dener. Kendi tarayıcına dokunmaz.",
+                 "MODAI tries the pages it builds in a separate Chromium. It does not touch your own browser."))
+        if input(tx("Şimdi indirilsin mi? [e/H] ", "Download it now? [y/N] ")).strip().lower() not in ("y", "yes", "e", "evet"):
+            print(tx("Atlandı. Sayfa denetimleri için sonra: modai ssd setup", "Skipped. For page checks later: modai ssd setup"))
+            return 0
+    if install_browser():
+        return 0
+    print(tx("Tarayıcı kurulamadı. İnternet bağlantını denetleyip yeniden dene: modai ssd setup",
+             "The browser could not be installed. Check your connection and try again: modai ssd setup"))
+    return 1
+
+
+def setup_worker(tx, yes, build=False):
     from modai.models.expert_trace import runtime
     if worker() == WORKER:
         print(f"Worker · {LABEL} · " + tx("hazır", "ready"))
@@ -393,7 +427,6 @@ def setup(tx, yes, build=False):
                        f"This downloads the prebuilt worker from GitHub and checks its SHA-256 ({info['size'] / 1e6:.0f} MB). "
                        "It has no Apple signature. Use --build to compile it on this Mac. Continue?"), False, tx)
         install(tx, runtime(WORKER), info)
-        print(tx("\nSıradaki adım · modai ssd", "\nNext · modai ssd"))
         return 0
     missing = [t for t in ("cmake", "ninja", "xcrun") if shutil.which(t) is None]
     if missing:
@@ -410,8 +443,6 @@ def setup(tx, yes, build=False):
                    "This downloads the pinned llama.cpp source from GitHub and builds it on this Mac. "
                    "It takes several minutes. Continue?"), False, tx)
     code = subprocess.run(["/bin/bash", str(script), str(runtime(WORKER))]).returncode
-    if not code:
-        print(tx("\nSıradaki adım · modai ssd", "\nNext · modai ssd"))
     return 1 if code else 0
 
 
