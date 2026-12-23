@@ -855,3 +855,19 @@ def test_the_brighter_half_is_checked_and_measured(tmp_path):
     assert not good["problems"]
     bad = web.evaluate(tmp_path, spec, dict(markup=MOONPAGE, script=script.replace("SIDE", "55"), style=""))["problems"][0]
     assert "step 5" in bad and "must be less than half" in bad and web.suspects(script, bad) == ["drawMoon"]
+
+
+@pytest.mark.parametrize("end,fault", [
+    ("window.addEventListener('resize', () => { c.width = c.clientWidth; });", "disappears when the window"),
+    ("window.addEventListener('resize', () => { c.width = c.clientWidth; draw(); });", None),
+    ("const x2 = c.getContext('2d'); x2.fillText('First', 40, 111);", "cut off at the edge"),
+    ("const x2 = c.getContext('2d'); x2.fillText('First', 40, 60);", None)])
+def test_a_drawing_survives_a_resize_and_keeps_its_labels(tmp_path, end, fault):
+    spec = dict(MOONS, checks=[dict(name="plain", steps=[["fill", "day", "3"], ["drawn", "sky"]])])
+    page = MOONPAGE.replace('style="width:100px"', 'style="width:100%;height:100px"')
+    script = ("const c = document.getElementById('sky');\nc.width = c.clientWidth;\nfunction draw() {\n  const x = c.getContext('2d');\n"
+              "  x.fillStyle = '#c33';\n  x.fillRect(5, 5, 60, 60);\n}\ndraw();\n" + end)
+    report = web.evaluate(tmp_path, spec, dict(markup=page, script=script.replace("111", "104"), style=""))
+    if not report["browser"]:
+        pytest.skip("Chromium is not installed")
+    assert (fault in " ".join(report["problems"])) if fault else not report["problems"], report["problems"]

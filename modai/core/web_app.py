@@ -170,7 +170,7 @@ def script_prompt(spec, markup):
             + "\n\nWrite only the JavaScript for this page. Plain browser JavaScript, no libraries, no network. "
             "Use named top-level function declarations that start at column 0, and addEventListener. The script runs after "
             "the HTML is parsed. Use textContent for user text. Elements are shown and hidden with the hidden "
-            "attribute. Set the size of each canvas from its clientWidth and clientHeight, also on resize. Buttons created by the script need visible text. Keep it compact, without comments.")
+            "attribute. Set the size of each canvas from its clientWidth and clientHeight, also on resize, and draw it again right after that, because a new size clears it. Buttons created by the script need visible text. Keep it compact, without comments.")
 
 
 def repair_prompt(spec, markup, script, problems, tried=""):
@@ -632,6 +632,15 @@ let weak=0;for(const b of l){const d=x.getImageData(b.x+b.w/2,b.y+b.h/2,1,1).dat
 u=lum(p),v=lum(bg);if((Math.max(u,v)+.05)/(Math.min(u,v)+.05)<1.06)weak++}
 if(weak>l.length*.7)return `Most boxes in the drawing in ${n} have almost the same color as the background, so nobody sees them. Use a clearly different color`}}"""
 
+# Labels that end outside their canvas, also without boxes around them.
+LABELS = """()=>{for(const c of document.querySelectorAll('canvas')){if(!c.offsetParent||!c.width||!c.height)continue;
+for(const q of (c.__texts||[]).slice(-60)){if(!(q.w>0&&q.h>0))continue;const w=Math.min(q.x+q.w,c.width)-Math.max(q.x,0),
+h=Math.min(q.y+q.h,c.height)-Math.max(q.y,0);if(w<q.w*.85||h<q.h*.85)return `The text "${q.s.slice(0,20)}" in the drawing in `+
+`${c.id?'#'+c.id:'canvas'} is cut off at the edge of the canvas of ${c.width}x${c.height}. Make the drawing smaller so that the text fits, or leave the text out`}}}"""
+# Canvases that hold a drawing. A new size clears them, so a page must draw again.
+FILLED = """()=>[...document.querySelectorAll('canvas')].filter(c=>{if(!c.offsetParent||!c.width||!c.height)return false;
+const b=document.createElement('canvas');b.width=c.width;b.height=c.height;return c.toDataURL()!==b.toDataURL()}).map(c=>c.id?'#'+c.id:'canvas')"""
+
 # A control that something else covers completely, in the middle and near all corners.
 COVERED = """()=>{for(const e of document.querySelectorAll('button,a[href],input,select,textarea')){if(!e.offsetParent||e.disabled)continue;
 e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect(),s=getComputedStyle(e);
@@ -740,7 +749,8 @@ def try_page(path, spec, shots=None):
                     elif not failure and not errors:
                         # The steps filled the page. Look at it on phones too, not only when it is empty.
                         page.wait_for_timeout(80)
-                        fault = page.evaluate(DRAWING)
+                        fault = page.evaluate(DRAWING) or page.evaluate(LABELS)
+                        filled = page.evaluate(FILLED)
                         for width in (380, 430):
                             page.set_viewport_size(dict(width=width, height=780))
                             page.wait_for_timeout(100)
@@ -756,7 +766,12 @@ def try_page(path, spec, shots=None):
                                            "Put a gap between them")
                             if failure:
                                 break
-                        if not failure and (fault := fault or page.evaluate(DRAWING)):
+                        if not failure and filled:
+                            page.wait_for_timeout(200)
+                            if gone := [name for name in filled if name not in page.evaluate(FILLED)]:
+                                also.append(f"The drawing in {gone[0]} disappears when the window changes its size, because setting width or "
+                                            "height clears a canvas. Draw it again in the resize listener, after the new size is set")
+                        if not failure and (fault := fault or page.evaluate(DRAWING) or page.evaluate(LABELS)):
                             also.append(fault)
                         del errors[:]
                 except Error as exc:
@@ -1102,6 +1117,7 @@ def asker(session):
                 keep("".join(text))
             raise InferencePaused(session.reason or f"Worker stopped: {exc}") from None
         finally:
+            session.notice = None  # a late freeze must not write into the next line
             if early:
                 reply.close()  # the worker stops writing when the connection ends
             if live:
