@@ -8,7 +8,9 @@
 
 MODAI is an open-source coding agent for the terminal. It runs a local model, writes code in your project, tests the result and shows you what changed. Your code stays on your computer unless you choose a cloud model.
 
-VIDEOEN
+[![A 23 GB model builds a website and an app on a 16 GB Mac](site/video-646.jpg)](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.46.0/MODAI-6.46-Big-Model-Small-Mac-EN.mp4)
+
+*Watch: a 23 GB model builds a website and an app on a 16 GB Mac (5 min). Real sessions, long waits sped up.*
 
 ## What makes it different
 
@@ -66,7 +68,7 @@ MODAI is free and MIT licensed. It is built and measured on one 16 GB laptop. Sp
 
 MODAI, terminalde çalışan açık kaynaklı bir kodlama ajanıdır. Yerel bir model çalıştırır, projende kod yazar, sonucu test eder ve neyin değiştiğini gösterir. Bulut modeli seçmediğin sürece kodun bilgisayarından çıkmaz.
 
-VIDEOTR
+[Videoyu izle](https://github.com/WeAreTheArtMakers/modAI-local/releases/download/v6.46.0/MODAI-6.46-Big-Model-Small-Mac-EN.mp4): 23 GB’lık bir model, 16 GB’lık bir Mac’te bir web sitesi ve bir uygulama üretiyor (5 dk, İngilizce).
 
 - **RAM’den büyük modeller.** Desteklenen uzman karışımı modellerin ağırlıklarını SSD’den okur. 23,4 GB’lık Qwen4 35B, 16 GB’lık bir M1 Pro’da web uygulaması üretir.
 - **Yoğun Mac’te kaybolmayan iş.** Bellek, ısı ve takas izlenir. Baskı artınca yazılanlar kaydedilir, MODAI bekler ve aynı yerden sürdürür.
