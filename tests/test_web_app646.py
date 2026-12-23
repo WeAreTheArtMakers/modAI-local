@@ -559,6 +559,9 @@ def test_the_browser_sees_which_rules_change_the_screen(tmp_path):
 
 def test_a_cut_script_is_written_again_before_any_style(tmp_path, monkeypatch):
     spec = SPEC
+    if not JSC.is_file():  # this test is about the retry. The engine itself has its own test on macOS
+        monkeypatch.setattr("modai.quality.web_page.syntax_error",
+                            lambda script: None if script.strip().endswith(";") else "line 9: Unexpected end of script")
     calls = []
 
     def ask(stage, prompt, limit, temperature, start="", keep=None):
