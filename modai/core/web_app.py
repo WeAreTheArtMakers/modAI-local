@@ -882,7 +882,10 @@ class Builder:
         spec, parts = self.spec, self.state["parts"]
         base = evaluate(self.folder, spec, parts)
         names = ", ".join(blocks(parts["script"]))
-        answer = self.call("choose", f"A web page has HTML, CSS and JavaScript. Its functions: {names}.\n\nRequest: {request}"
+        # CSS cannot move what a script paints inside a canvas. Name these pictures, or a small model tries it.
+        drawn = "; ".join(f"#{i} ({spec['elements'].get(i, 'canvas')})" for i in re.findall(r"<canvas\b[^>]*?\bid=[\"']([\w-]+)", parts["markup"]))
+        drawn = f" The script draws these pictures, and CSS cannot change what is inside them: {drawn}." if drawn else ""
+        answer = self.call("choose", f"A web page has HTML, CSS and JavaScript. Its functions: {names}.{drawn}\n\nRequest: {request}"
                            "\n\nWhich part must change? Answer with one word: css for look and layout, javascript for "
                            "behavior and canvas drawings, html for text and structure.", 12).lower()
         part = "script" if "java" in answer or "js" in answer else "markup" if "html" in answer else "style"

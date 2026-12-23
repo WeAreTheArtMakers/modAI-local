@@ -871,3 +871,13 @@ def test_a_drawing_survives_a_resize_and_keeps_its_labels(tmp_path, end, fault):
     if not report["browser"]:
         pytest.skip("Chromium is not installed")
     assert (fault in " ".join(report["problems"])) if fault else not report["problems"], report["problems"]
+
+
+def test_a_correction_knows_which_pictures_the_script_draws(tmp_path, monkeypatch):
+    monkeypatch.setattr(web, "evaluate", lambda *a: dict(passed=2, total=2, browser=True, problems=[]))
+    for spec, page, script, named in ((MOONS, MOONPAGE, MOON, True), (SPEC, MARKUP, GOOD, False)):
+        ask, seen = fake("javascript", "function extra() {\n}")
+        builder = web.Builder(spec, tmp_path, ask, say=lambda *_: None)
+        builder.state["parts"] = dict(markup=page, script=script, style="p{}")
+        assert builder.change("Move it to the middle")[0] == "javascript"
+        assert ("CSS cannot change what is inside them: #sky (canvas)" in seen[0][1]) is named
