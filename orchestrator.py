@@ -9,6 +9,7 @@ import os
 import re
 import select
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -59,6 +60,7 @@ from modai.core.handoff import context as handoff_context, note_failure, summari
 from modai import model_picker
 from modai.models.llamacpp import LlamaCppClient, PREFIX as CPP_PREFIX, catalog as gguf_catalog, identifier as gguf_id
 from modai.models.lmstudio import LMStudioClient, PREFIX as LM_PREFIX
+from modai.models import mlx
 from modai.models.magnitude import LoopbackClient, MagnitudeClient, StrataClient, PREFIX as MAG_PREFIX
 from modai.models.scores import score_lines, measured_ranking, task_category
 from modai.core.project_history import TESTS, decisions, performance, project_memory
@@ -715,7 +717,7 @@ class Orchestrator:
             if isinstance(exc, httpx.ConnectError):
                 return "Magnitude · 127.0.0.1:10100 · magnitude serve"
             return redact(message)
-        if self.settings.model.startswith(CPP_PREFIX):
+        if self.settings.model.startswith((CPP_PREFIX, mlx.PREFIX)):
             return redact(message)
         if self.settings.model.startswith(LM_PREFIX):
             if "connection" in lowered or "refused" in lowered:
@@ -4375,6 +4377,8 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
             raise ValueError("Model kimliği boş olamaz.")
         if name.startswith(CPP_PREFIX):
             name = gguf_id(name)
+        elif name.startswith(mlx.PREFIX):
+            name = mlx.identifier(name)
         if self._owns_client:
             candidate = local_client(self.settings, name)
             local_http(self.client).close()
@@ -4433,6 +4437,7 @@ varsa söylenebilir. Salt-okunur görevde değişiklik önerisini tamamlanmayan 
             finally:
                 if client is not None and not borrowed:
                     local_http(client).close()
+        rows += mlx.catalog(self.settings.model)
         for name, detail in gguf_catalog(self.settings.model):
             try:
                 rows.append((name, model_picker.description(name, self.settings.language)))
@@ -4698,7 +4703,7 @@ def edit_settings(orchestrator, ui, dashboard, *, model: bool) -> None:
                 footer.append(tx(f"LM Studio bu modeli {loaded} bağlamla yükledi; MODAI bundan fazlasını kullanamaz.",
                                  f"LM Studio loaded this model with {loaded} context; MODAI cannot use more."))
             footer.append(tx("Bellekte tutma ve düşünme ayarları LM Studio'da.", "Set idle TTL and reasoning in LM Studio."))
-        elif not settings.model.startswith(CPP_PREFIX):
+        elif not settings.model.startswith((CPP_PREFIX, mlx.PREFIX)):
             names.extend(["keep_alive", "think"])
             choices["think"] = [False, True]
     else:
@@ -5764,6 +5769,8 @@ def ssd_menu(orchestrator, ui, dashboard) -> None:
         ("resume", tx("Duraklayan görevi sürdür", "Continue a paused task"), tx("Kayıtlı ilerlemeden", "From the saved progress")),
         ("web", tx("Web uygulaması üret", "Build a web app"), "web.json"),
         ("apply", tx("Yamayı gör ve uygula", "See and apply the patch"), tx("Doğrulanmış son sonuç", "The last verified result")),
+        ("check", tx("Modeli indirmeden değerlendir", "Judge a model before the download"), tx("Hugging Face deposu ya da dosya", "Hugging Face repository or file")),
+        ("stats", tx("Onarım sayıları", "Repair counts"), tx("Başka yöntem istemek ne kadar işe yaradı", "How often asking for another method helped")),
         ("setup", tx("SSD worker kur", "Install the SSD worker"), tx("Bir kez gerekir", "Needed once")),
     ]
     pick = dashboard.choose(tx("SSD'DEN BÜYÜK MODEL", "LARGE MODEL FROM SSD"), [row[1:] for row in actions], show_logo=False,
@@ -5771,7 +5778,16 @@ def ssd_menu(orchestrator, ui, dashboard) -> None:
     if pick is None:
         return
     dashboard.clear()
-    ssd_main([actions[pick][0]], workspace=get_workspace(), runs=RUNS,
+    words = [actions[pick][0]]
+    if words == ["check"]:
+        try:
+            source = input(tx("Depo (sahip/ad) ya da GGUF yolu · ", "Repository (owner/name) or GGUF path · ")).strip()
+        except (EOFError, KeyboardInterrupt):
+            return
+        if not source:
+            return
+        words += ["--", source]
+    ssd_main(words, workspace=get_workspace(), runs=RUNS,
              run_main=main, language=ui.language)
     try:
         input(tx("\nMenüye dönmek için Enter · ", "\nPress Enter to return to the menu · "))
@@ -5971,7 +5987,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--verify-delivery", metavar="RUN_ID", help="Replay an exported patch or a preserved pytest timeout candidate in a fresh checkout")
     parser.add_argument("--handoff", action="store_true", help="Show the latest verified work, failed attempts and next action")
     models = parser.add_mutually_exclusive_group()
-    models.add_argument("--model", help="Ollama, lmstudio:ID, strata:ID, magnitude:ID or llamacpp:/path/model.gguf")
+    models.add_argument("--model", help="Ollama, lmstudio:ID, strata:ID, magnitude:ID, mlx:/path/folder or llamacpp:/path/model.gguf")
     models.add_argument("--gguf", help="Run a local GGUF directly with llama-server")
     parser.add_argument('--doctor', action='store_true', help='Real local model and environment diagnostics')
     parser.add_argument('--check-logins', action='store_true', help='Check native Codex and Claude Code sessions without a model request')
@@ -6028,7 +6044,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def end_on_signal():
+    """A closed terminal or `kill` must end the model too. Without this, Python skips atexit and the worker stays in memory."""
+    def leave(number, _frame):
+        for each in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(each, signal.SIG_IGN)  # a second signal must not interrupt the clean-up
+        raise SystemExit(128 + number)
+    if threading.current_thread() is threading.main_thread():
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(number) == signal.SIG_DFL:  # keep nohup and callers with their own handler
+                signal.signal(number, leave)
+
+
 def main(argv: list[str] | None = None, *, on_run=None) -> int:
+    if argv is None:
+        end_on_signal()
     argv = list(sys.argv[1:] if argv is None else argv)
     command = argv[2:] if argv[:1] == ["--workspace"] else argv
     if command[:1] in (["github"], ["commit"]):
@@ -6038,6 +6068,8 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
     if command[:1] == ["storage"]:
         from modai.models.storage import main as storage
         return storage(command[1:])
+    if command[:1] == ["mlx"]:
+        return mlx.main(command[1:], load_settings().language)
     if command[:1] == ["ssd"]:
         from modai.ssd_cli import main as ssd
         return ssd(command[1:], workspace=argv[1] if argv[:1] == ["--workspace"] else Path.cwd(),
@@ -6477,7 +6509,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.auto_model = False
         elif args.auto_model:
             settings.auto_model = True
-        if settings.model.startswith((CPP_PREFIX, MAG_PREFIX, StrataClient.prefix)):
+        if settings.model.startswith(mlx.PREFIX):
+            settings.model = mlx.identifier(settings.model)
+        if settings.model.startswith((CPP_PREFIX, MAG_PREFIX, StrataClient.prefix, mlx.PREFIX)):
             settings.dynamic_load = False  # llama.cpp owns its process without LM Studio.
         for name in ("fallback_model", "review_model"):
             if getattr(args, name) is not None:

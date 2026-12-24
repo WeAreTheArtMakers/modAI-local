@@ -900,3 +900,107 @@ def test_setup_also_installs_the_test_browser(monkeypatch, capsys, ready, yes, a
     monkeypatch.setattr("builtins.input", lambda *_: answer)
     assert ssd_cli.setup(lambda tr, en: en, yes) == code and len(calls) == asked
     assert ("Next · modai ssd" in capsys.readouterr().out) == (code == 0)
+
+
+def test_ready_functions_are_offered_added_and_never_doubled():
+    assert "already exist" not in web.script_prompt(SPEC, MARKUP)
+    text = web.script_prompt(dict(SPEC, checks=[dict(name="keep", steps=[["reload"]])]), MARKUP)
+    assert "storedValue(key, fallback)" in text and "downloadFile" not in text
+    page = web.assemble(SPEC, dict(markup=MARKUP, script="let n = storedValue('n', 0);\nstoreValue('n', n);"))
+    assert page.count("function storedValue(") == page.count("function storeValue(") == 1 and "function fitCanvas(" not in page
+    own = "function storedValue(key) { return 1; }\nstoredValue('n');"
+    assert "try {" not in web.assemble(SPEC, dict(markup=MARKUP, script=own))
+    assert web.helpers("let a = 1;") == "" and "storeValue(key, value)" in web.repair_prompt(SPEC, MARKUP, "storeValue('n', 1);", ["x"])
+    drawing = dict(SPEC, task="Draw a chart on a canvas.")
+    assert "fitCanvas" in web.script_prompt(drawing, MARKUP) and "clientWidth" not in web.script_prompt(drawing, MARKUP)
+
+
+def test_the_ready_functions_work_in_a_browser(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    script = """let calls = 0;
+const again = fitCanvas(document.getElementById('c'), (x, w, h) => { calls += 1; x.fillRect(0, 0, w / 2, h); });
+storeValue('n', {a: [1]});
+again();
+document.title = JSON.stringify([storedValue('n', 0).a[0], storedValue('none', 7), calls, dayKey(0) > dayKey(-1), dayKey(0).length]);
+document.getElementById('b').addEventListener('click', () => downloadFile('a.txt', 'hello'));"""
+    page_file = tmp_path / "p.html"
+    page_file.write_text(web.assemble(SPEC, dict(markup="<h1>x</h1><canvas id='c' style='width:50%;height:40px'></canvas><button id='b'>b</button>", script=script)))
+    with playwright.sync_playwright() as play:
+        try:
+            browser = play.chromium.launch()
+        except playwright.Error:
+            pytest.skip("no browser")
+        page = browser.new_page(viewport=dict(width=800, height=600))
+        page.goto(page_file.as_uri())
+        assert json.loads(page.title()) == [1, 7, 2, True, 10]
+        before = page.evaluate("document.getElementById('c').width")
+        page.set_viewport_size(dict(width=400, height=600))
+        page.wait_for_function(f"document.getElementById('c').width < {before}")
+        assert page.evaluate("calls") == 3
+        assert page.evaluate("[...document.getElementById('c').getContext('2d').getImageData(1, 1, 1, 1).data][3]") == 255
+        # A second call replaces the first one and does not draw twice after every resize.
+        page.evaluate("fitCanvas(document.getElementById('c'), () => { calls = 100; }); calls = 0")
+        page.set_viewport_size(dict(width=500, height=600))
+        page.wait_for_function("calls > 0")
+        assert page.evaluate("calls") == 100
+        with page.expect_download() as got:
+            page.click("#b")
+        assert open(got.value.path()).read() == "hello"
+        browser.close()
+
+
+@pytest.mark.skipif(not JSC.is_file(), reason="needs the macOS JavaScript engine")
+@pytest.mark.parametrize("head", ["let a = 1;", "let a = storedValue('a', 0);\nstoreValue('a', a);"])
+def test_a_broken_script_is_shown_with_its_line(head):
+    script = head + "\nfunction f() {\n  a = (a + 1;\n}\nf();"
+    _, problems = inspect(web.assemble(SPEC, dict(markup=MARKUP, script=script)))
+    note = web.mend_note(script, next(p for p in problems if "syntax" in p))
+    assert script in note and note.split("above it:\n")[1].startswith("a = (a + 1;\n")
+    assert "above it" not in web.mend_note(script, "JavaScript syntax error, line 900: x")
+
+
+def test_a_broken_script_is_mended_once_then_written_again(tmp_path, monkeypatch):
+    calls = []
+
+    def ask(stage, prompt, limit, temperature, start="", keep=None):
+        calls.append(prompt)
+        return dict(text={"markup": MARKUP, "style": "p{margin:0}"}.get(stage, GOOD if len(calls) == 4 else GOOD[:-2]),
+                    tokens=5, seconds=1, stop="stop")
+    monkeypatch.setattr("modai.quality.web_page.syntax_error", lambda script: None if script.strip().endswith(";") else "line 9: Unexpected end")
+    monkeypatch.setattr(web, "evaluate", lambda f, s, parts: dict(passed=2, total=2, browser=True, problems=[]))
+    assert not web.Builder(SPEC, tmp_path, ask).run()["problems"]
+    assert "does not parse" in calls[2] and "does not parse" not in calls[3] and "A previous version failed" in calls[3]
+
+
+@pytest.mark.parametrize("line, safe", [("li.innerHTML = '<span>' + name + '</span>';", False), ("li.textContent = name;", True)])
+def test_typed_text_must_not_become_markup(tmp_path, line, safe):
+    spec = web.validate(dict(kind="web", target="index.html", task="A list of names.", elements={"name": "text field", "add": "button", "list": "names"},
+                             checks=[dict(name="add", steps=[["fill", "name", "Ada"], ["click", "add"], ["text", "list", "Ada"]])]))
+    script = """function add() {
+  const name = document.getElementById('name').value;
+  const li = document.createElement('li');
+  LINE
+  document.getElementById('list').append(li);
+}
+document.getElementById('add').addEventListener('click', add);""".replace("LINE", line)
+    markup = '<main><h1>Names</h1><label>Name <input id="name"></label><button id="add">Add</button><ul id="list"></ul></main>'
+    report = web.evaluate(tmp_path, spec, dict(markup=markup, script=script, style=""))
+    if not report["browser"]:
+        pytest.skip("Chromium is not installed")
+    assert report["passed"] == 2
+    assert not report["problems"] if safe else "#name becomes HTML" in report["problems"][0]
+
+
+@pytest.mark.parametrize("top,first,fit", [("2", "2", "15"), ("-5", "-5", "16")])
+def test_a_grid_that_is_cut_off_gets_the_exact_room_for_one_row(tmp_path, top, first, fit):
+    spec = dict(MOONS, checks=[dict(name="grid", steps=[["fill", "day", "3"], ["drawn", "sky"]])])
+    page = MOONPAGE.replace('style="width:100px"', 'style="width:100%;height:112px"')
+    # Seen in real builds: the size of a box was the height divided by 7, and the gap came on top.
+    # A centred grid of that kind also starts above the canvas.
+    script = grid("16").replace("LEFT", "0").replace("j * 16, w - 2, 14", f"{top} + j * (Math.floor(c.height / 7) + 2), 14, Math.floor(c.height / 7)")
+    report = web.evaluate(tmp_path, spec, dict(markup=page, script=script, style=""))
+    if not report["browser"]:
+        pytest.skip("Chromium is not installed")
+    found = report["problems"][0]
+    assert "cut off" in found
+    assert f"7 rows, the first starts at y={first}, and each next one starts 18px further. Only {fit}px per row fit" in found

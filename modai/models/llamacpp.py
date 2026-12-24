@@ -114,6 +114,7 @@ class LlamaCppClient(ChatCompletions):
         self.ssd_eco = False
         self.ssd_lookup = False
         self.ssd_drafts = 0
+        self.ssd_copy = 0
         self.predictive = False
         self.persist_kv = False
         self.journal = False
@@ -276,7 +277,7 @@ class LlamaCppClient(ChatCompletions):
                         cmd.extend(["--spec-type", "ngram-simple", "--spec-draft-n-max", "2",
                                     "--spec-ngram-simple-size-m", "2"])
                     elif self.expert_cache_mib:
-                        cmd.extend(draft_flags(self.ssd_drafts))
+                        cmd.extend(draft_flags(self.ssd_drafts, self.ssd_copy))
             elif self.low_memory:
                 cmd.extend(["--batch-size", "256", "--ubatch-size", "128"])
                 if not self.warm_before_inference:
@@ -399,6 +400,7 @@ class LlamaCppClient(ChatCompletions):
                                             self.stats["read_buffer_mib"] = int(staging[1]) * int(staging[2])
                                         self.stats["requested_cache_mib"] = self.expert_cache_mib
                                         self.stats["lookup_requested"] = self.ssd_lookup
+                                        self.stats["copy_tokens"] = self.ssd_copy if "implementation 'ngram-simple'" in startup else 0
                                         self.stats["draft_tokens"] = self.ssd_drafts if "implementation 'draft-mtp'" in startup else 0
                                         if self.predictive:
                                             self.read_prediction()

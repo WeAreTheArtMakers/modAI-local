@@ -8,6 +8,8 @@ LITE_UBATCH = 16
 LEARNING_UBATCH = 2
 # One prompt pass this wide reads each routed expert at most once per layer.
 PASS_UBATCH = 128
+# Expert mixtures whose dense part fits in memory while the experts stay on the SSD.
+STREAMED = {"qwen4exp", "qwen3next"}
 
 
 def index(path, full_size=None, *, expert_spans=None, first=None):
@@ -80,7 +82,7 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
         if take(4) != b"GGUF" or num("I") != 3:
             raise ValueError("Expected GGUF v3")
         n, count = num("Q"), num("Q")
-        if not 0 < n < 100000 or count > 20000:
+        if not 0 <= n < 100000 or count > 20000:
             raise ValueError("Invalid header")
         meta = {}
         for _ in range(count):
@@ -101,11 +103,15 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
             if not 1 <= rank <= 4:
                 raise ValueError("Invalid rank")
             shape = [num("Q") for _ in range(rank)]
+            while len(shape) > 1 and shape[-1] == 1:
+                shape.pop()  # some writers always store four dimensions
             typ = num("I")
             tensors.append((num("Q"), name, shape, typ))
         start = (offset + alignment - 1) // alignment * alignment
     tensors.sort()
-    if tensors[0][0] != 0:
+    if not tensors and (meta.get("split.count") or 1) < 2:
+        raise ValueError("Invalid header")  # only the first shard of a set may carry nothing but metadata
+    if tensors and tensors[0][0] != 0:
         raise ValueError("Unexpected first tensor offset")
     groups = {"shared": 0, "experts": 0, "ngram": 0}
     arch = meta.get("general.architecture", first["arch"] if first else None)
@@ -131,11 +137,17 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
         raise ValueError("Invalid GGUF expert count")
     exp_tensors = 0
     per_layer = {}
+    routed = {}  # layer -> [bytes, bytes of one expert]. Pruned files keep another count in some layers
     lookup_rows = 0
     for i, (offset, name, shape, typ) in enumerate(tensors):
         end = tensors[i + 1][0] if i + 1 < n else size - start
         if not 0 <= offset < end <= size - start:
             raise ValueError("Invalid declared size or offsets")
+        block = re.match(r"blk\.(\d+)\..*_exps\.weight$", name)
+        if block and (kept := shape[-1]) > 1:
+            row = routed.setdefault(int(block[1]), [0, 0])
+            row[0] += end - offset
+            row[1] += (end - offset) // kept
         if name == "per_layer_token_embd.weight":
             group = "ngram"
             if len(shape) == 2:
@@ -152,7 +164,7 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
             group = "shared"
         groups[group] += end - offset
     active_bytes = None
-    if arch == "qwen4exp" and number("block_count") and used and experts:
+    if arch in STREAMED and number("block_count") and used and experts:
         layers = number("block_count") - (number("nextn_predict_layers") or 0)
         if not 0 < layers <= 4096 or used > experts:
             raise ValueError("Invalid GGUF expert layout")
@@ -170,8 +182,10 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
         active_per_layer=used,
         expert_tensors=exp_tensors,
         expert_layers=per_layer,
+        routed_layers=routed,
         block_count=number("block_count"),
         draft_layers=number("nextn_predict_layers") or 0,
+        draft_block=any(".nextn." in name for _, name, _, _ in tensors),
         lookup_rows=lookup_rows,
         context=number("context_length"),
         ngram_order=number("ple.ngram_size"),
@@ -232,7 +246,7 @@ def inspect_indexes(paths, *, full_sizes=None, expert_spans=None):
     active = None
     deepseek_lite = (arch == "deepseek2" and len(rows) == 1 and (layers, count, used) == (27, 64, 6)
                      and rows[0]["expert_tensors"] == 78 and set(rows[0]["expert_layers"]) == set(range(1, 27)))
-    if (arch in {"deepseek41", "qwen4exp"} or deepseek_lite) and count and used and layers:
+    if (arch in {"deepseek41", *STREAMED} or deepseek_lite) and count and used and layers:
         stop = layers - rows[0]["draft_layers"]
         if not 0 < stop <= 4096:
             raise ValueError("Invalid GGUF block count")
@@ -240,8 +254,11 @@ def inspect_indexes(paths, *, full_sizes=None, expert_spans=None):
         present = {i for row in rows for i in row["expert_layers"]}
         if present.issuperset(expected):
             active = sum(row["expert_layers"].get(i, 0) for row in rows for i in expected) * used // count
+    routed = [(i, *pair) for row in rows for i, pair in row["routed_layers"].items()]
     return dict(
         architecture=rows[0]["arch"],
+        routed_bytes=sum(total for _, total, _ in routed),
+        routed_bytes_per_token=sum(one for i, _, one in routed if i < (layers or 0) - rows[0]["draft_layers"]) * (used or 0),
         index_only=any(row["index_only"] for row in rows),
         lookup_rows=sum(row["lookup_rows"] for row in rows),
         expert_tensors=sum(row["expert_tensors"] for row in rows),
@@ -261,8 +278,11 @@ def inspect_indexes(paths, *, full_sizes=None, expert_spans=None):
         ),
         experts_used=rows[0]["active_per_layer"],
         draft_layers=rows[0]["draft_layers"],
+        # Some converted files still announce the drafting block but do not contain it. The worker aborts then.
+        draft_missing=bool(rows[0]["draft_layers"]) and not any(row["draft_block"] for row in rows),
         supports_ssd=bool(full_sizes is None and (deepseek_lite or
-                          (arch == "qwen4exp" and spans["ngram"] and spans["experts"]))),
+                          (arch == "qwen4exp" and spans["ngram"] and spans["experts"]) or
+                          (arch in STREAMED - {"qwen4exp"} and active))),
     )
 
 
@@ -319,6 +339,7 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
     # Some models carry a small block that guesses the next tokens. The model then checks
     # the guesses together, so wrong ones cost time but never change the text.
     info["draft_tokens"] = draft_tokens(info, help_text)
+    info["copy_tokens"] = copy_tokens(info, help_text)
     info["volume_free_bytes"] = shutil.disk_usage(paths[0].parent).free
     info["non_ngram_file_bytes"] = info["model_bytes"] - info["tensor_bytes"]["ngram"]
     available = info["supports_ssd"] and all(info["runtime_flags"][k] for k in flags[:3])
@@ -329,6 +350,9 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
         from modai.orchestration.scheduler import mac_resource_snapshot
         if available and info["runtime_flags"]["--moe-cache-mib"]:
             probe = probe_spans(spans)
+            if info["architecture"] == "qwen3next":
+                # 2 GiB was not faster than 1 GiB with an 80B model, but pushed other programs out of memory.
+                cache_cap = min(cache_cap or 1024, 1024)
             info["adaptive_cache"] = choose(mac_resource_snapshot(sample_swap=True), probe, cache_cap)
             cache_mib = info["adaptive_cache"]["selected_mib"]
         else:
@@ -343,16 +367,16 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
     from .expert_cache import admitted
     error = None
     if not available:
-        error = "SSD mode needs supported Qwen4 or DeepSeek V2 Lite weights and a compatible llama-server."
+        error = "SSD mode needs supported Qwen4, Qwen3-Next or DeepSeek V2 Lite weights and a compatible llama-server."
     elif info["architecture"] == "deepseek2" and not cache_mib:
         error = "DeepSeek V2 Lite needs a bounded --moe-cache-mib expert cache."
     elif cache_mib and not info["runtime_flags"]["--moe-cache-mib"]:
         error = "The selected llama-server lacks --moe-cache-mib."
     else:
         try:
-            extra = ("deepseek2",) if info["architecture"] == "deepseek2" else ()
+            extra = () if info["architecture"] == "qwen4exp" else (info["architecture"],)
             info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
-            drafting = DRAFT_MIB if info["draft_tokens"] and cache_mib else 0
+            drafting = (DRAFT_MIB * bool(info["draft_tokens"]) + COPYING.get(info["architecture"], 0) * bool(info["copy_tokens"])) if cache_mib else 0
             info["estimate"]["metal_mib"] += drafting
             while True:
                 if info["architecture"] == "deepseek2":
@@ -381,14 +405,18 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
     return info
 
 
+# Measured growth of the worker in MiB for blocks of 65 tokens.
+COPYING = {"qwen4exp": 192, "qwen3next": 576}
 DRAFT_TOKENS = 2
+COPY_TOKENS = 64  # a corrected function repeats most of the old one, which is in the prompt
+COPY_MATCH = 12  # equal tokens that start a copy. With 6, similar CSS rules caused wrong copies and new text was 15% slower
 DRAFT_MIB = 192  # KV cache and buffers of the drafting block. The fit tool does not count them
 
 
 def draft_tokens(info, help_text):
     """How many tokens the built-in drafting block may guess. 0 turns it off."""
     import os
-    if not info.get("draft_layers") or info["architecture"] != "qwen4exp" or not all(
+    if not info.get("draft_layers") or info.get("draft_missing") or info["architecture"] != "qwen4exp" or not all(
             s in help_text for s in ("draft-mtp", "--spec-draft-n-max", "--spec-draft-n-ubatch")):
         return 0
     wanted = os.getenv("MODAI_SSD_DRAFTS", str(DRAFT_TOKENS))
@@ -397,11 +425,27 @@ def draft_tokens(info, help_text):
     return int(wanted)
 
 
-def draft_flags(count):
-    if not count:
+def copy_tokens(info, help_text):
+    """How many tokens may be copied from the text so far and checked in one pass. 0 turns it off."""
+    import os
+    if info["architecture"] not in COPYING or not all(
+            s in help_text for s in ("ngram-simple", "--spec-ngram-simple-size-n", "--spec-ngram-simple-size-m")):
+        return 0
+    wanted = os.getenv("MODAI_SSD_COPY", str(COPY_TOKENS))
+    if wanted not in ("0", "8", "16", "32", "48", "64"):
+        raise ValueError("MODAI_SSD_COPY must be 0, 8, 16, 32, 48 or 64")
+    return int(wanted)
+
+
+def draft_flags(count, copy=0):
+    """Copies come first, the model's own drafting block fills in where nothing repeats."""
+    kinds = ["ngram-simple"] * bool(copy) + ["draft-mtp"] * bool(count)
+    if not kinds:
         return ()
-    return ("--spec-type", "draft-mtp", "--spec-draft-n-max", str(count), "--spec-draft-n-ubatch", "32",
-            "--spec-draft-type-k", "q8_0", "--spec-draft-type-v", "q8_0")
+    return ("--spec-type", ",".join(kinds),
+            *(("--spec-draft-n-max", str(count), "--spec-draft-n-ubatch", "32",
+               "--spec-draft-type-k", "q8_0", "--spec-draft-type-v", "q8_0") if count else ()),
+            *(("--spec-ngram-simple-size-n", str(COPY_MATCH), "--spec-ngram-simple-size-m", str(copy)) if copy else ()))
 
 
 MMAP_FLAGS = (
@@ -423,7 +467,7 @@ SSD_FLAGS = (*MMAP_FLAGS, "-ot", "per_layer_token_embd=CPU", *ATTENTION_FLAGS)
 
 def ssd_flags(cache_mib, architecture="qwen4exp"):
     # DeepSeek V2 Lite has no PLE table. Verify Q8 attention support with the fit tool.
-    flags = (*MMAP_FLAGS, *ATTENTION_FLAGS) if architecture == "deepseek2" else SSD_FLAGS
+    flags = SSD_FLAGS if architecture == "qwen4exp" else (*MMAP_FLAGS, *ATTENTION_FLAGS)
     if cache_mib:
         return (
             *flags,
@@ -509,6 +553,6 @@ def ssd_settings(path, base_key, context=2048, cache_mib=None, *, cache_cap=None
         )
     key = hashlib.sha256(
         json.dumps([base_key, (*ssd_flags(info["expert_cache_mib"], info["architecture"]),
-                               *draft_flags(info["draft_tokens"])), signatures]).encode()
+                               *draft_flags(info["draft_tokens"], info["copy_tokens"])), signatures]).encode()
     ).hexdigest()
     return info, key
