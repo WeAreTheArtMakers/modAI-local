@@ -73,6 +73,8 @@ modai ssd web --model @big
 | `modai ssd` | Shows what is ready and what is missing |
 | `modai ssd web --change "make the title larger"` | Corrects a finished page |
 | `modai ssd web --undo` | Takes the last correction back |
+| `modai ssd check owner/name` | Says whether a Hugging Face model suits this Mac, before the download |
+| `modai ssd stats` | Counts how often repairs helped |
 
 DeepSeek Coder V2 Lite files also run from the SSD, for command line programs. [Step-by-step guide](docs/GUIDE.md)
 
@@ -85,7 +87,7 @@ A 23.4 GB model built both of these on a laptop with 16 GB of memory.
 | ![Polaris, an observatory website with a star map](site/polaris-646.jpg) | ![Streak, a habit tracker with a calendar](site/streak-646.jpg) |
 | 64 minutes, 6 of 6 browser checks | 38 minutes, 7 of 7 browser checks |
 
-It is not fast. Polaris needed a second run, and we corrected a few details afterwards in plain words. [How we measured](docs/experiments/ssd646.md)
+It is not fast. Polaris needed a second run, and we corrected a few details afterwards in plain words. [How we measured](docs/experiments/ssd646.md) · [All models we tried, with the best one marked](docs/MODELS.md)
 
 ## Why MODAI?
 

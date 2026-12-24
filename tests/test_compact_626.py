@@ -15,6 +15,7 @@ from modai.core.compact_skills import environment, verified_skills
 from modai.models import compact
 from modai.models.base import ModelResponse
 from modai.models.operation_guide import OperationGuide
+from modai.orchestration import recovery  # noqa: F401  loaded before a test replaces diagnose, or it keeps the replacement
 from modai.orchestration.durable import git
 from modai.orchestration.governor import MemoryGovernor
 from modai.orchestration.scheduler import InferencePaused, ResourceSnapshot

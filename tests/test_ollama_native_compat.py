@@ -305,3 +305,25 @@ def test_second_turn_in_open_review_recovers_independently(tmp_path, final):
         assert len(client.calls) == 5 and "Project marker" in str(client.calls[-1]["messages"])
     else:
         assert result.status == "needs_attention" and len(client.calls) == 4
+
+
+def test_a_call_shown_after_a_sentence_is_asked_for_again_and_never_run(tmp_path):
+    shown = ('Let us fix it.\n\n```bash\n{"name": "write", "arguments": {"path": "shown.txt", "content": "x"}}\n```\n\n'
+             'This change is correct.')
+    client = Client([_reply(shown), _reply('{"tool":"write","args":{"path":"asked.txt","content":"y"}}'),
+                     _reply("Done."), _reply("Done."), _reply("Done.")], capabilities=["completion", "tools"])
+    agent = CodingHarness(runtime=_runtime(client), workspace=tmp_path, run_dir=tmp_path / ".run",
+                          task="Create asked.txt", max_turns=3, max_auto_skills=0)
+    agent.recover_tools = True
+    agent.run()
+    assert not (tmp_path / "shown.txt").exists() and (tmp_path / "asked.txt").read_text() == "y"
+    assert client.calls[1]["format"]["anyOf"] and "shown.txt" not in str(client.calls[1]["messages"])
+
+
+def test_an_answer_that_only_mentions_a_call_format_is_left_alone():
+    from modai.core.model_phase import displayed_call
+    schemas = [{"function": {"name": "read"}}]
+    assert displayed_call('Look:\n{"name": "read", "arguments": {"path": "a"}}', schemas)
+    for text in ("", "The read tool takes a name and arguments.", 'Send {"name": "Ada", "arguments": {"x": 1}} to the API.',
+                 '{"name": "read"} has no arguments.'):
+        assert not displayed_call(text, schemas)

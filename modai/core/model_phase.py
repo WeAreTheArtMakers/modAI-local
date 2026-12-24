@@ -51,6 +51,15 @@ def targeted_edit_format(schemas, task, source):
     return inspection_format(choices) if choices else None
 
 
+def displayed_call(text, schemas):
+    """A call that the answer only shows: at its start, or after a sentence if it names an offered tool."""
+    if re.match(r'^\s*(?:```(?:json)?\s*)?\{\s*"name"\s*:', text) and re.search(r'"arguments"\s*:', text):
+        return True
+    # Observed with Qwen2.5-Coder 7B on MLX: "Let's fix the bug", then the correct edit in a ```bash block.
+    names = {s["function"]["name"] for s in schemas}
+    return any(m[1] in names for m in re.finditer(r'\{\s*"name"\s*:\s*"([^"\n]{1,80})"\s*,\s*"arguments"\s*:\s*\{', text))
+
+
 class ModelPhase:
     def _request_model(self, schemas: list[dict[str, Any]], turns: int,
                        report: Any, completion_candidate: bool) -> tuple[Any, Any, Any]:
@@ -188,8 +197,7 @@ class ModelPhase:
                     # Markdown block three turns in a row and the run ended without writing anything.
                     if (recover_tools and schemas and not response.tool_calls
                             and not self.coding_tools.mutated_paths
-                            and re.match(r'^\s*(?:```(?:json)?\s*)?\{\s*"name"\s*:', response.content)
-                            and re.search(r'"arguments"\s*:', response.content)):
+                            and displayed_call(response.content, schemas)):
                         invalid_tool = True
                     if inspect_only:
                         allowed = {s["function"]["name"] for s in schemas}

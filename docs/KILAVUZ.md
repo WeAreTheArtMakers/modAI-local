@@ -10,6 +10,20 @@
 
 Auto Mode, yalıtılmış kopyayı hazırlamadan önce, modelin kaynak kontrollerinde ve temiz teslimden önce sistem yükünü değerlendirir. `delivery_pending` durumunda yükün düşmesini bekle. Proje komutlarını inceledikten sonra `modai --recover-delivery RUN_ID --trust-project-commands` çalıştır. Kaydedilen yama yeniden model çağırmadan temiz bir kopyada sınanır. Duraklatılmış deneme başarı sayılmaz. [Kaynak eşikleri ve yerel deney](experiments/native-sessions.md)
 
+### 6.47 · İndirmeden önce denetim ve daha az çıkmaz
+
+- **Yinelenen kod daha hızlı yazılıyor.** Bir düzeltme çoğu zaman eski işlevin büyük bölümünü tekrar eder. MODAI bu bölümleri istemden kopyalar, model hepsini tek geçişte denetler. Bir denemede 2 bitlik Qwen4 35B bir düzeltmeyi saniyede 7–9 yerine 25 token hızla, aynı metinle yazdı. Model yeni kod yazarken bunun yararı olmaz. Aynı uygulamayı ikişer kez 6.46 ve 6.47 ile baştan yaptırdığımızda sürede belirgin bir fark görmedik.
+- **İndirmeden önce öğren.** `modai ssd check sahip/ad`, bir Hugging Face modelinin yalnızca dosya başlıklarını okur ve Mac’ine uyup uymadığını söyler: disk, sürekli dolu kalan bellek ve token başına okunan veri.
+- **Daha çok model dosyası çalışır.** MODAI, uzman boyutlarını başka biçimde yazan dosyaları da kabul eder. Bir dosya içinde olmayan bir taslak bloğundan söz ediyorsa bunu fark eder. Eskiden worker hata verip kapanıyordu.
+- **Yalnızca karıştırılmış yanıtı fark eder.** MODAI takılan modelden başka bir yöntem istediğinde artık kodun yapısını karşılaştırır. Yalnızca adlar, sayılar ya da biçim değiştiyse hemen bir kez daha ister. `modai ssd stats` bunun kaç kez işe yaradığını sayar. Eski kodu gizlemenin göstermekten iyi olduğunu henüz kanıtlamadık.
+- **HTML’e dönüşen metni bulur.** MODAI bitmiş sayfanın adımlarını her metin alanına bir etiket yazarak tekrarlar. Etiket gerçek bir öğeye dönüşürse sayfa modele geri gider.
+- **Taşan çizim için tam ölçü verir.** MODAI artık modele ızgarada kaç satır olduğunu ve satır başına kaç piksel sığdığını söylüyor. Kaydedilmiş bir sayfada çizim 12 denemenin 2'si yerine 9'unda düzeldi.
+- **Metin olarak gösterilen araç çağrısını yeniden ister.** Küçük modeller çoğu zaman bir cümle yazıp çağrıyı kod bloğunda gösterir. MODAI bunu artık fark eder ve gerçek bir çağrı ister. Yalnızca gösterilen bir çağrıyı yine hiçbir zaman çalıştırmaz.
+- **Arkada model kalmaz.** Terminal penceresini kapatırsan ya da MODAI’yi `kill` ile durdurursan model işlemi de kapanır. Eskiden bellekte kalabiliyordu.
+- **LM Studio’suz MLX, deneysel.** `modai mlx setup` ayrı bir MLX ortamı kurar, `modai mlx` Mac’indeki MLX modellerini listeler. Modelin tamamı boş belleğe sığmalıdır. Denediğimiz 7B model 1,7 saniyede açıldı ve saniyede yaklaşık 33 token yazdı, ama küçük bir hatayı üç denemenin hiçbirinde düzeltemedi. Dolu bir 16 GB Mac’te diğer programları da takasa itti.
+
+Daha büyük modelleri, DeepSeek Flash’ı, daha az etkin uzmanı ve erken okumayı da denedik. 16 GB’lık bir Mac’te çoğu işe yaramadı. [Hangi model, bütün sonuçlarla](MODELLER.md) · [Bütün ölçümler](experiments/ssd647.md)
+
 ### 6.46 · RAM’e sığmayan modelle web uygulaması
 
 `modai ssd web`, 23,4 GB’lık Qwen4 35B modeline 16 GiB’lik bir Mac’te tek dosyalık web uygulaması yazdırır. Sayfayı ve tarayıcıda çalışması gereken adımları sen tarif edersin. MODAI her aşamayı kaydeder, sayfayı internetsiz Chromium’da dener ve hataları modele geri gönderir.

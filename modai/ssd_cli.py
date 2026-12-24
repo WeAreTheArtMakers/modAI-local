@@ -446,6 +446,25 @@ def setup_worker(tx, yes, build=False):
     return 1 if code else 0
 
 
+def stats(rows, tx):
+    """Plain counts. A percentage of a few repairs would look more certain than it is."""
+    if not any(row["count"] for row in rows.values()):
+        print(tx("Kayıtlı web onarımı yok. MODAI 6.47 ve sonrası kaydeder.", "No web repairs recorded yet. MODAI records them from 6.47 on."))
+        return 0
+    for kind, name in (("repair", tx("Onarım, eski kod görünür", "Repair, old code shown")),
+                       ("renewal", tx("Başka yöntem, eski kod gizli", "Another method, old code hidden"))):
+        row = rows[kind]
+        print(tx(f"{name} · {row['count']} kez, {row['pages']} sayfa", f"{name} · {row['count']} times, {row['pages']} pages"))
+        if row["count"]:
+            print(tx(f"  denetim geçti {row['solved']} · daha ileri gitti {row['further']}",
+                     f"  check passed {row['solved']} · got further {row['further']}"))
+            print(tx(f"  yöntem: yeni {row['new']} · aynı {row['same']} · belirsiz {row['unclear']} · yeni yöntemle geçti {row['switched']}",
+                     f"  method: new {row['new']} · same {row['same']} · unclear {row['unclear']} · passed with a new method {row['switched']}"))
+    print(tx("Yöntem, kodun yapısından tahmin edilir. Az sayıda onarım bir oran göstermez.",
+             "The method is estimated from the structure of the code. A few repairs do not give a rate."))
+    return 0
+
+
 def main(argv, *, workspace, runs, run_main, language="en"):
     def tx(turkish, english):
         return turkish if language == "tr" else english
@@ -477,6 +496,10 @@ def main(argv, *, workspace, runs, run_main, language="en"):
     build.add_argument("--yes", action="store_true", help=tx("Sormadan kur", "Build without asking"))
     build.add_argument("--build", action="store_true",
                        help=tx("Hazır paketi indirme, bu Mac'te derle", "Compile on this Mac instead of downloading"))
+    actions.add_parser("stats", help=tx("Web onarımları ne kadar işe yaradı", "How often web repairs helped"))
+    fits = actions.add_parser("check", help=tx("Modeli indirmeden değerlendir", "Judge a model before you download it"))
+    fits.add_argument("source", help=tx("Hugging Face deposu (sahip/ad) ya da GGUF dosyası", "Hugging Face repository (owner/name) or a GGUF file"))
+    fits.add_argument("--only", metavar="TEXT", default="", help=tx("Yalnızca adında bu geçen dosyalar", "Only files with this in the name"))
     for command in (check, start):
         command.add_argument("contract", nargs="?", default="task.json")
         command.add_argument("--model", help="@alias, name or GGUF path")
@@ -506,6 +529,12 @@ def main(argv, *, workspace, runs, run_main, language="en"):
                               minutes=args.minutes, tx=tx)
             return build_page(workspace, args.contract, chosen, runs.parent / "web",
                               minutes=args.minutes, fresh=args.fresh, tx=tx)
+        if args.action == "stats":
+            from modai.core.method import summary
+            return stats(summary(runs.parent / "web"), tx)
+        if args.action == "check":
+            from modai.models.preflight import report
+            return report(args.source, args.only, tx)
         if args.action == "apply":
             return apply(runs, workspace, args.yes, tx)
         prior = None

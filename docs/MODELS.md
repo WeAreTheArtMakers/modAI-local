@@ -1,0 +1,59 @@
+# Models we measured on a 16 GB Mac
+
+[Türkçe](MODELLER.md)
+
+One M1 Pro with 16 GB, December 2026. The Mac also ran other services. We add every model that we try, also the ones that failed. Last change: 24 December 2026, MODAI 6.47.
+
+## Which one to use
+
+- **⭐ Best for code: Qwen4 35B A3B, 4-bit.** It solved all small tasks and was the only one in our direct comparison that solved a harder one at the first try.
+- **⚡ Fastest that is larger than memory: Qwen4 35B A3B, 2-bit.** The same small tasks at up to twice the speed. Builds small web apps, not always at the first try.
+
+Both have their refusals. We have not found a build without refusals that is better at code here.
+
+## Larger than memory, streamed from the SSD
+
+| Model | File | Tokens/s | Small code tasks | Harder tasks | Load on the Mac | Verdict |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| **⭐ Qwen4 35B A3B, 4-bit** | 35.2 GB | 5 to 8, up to 11.5 | 9 of 9 | 1 of 6 | about 2 GB | **recommended** |
+| **⚡ Qwen4 35B A3B, 2-bit** | 23.4 GB | 8 to 15, up to 19 | 9 of 9 | 0 of 7 | about 2 GB | **recommended for speed** |
+| Qwen4 27B A3B Coder, 3-bit | 24.9 GB | 6 to 11 | 8 of 9 | not run | normal | no advantage |
+| Qwen3-Coder-Next 80B, 4-bit | 48.4 GB | 3.6 to 4.8 | 8 of 9 | not run | normal | slow |
+| Qwen4 35B "Swift Max v3", 4-bit, no refusals | 35.5 GB | 4.7 | 5 of 9 (plain: 5 of 9)¹ | 1 of 10 (plain: 1 of 10)¹ | normal | slower, not better |
+| Mistral 5 Nano 95B A7B, 2-bit | 38.3 GB | 2.1 to 2.7 | not finished | not run | 4 GB, swaps | not usable |
+| DeepSeek V4.1 Flash 1214 K128-A, 1 to 2 bits, no refusals | 108.8 GB² | 0.74 | not run | not run | 6.3 GB, 3 of 5 starts stopped | not usable |
+| Qwen4 35B MLX 4-bit with oMLX, no refusals | 35.6 GB | none | not run | not run | stopped in the first prompt | not usable |
+
+¹ Measured with temperature 0.7 against the plain 4-bit model under the same conditions. Do not compare with the other rows.
+² We downloaded 44.3 GB and replaced the 64.5 GB n-gram table with an empty file, so we know the speed and not the quality.
+
+## Fits in memory
+
+| Model | File | Tokens/s | Small code tasks | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| Muse Glimmer 1.5 30B, 2-bit, no refusals | 8.0 GB | 5 to 6 | 9 of 9 with low reasoning effort | works, needs a lot of free memory |
+| Qwen2.5-Coder 7B, MLX 4-bit | 4.3 GB | 33 to 37 | 3 of 18 | fast, too weak for projects |
+
+## Patches
+
+| Patch for Qwen4 35B | Size | Result | Verdict |
+| --- | ---: | --- | --- |
+| Cyber | 74 MB | 8 of 12 security tasks, the same as without it. Followed more orders hidden in files | not offered |
+
+## Why file size does not decide the speed
+
+Every token reads only the experts it needs. What counts is how many bytes that is, and how much must stay in memory. Qwen4 35B needs 0.3 GB per token at 2 bits and 0.64 GB at 4 bits without a cache. DeepSeek V4.1 Flash needs 1.8 GB, also after removing two thirds of its experts, because each token still uses six large ones in 40 layers.
+
+Check a model before you download it:
+
+```bash
+modai ssd check owner/name
+```
+
+## How to read this
+
+- Speeds are mostly single runs on a busy Mac. They change with free memory and temperature.
+- The small set has nine tasks and one try each. Differences of one task mean nothing.
+- "Stopped" means that our guard ended the run because swap grew by more than 1.5 GB, free memory fell below 8%, or the disk was nearly full.
+
+[All details and tests](experiments/ssd647.md)

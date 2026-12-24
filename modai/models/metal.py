@@ -175,6 +175,7 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
         client.close()
     client.expert_cache_mib = info["expert_cache_mib"]
     client.ssd_drafts = info.get("draft_tokens", 0)
+    client.ssd_copy = info.get("copy_tokens", 0)
     client.storage_profile = info.get("storage_profile", {})
     client.ssd_architecture = info.get("architecture", "qwen4exp")
     client.metal_profile = client.ssd_profile = True

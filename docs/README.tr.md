@@ -71,6 +71,8 @@ modai ssd web --model @big
 | `modai ssd` | Neyin hazır, neyin eksik olduğunu gösterir |
 | `modai ssd web --change "başlığı büyüt"` | Bitmiş bir sayfayı düzeltir |
 | `modai ssd web --undo` | Son düzeltmeyi geri alır |
+| `modai ssd check sahip/ad` | Hugging Face modelinin bu Mac’e uygun olup olmadığını indirmeden söyler |
+| `modai ssd stats` | Onarımların kaç kez işe yaradığını sayar |
 
 DeepSeek Coder V2 Lite dosyaları da komut satırı programları için SSD’den çalışır. [Adım adım kılavuz](KILAVUZ.md)
 
@@ -83,7 +85,7 @@ DeepSeek Coder V2 Lite dosyaları da komut satırı programları için SSD’den
 | ![Yıldız haritalı gözlemevi sitesi Polaris](../site/polaris-646.jpg) | ![Takvimli alışkanlık takipçisi Streak](../site/streak-646.jpg) |
 | 64 dakika, 6 tarayıcı denetiminin 6’sı | 38 dakika, 7 tarayıcı denetiminin 7’si |
 
-Hızlı değil. Polaris ikinci bir çalıştırma istedi, birkaç ayrıntıyı da sonradan düz cümleyle düzelttirdik. [Nasıl ölçtük](experiments/ssd646.md)
+Hızlı değil. Polaris ikinci bir çalıştırma istedi, birkaç ayrıntıyı da sonradan düz cümleyle düzelttirdik. [Nasıl ölçtük](experiments/ssd646.md) · [Denediğimiz bütün modeller, en iyisi işaretli](MODELLER.md)
 
 ## Neden MODAI?
 

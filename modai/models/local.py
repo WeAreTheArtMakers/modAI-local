@@ -25,6 +25,9 @@ def local_client(settings: Settings, model: str, *, timeout: float | None = None
         client = LlamaCppClient(model, timeout, settings.context_size)
         client.library_ssd = ssd_candidate(Path(model[len(CPP_PREFIX):]))
         return client
+    if model.startswith("mlx:"):
+        from .mlx import MlxClient
+        return MlxClient(model, timeout, settings.context_size)
     if model.startswith(MAG_PREFIX):
         return MagnitudeClient(model, timeout)
     if model.startswith(StrataClient.prefix):
@@ -37,6 +40,6 @@ def local_client(settings: Settings, model: str, *, timeout: float | None = None
 
 
 def local_http(client):
-    if isinstance(client, LlamaCppClient):
+    if isinstance(client, LlamaCppClient) or getattr(client, "service", "") == "MLX":
         return client
     return client.http if isinstance(client, (LMStudioClient, LoopbackClient)) else client._client

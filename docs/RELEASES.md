@@ -2,6 +2,20 @@
 
 [README](../README.md) · [Guide](GUIDE.md) · [Türkçe kılavuz](KILAVUZ.md)
 
+## MODAI 6.47 · A check before the download and fewer dead ends
+
+- **Repeated code is written faster.** A correction often repeats most of the old function. MODAI now copies those parts from the prompt and the model checks them in one pass. In one test the 2-bit Qwen4 35B wrote a correction at 25 instead of 7 to 9 tokens per second, with the same text. It does not help when the model writes new code. In four complete builds of one app, two with 6.46 and two with 6.47, we saw no clear difference in time.
+- **Know before you download.** `modai ssd check owner/name` reads only the headers of a Hugging Face model and says whether it suits your Mac: disk space, memory that stays occupied and data read per token.
+- **More model files work.** MODAI now accepts files that store their expert sizes in another form. It also notices when a file announces a drafting block that it does not contain. The worker used to stop with an error.
+- **It notices a reshuffled answer.** When MODAI asks a stuck model for another method, it now compares the structure of the code. If only names, numbers or layout changed, it asks once more at once. `modai ssd stats` counts how often this helped. We have not proved yet that hiding the old code works better than showing it.
+- **Typed text that becomes markup is found.** MODAI repeats the steps of a finished page with a tag in every text field. If the tag turns into a real element, the page goes back to the model.
+- **Exact numbers for a drawing that is cut off.** MODAI now tells the model how many rows a grid has and how many pixels fit per row. In one recorded page this corrected the drawing in 9 of 12 tries instead of 2.
+- **Tool calls shown as text are asked for again.** Small models often write a sentence and then show the call in a code block. MODAI now notices this and asks for a real call. It still never runs a call that is only shown.
+- **No model is left behind.** If you close the terminal window or end MODAI with `kill`, the model process now ends too. Before, it could stay in memory.
+- **MLX without LM Studio, experimental.** `modai mlx setup` installs a separate MLX runtime, and `modai mlx` lists the MLX models on your Mac. The whole model must fit in free memory. Our 7B test model started in 1.7 seconds and wrote about 33 tokens per second, but fixed a small bug in none of three tries. On a full 16 GB Mac it also pushed other programs into swap.
+
+We also tried larger models, DeepSeek Flash, fewer active experts and early reads. Most did not help on a 16 GB Mac. [Which model to use, with all results](MODELS.md) · [All measurements](experiments/ssd647.md)
+
 ## MODAI 6.46 · Web apps from a model larger than RAM
 
 `modai ssd web` lets a 23.4 GB Qwen4 35B build a single-file web app on a 16 GiB Mac. You describe the page and the browser steps that must work. MODAI saves every stage, tries the page in an offline Chromium and sends failures back to the model.

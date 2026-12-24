@@ -89,6 +89,7 @@ def test_partial_stream_never_delivers_a_tool():
 
 def test_catalog_works_when_ollama_is_offline_and_session_switches(monkeypatch, tmp_path):
     monkeypatch.setattr("orchestrator.gguf_catalog", lambda _: [])
+    monkeypatch.setattr("orchestrator.mlx.catalog", lambda _: [])
     def handler(request):
         return httpx.Response(200, json={"models": [{"type": "llm", "key": "local", "loaded_instances": []}]})
     agent = Orchestrator(Settings(workspace=str(tmp_path)))

@@ -26,3 +26,21 @@ def test_drafts_can_be_turned_off(monkeypatch):
 def test_flags_name_the_block_and_its_limit():
     flags = gguf.draft_flags(2)
     assert flags[:4] == ("--spec-type", "draft-mtp", "--spec-draft-n-max", "2")
+
+
+COPY_HELP = HELP + " --spec-ngram-simple-size-n N --spec-ngram-simple-size-m N"
+
+
+def test_repeated_text_is_copied_before_the_block_guesses(monkeypatch):
+    monkeypatch.delenv("MODAI_SSD_COPY", raising=False)
+    assert gguf.copy_tokens(QWEN, COPY_HELP) == gguf.COPY_TOKENS and gguf.copy_tokens(QWEN, HELP) == 0
+    assert gguf.copy_tokens(dict(QWEN, architecture="deepseek2"), COPY_HELP) == 0
+    assert gguf.copy_tokens(dict(QWEN, architecture="qwen3next", draft_layers=0), COPY_HELP) == gguf.COPY_TOKENS
+    flags = gguf.draft_flags(2, 64)
+    assert flags[1] == "ngram-simple,draft-mtp" and flags[-1] == "64"
+    assert gguf.draft_flags(0, 64)[:2] == ("--spec-type", "ngram-simple") and "--spec-draft-n-max" not in gguf.draft_flags(0, 64)
+    monkeypatch.setenv("MODAI_SSD_COPY", "0")
+    assert gguf.copy_tokens(QWEN, COPY_HELP) == 0
+    monkeypatch.setenv("MODAI_SSD_COPY", "7")
+    with pytest.raises(ValueError, match="MODAI_SSD_COPY"):
+        gguf.copy_tokens(QWEN, COPY_HELP)

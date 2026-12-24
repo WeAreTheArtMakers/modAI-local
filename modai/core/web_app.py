@@ -10,6 +10,7 @@ import re
 import sys
 import time
 
+from modai.core.method import closest, verdict
 from modai.quality.web_page import VOID, inspect
 
 CONTEXT = 8192
@@ -163,20 +164,106 @@ def polish_prompt(spec, markup, style, script=""):
             "animation. No @import, no url().")
 
 
+# Small functions that every page needs. The model calls them, so it neither spends tokens on them nor gets them wrong.
+# Only the ones a script uses, and does not define itself, are written into the page.
+HELPERS = {
+    "storedValue": ("storedValue(key, fallback): the saved value, or fallback", """function storedValue(key, fallback) {
+  try {
+    const text = localStorage.getItem(key);
+    return text === null ? fallback : JSON.parse(text);
+  } catch (error) {
+    return fallback;
+  }
+}"""),
+    "storeValue": ("storeValue(key, value): keeps any value after a reload", """function storeValue(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}"""),
+    "downloadFile": ("downloadFile(name, text): saves a text file", """function downloadFile(name, text) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text]));
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}"""),
+    "dayKey": ("dayKey(offset): the local date as 'YYYY-MM-DD', 0 is today, -1 is yesterday", """function dayKey(offset = 0) {
+  const day = new Date();
+  day.setDate(day.getDate() + offset);
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+}"""),
+    "fitCanvas": ("fitCanvas(canvas, draw): sizes the canvas to its box, clears it and calls draw(context, width, height), again "
+                  "after every resize. Returns a function that draws again after the data changed", """function fitCanvas(canvas, draw) {
+  function again() {
+    const width = Math.max(1, Math.round(canvas.clientWidth));
+    const height = Math.max(1, Math.round(canvas.clientHeight));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const context = canvas.getContext('2d');
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, width, height);
+    context.save();
+    draw(context, width, height);
+    context.restore();
+  }
+  if (canvas.again) removeEventListener('resize', canvas.again);
+  canvas.again = again;
+  addEventListener('resize', again);
+  again();
+  return again;
+}"""),
+}
+
+
+def helpers(script):
+    """The ready functions this script calls without defining them."""
+    code = [body for name, (_, body) in HELPERS.items() if re.search(rf"\b{name}\s*\(", script)
+            and not re.search(rf"\bfunction\s+{name}\b|\b(?:const|let|var)\s+{name}\b", script)]
+    return "<script>\n" + "\n".join(code) + "\n</script>\n" if code else ""
+
+
+def tools(spec, script=None):
+    """Name the ready functions that fit the task, or the ones a finished script already uses."""
+    if script is None:
+        steps = {step[0] for check in spec["checks"] for step in check["steps"]}
+        words = (spec["task"] + " " + " ".join(spec["elements"].values())).lower()
+        wanted = {"storedValue": "reload" in steps or "localstorage" in words or "save" in words, "downloadFile": "download" in steps or "export" in words,
+                  "fitCanvas": bool({"drawn", *LIGHTS} & steps) or "canvas" in words,
+                  "dayKey": any(w in words for w in ("today", "streak", "daily", "calendar", "days"))}
+        wanted["storeValue"] = wanted["storedValue"]
+    else:
+        ready = helpers(script)
+        wanted = {name: f"function {name}(" in ready for name in HELPERS}
+    rows = [text for name, (text, _) in HELPERS.items() if wanted[name]]
+    return "\n\nThese functions already exist. Call them, do not write them again:\n- " + "\n- ".join(rows) if rows else ""
+
+
 def script_prompt(spec, markup):
     checks = "\n".join(f"- {c['name']}: {plain(c)}" for c in spec["checks"])
     return (brief(spec) + ("\n\nDesign: " + spec["design"] if spec.get("design") else "") + "\n\nHTML:\n" + markup
             + ("\n\nThe page will be tried with these steps:\n" + checks if checks else "")
-            + "\n\nWrite only the JavaScript for this page. Plain browser JavaScript, no libraries, no network. "
+            + tools(spec) + "\n\nWrite only the JavaScript for this page. Plain browser JavaScript, no libraries, no network. "
             "Use named top-level function declarations that start at column 0, and addEventListener. The script runs after "
             "the HTML is parsed. Use textContent for user text. Elements are shown and hidden with the hidden "
-            "attribute. Set the size of each canvas from its clientWidth and clientHeight, also on resize, and draw it again right after that, because a new size clears it. Buttons created by the script need visible text. Keep it compact, without comments.")
+            "attribute. " + ("" if "fitCanvas(" in tools(spec) else "Set the size of each canvas from its clientWidth and clientHeight, also on resize, and draw it again right after that, because a new size clears it. ") + "Buttons created by the script need visible text. Keep it compact, without comments.")
+
+
+def mend_note(script, problem):
+    """Show the script with its broken line. Unchanged lines are copied quickly, so this is much faster than a new script."""
+    lines = script.splitlines()
+    at = re.search(r"line (\d+)", problem)
+    # The parser counts its own two lines, the line after <script> and the ready functions in front.
+    ready = helpers(script).removeprefix("<script>").removesuffix("</script>\n")
+    at = int(at[1]) - 3 - (ready.count("\n") + 1 if ready else 0) if at else 0
+    shown = f" The parser stopped near this line, the cause can be a few lines above it:\n{lines[at - 1].strip()}" if 0 < at <= len(lines) else ""
+    return ("\n\nThis version does not parse:\n" + script + "\n\nError: " + re.sub(r", line \d+", "", problem).rstrip(".") + "." + shown
+            + "\n\nReturn the whole script again with this error corrected and everything else unchanged. Return only JavaScript, no HTML.")
 
 
 def repair_prompt(spec, markup, script, problems, tried=""):
     if tried:
         problems = [*problems, "This earlier change did not solve it, so the cause is elsewhere:\n" + tried[:1500]]
-    return (brief(spec) + "\n\nHTML:\n" + markup + "\n\nJavaScript:\n" + script + "\n\nProblems found:\n- "
+    return (brief(spec) + "\n\nHTML:\n" + markup + tools(spec, script) + "\n\nJavaScript:\n" + script + "\n\nProblems found:\n- "
             + "\n- ".join(problems) + "\n\nFind the cause. Return only the complete corrected top-level functions or addEventListener "
             "statements, and new functions if needed. Do not repeat unchanged code. No explanation.")
 
@@ -462,7 +549,7 @@ def assemble(spec, parts):
     return ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f"<title>{title[:80]}</title>\n<style>\n{BASE}\n{parts.get('style', '')}\n</style>\n</head>\n<body>\n"
-            f"{parts['markup']}\n<script>\n{script}\n</script>\n</body>\n</html>\n")
+            f"{parts['markup']}\n{helpers(script)}<script>\n{script}\n</script>\n</body>\n</html>\n")
 
 
 # Browser ----------------------------------------------------------------
@@ -623,8 +710,13 @@ if(near.filter(b=>b.n>q.n).reduce((t,b)=>t+share(q,b),0)>.2)return `The text "${
 `Reserve a column or row of its own for the labels and start the boxes after it`}}
 const l=near.filter(b=>b.w>=4&&b.h>=4);if(l.length<12)continue;
 const down=Math.max(...l.map(b=>b.y+b.h))-c.height,side=Math.max(...l.map(b=>b.x+b.w))-c.width;
-if(down>2||side>2)return `The drawing in ${n} is cut off: it is ${Math.ceil(Math.max(down,side))}px too ${down>=side?'high':'wide'} for the `+
-`canvas of ${c.width}x${c.height}. Compute the size of its parts from both the width and the height of the canvas, or make the canvas larger`;
+if(down>2||side>2){const tall=down>=side,k=tall?'y':'x',size=tall?c.height:c.width,at=[...new Set(l.map(b=>Math.round(b[k])))].sort((a,b)=>a-b),
+count=at.length,first=at[0],step=(at[count-1]-first)/(count-1),fit=Math.floor((size-Math.max(first,0))/count),grid=count>1&&fit>3&&l.length>=xs*ys*.6&&
+at.every((v,i)=>Math.abs(v-first-i*step)<2);
+return `The drawing in ${n} is cut off: it is ${Math.ceil(Math.max(down,side))}px too ${tall?'high':'wide'} for the `+
+`canvas of ${c.width}x${c.height}. `+(grid?`It has ${count} ${tall?'rows':'columns'}, the first starts at ${k}=${first}, and each next one starts ${Math.round(step)}px further. `+
+`Only ${fit}px per ${tall?'row':'column'} fit, and that includes the gap between them. Subtract the gap when you compute the size of a box`:
+`Compute the size of its parts from both the width and the height of the canvas, or make the canvas larger`)}
 let bg=[0,0,0],chain=[];for(let e=c;e;e=e.parentElement)chain.unshift(getComputedStyle(e).backgroundColor);
 for(const s of chain){const v=s.match(/[\\d.]+/g)?.map(Number);if(!v||!s.startsWith('rgb'))continue;const a=v[3]??1;bg=bg.map((q,i)=>q*(1-a)+v[i]*a)}
 const lum=v=>v.map(q=>(q/=255)<=.04045?q/12.92:((q+.055)/1.055)**2.4).reduce((t,q,i)=>t+q*[.2126,.7152,.0722][i],0),x=c.getContext('2d');
@@ -679,6 +771,42 @@ def install_browser():
     """Download the Chromium build that fits this MODAI. The user's own browsers are not touched."""
     import subprocess
     return subprocess.run([sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"]).returncode == 0 and browser_ready()
+
+
+MARK = "<i data-modai></i>"
+
+
+def markup_leak(browser, path, spec):
+    """Repeat the steps with a tag in every typed text. Name the field whose text becomes a real element."""
+    from playwright.sync_api import Error
+    for check in spec["checks"]:
+        if not any(step[0] == "fill" for step in check["steps"]):
+            continue
+        context = browser.new_context(viewport=dict(width=1100, height=800), accept_downloads=True, offline=True)
+        try:
+            page = context.new_page()
+            page.set_default_timeout(1000)
+            page.route(re.compile(r"^(?!file:|data:|blob:)"), lambda route: route.abort())
+            page.on("dialog", lambda dialog: dialog.accept())
+            page.goto(path.resolve().as_uri())
+            typed = []
+            for step in check["steps"]:
+                if step[0] in PASSIVE:
+                    continue
+                if step[0] == "fill" and page.locator(f"[id='{step[1]}']").evaluate(
+                        "e=>e.matches('textarea,input:not([type]),input[type=text],input[type=search]')"):
+                    typed.append(step[1])
+                    step = ["fill", step[1], step[2] + MARK]
+                act(page, step)
+                page.wait_for_timeout(50)
+                if typed and page.locator("[data-modai]").count():
+                    return (f"Security: text that is typed into #{typed[-1]} becomes HTML on the page, so a user can insert "
+                            "any markup. Create the elements with createElement and show the text with textContent, not innerHTML")
+        except (AssertionError, Error):
+            pass  # the page may refuse such a text
+        finally:
+            context.close()
+    return None
 
 
 def try_page(path, spec, shots=None):
@@ -795,6 +923,8 @@ def try_page(path, spec, shots=None):
                 else:
                     passed += 1
                 context.close()
+            if not problems and (leak := markup_leak(browser, path, spec)):
+                problems.append(leak)
         finally:
             browser.close()
     return dict(passed=passed, total=1 + len(spec["checks"]), problems=problems, looks=looks.hexdigest(), steps=done)
@@ -867,6 +997,14 @@ class Builder:
         self.state["calls"].append(dict(stage=stage, **{k: reply[k] for k in ("tokens", "seconds", "stop")}))
         return reply["text"]
 
+    def log(self, kind, reason, about, alike, before, after):
+        """One line for each script repair, so that modai ssd stats can say how often another method helped."""
+        row = dict(kind=kind, reason=reason if kind == "renewal" else "", check=about, likeness=alike, method=verdict(alike),
+                   before=before.get("steps", {}).get(about, 0), after=after.get("steps", {}).get(about, 0),
+                   solved=not any(subject(p) == about for p in after["problems"]), lost=lost(before, after))
+        with open(os.open(self.folder / "repairs.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as log:
+            log.write(json.dumps(row, ensure_ascii=False) + "\n")
+
     def stage(self, name, prompt, limit, clean, retry=0):
         parts = self.state["parts"]
         if name not in parts:
@@ -906,7 +1044,7 @@ class Builder:
                           "exist above. Rules for phones go inside @media (max-width: 640px).")
                 value = parts["style"] + "\n" + clean_style(self.call("change", prompt, min(room(prompt, 900), 900), retry))
             elif part == "script":
-                prompt = ("HTML:\n" + parts["markup"] + "\n\nJavaScript:\n" + parts["script"] + "\n\nRequest: " + request + note
+                prompt = ("HTML:\n" + parts["markup"] + tools(spec, parts["script"]) + "\n\nJavaScript:\n" + parts["script"] + "\n\nRequest: " + request + note
                           + "\n\nReturn only the complete corrected top-level functions or addEventListener statements, and "
                           "new functions if needed. Do not repeat unchanged code. No explanation.")
                 value = splice(parts["script"], self.call("change", prompt, room(prompt, 1800), retry))
@@ -965,7 +1103,7 @@ class Builder:
             self.state["repairs"] += 1
             retry = self.state["repairs"]
             trial = dict(parts)
-            rewritten = False
+            rewritten, kind = False, ""
             layout = [p for p in report["problems"] if p.startswith("Layout")]
             if layout:
                 reply = self.call("repair", style_prompt(spec, parts["markup"], parts["script"]) + "\n\nExisting CSS:\n" + parts["style"]
@@ -985,7 +1123,9 @@ class Builder:
                 count = self.state.setdefault("attempts", {}).get(about, 0)
                 self.state["attempts"][about] = count + 1
                 names = suspects(parts["script"], report["problems"][0]) if self.state.get("again") or count % 3 == 2 else []
+                reason = {None: "count", False: "count", True: "repeated"}.get(self.state.get("again"), "same method")
                 self.state["again"] = False
+                kind = "renewal" if names else "repair"
                 if names:
                     self.say("Web · the same method failed again, asking for another one · " + ", ".join(names))
                     prompt = renewal_prompt(spec, parts["markup"], parts["script"], [p for p in dict.fromkeys(report["problems"])
@@ -996,11 +1136,18 @@ class Builder:
                 reply = self.call("repair", prompt, 1600, retry)
                 trial["script"] = splice(parts["script"], reply)
                 # The same script with another style is another page.
+                rejected = {n: parts["script"][a:b] for n, (a, b) in blocks(parts["script"]).items()}
+                code = clean_script(reply)
+                changed = {n: code[a:b] for n, (a, b) in blocks(code).items()}
+                failed = self.state.setdefault("failed", {}).setdefault(about, [])
+                failed.append({n: rejected[n] for n in changed if n in rejected})
+                alike = closest(changed, failed)
                 mark = hashlib.sha256(re.sub(r"\s+", "", (trial["script"] or "") + parts["markup"] + parts.get("style", "")).encode()).hexdigest()[:16]
                 seen = self.state.setdefault("seen", [])
                 if trial["script"] and mark in seen:
                     self.say("Web · the model repeated an earlier answer")
                     self.state["again"], tried = True, ""
+                    self.log(kind, reason, about, alike, report, report)
                     self.save()
                     continue
                 seen.append(mark)
@@ -1009,6 +1156,15 @@ class Builder:
                         + "\n\nA previous version failed: " + "; ".join(report["problems"][:3]), 3600, retry))
                     rewritten = True
             result = evaluate(self.folder, spec, trial)
+            if kind:
+                self.log("rewrite" if rewritten else kind, reason, about, alike, report, result)
+                failed.append(changed)
+                del failed[:-8]
+                same = kind == "renewal" and not rewritten and verdict(alike) == "same" and any(subject(p) == about for p in result["problems"])
+                if same and reason != "same method":
+                    # Hiding the code was not enough. Ask once more at once, not after two more repairs.
+                    self.say("Web · the answer still uses the failed method")
+                    self.state["again"] = "same method"
             better = score(result) >= score(report) and (result["passed"] > report["passed"] or not lost(report, result))
             code = clean_script(reply)
             tried = "" if layout or [*map(core, result["problems"])] != [*map(core, report["problems"])] else "\n".join(
@@ -1042,7 +1198,7 @@ class Builder:
             self.say("Web · script rejected · " + broken[0])
             self.state["rejected"] = parts.pop("script")
             self.state["script_tries"] = retry + 1
-            self.state["script_note"] = (
+            self.state["script_note"] = mend_note(self.state["rejected"], broken[0]) if not cut and retry == 0 else (
                 "\n\nA previous version failed: " + broken[0]
                 + (". It was too long and ended in the middle. Write less than half as much code, without comments "
                    "and without repetition." if cut else "") + " Return only JavaScript, no HTML.")
@@ -1225,7 +1381,8 @@ def with_model(model, spec, folder, deadline, minutes, job, tx, prepare=lambda s
             builder.state.setdefault("sessions", []).append(dict(
                 cache_mib=plan["selected_mib"], free_percent=plan["free_percent"], paused=str(paused or ""),
                 seconds=round(time.monotonic() - begun, 1), io=session.receipt.get("io"),
-                cooldowns=len(session.receipt.get("cooldowns", ())), resizes=session.receipt.get("live_cache"), pressure=session.receipt["pressure"][-6:]))
+                cooldowns=len(session.receipt.get("cooldowns", ())),
+                frozen=round(sum(p.get("seconds", 0) for k in ("cooldowns", "pacing") for p in session.receipt.get(k, ()))), resizes=session.receipt.get("live_cache"), pressure=session.receipt["pressure"][-6:]))
             builder.save()
         if paused is None:
             return result
