@@ -21,6 +21,7 @@ The 4-bit model refused none of ten ordinary security questions. We have not fou
 | Qwen3-Coder-Next 80B, 4-bit | 48.4 GB | 3.6 to 4.8 | 8 of 9 | not run | normal | slow |
 | [Qwen3-Coder-Next 80B Heretic](https://huggingface.co/llmfan46/Qwen3-Coder-Next-Uncensored-Heretic-GGUF), 4-bit, no refusals | 49.8 GB | 3.9, with a [draft model](https://huggingface.co/AtomicChat/Qwen3-Coder-Next-DFlash-GGUF) 5.0 | 3 of 9³ | see below | swap grew, stopped 5 times | not better, dropped |
 | Qwen4 35B "Swift Max v3", 4-bit, no refusals | 35.5 GB | 4.7 | 5 of 9 (plain: 5 of 9)¹ | 1 of 10 (plain: 1 of 10)¹ | normal | slower, not better |
+| [Qwen4 35B abliterated by SC117](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF), 4-bit, no refusals | 35.2 GB⁴ | 5 to 6 | 6 of 9 | see below | our guard stopped it four times | weaker at small tasks, not offered |
 | Mistral 5 Nano 95B A7B, 2-bit | 38.3 GB | 2.1 to 2.7 | not finished | not run | 4 GB, swaps | not usable |
 | DeepSeek V4.1 Flash 1214 K128-A, 1 to 2 bits, no refusals | 108.8 GB² | 0.74 | not run | not run | 6.3 GB, 3 of 5 starts stopped | not usable |
 | Qwen4 35B MLX 4-bit with oMLX, no refusals | 35.6 GB | none | not run | not run | stopped in the first prompt | not usable |
@@ -28,6 +29,7 @@ The 4-bit model refused none of ten ordinary security questions. We have not fou
 ¹ Measured with temperature 0.7 against the plain 4-bit model under the same conditions. Do not compare with the other rows.
 ² We downloaded 44.3 GB and replaced the 64.5 GB n-gram table with an empty file, so we know the speed and not the quality.
 ³ 5 of 9 if we forgive code that declares the same variable twice.
+⁴ Only 5.1 GB differ from the plain 4-bit file. We downloaded just that part, and the result has the published SHA-256.
 
 ## Harder tasks with corrections
 
@@ -36,9 +38,10 @@ Seven tasks such as a calculator, a spreadsheet and a planner. MODAI returns the
 | Model | Solved | Time |
 | --- | ---: | --- |
 | **⭐ Qwen4 35B A3B, 4-bit** | **4 of 7** | 54 minutes |
+| Qwen4 35B abliterated by SC117, 4-bit | 4 of 7, not the same four | 61 minutes |
 | Qwen3-Coder-Next 80B Heretic, 4-bit | 0 of 4 finished | stopped before the other three |
 
-The 80B also solved 5 of 12 security tasks, the 35B 8 of 12.
+Of 12 security tasks, the plain 35B solved 8, the SC117 build 7 and the 80B 5.
 
 ## Fits in memory
 
@@ -52,8 +55,9 @@ The 80B also solved 5 of 12 security tasks, the 35B 8 of 12.
 | Patch for Qwen4 35B | Size | Result | Verdict |
 | --- | ---: | --- | --- |
 | Cyber | 74 MB | 8 of 12 security tasks, the same as without it. Followed more orders hidden in files | not offered |
-| [Heretic v3](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF), fewer refusals | 0.2 GB | 9 of 9 small tasks, 7 of 12 security tasks (8 without it), 7% slower. The plain model refused nothing in our ten questions | not offered |
+| [Heretic v3](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF), fewer refusals | 0.2 GB | 9 of 9 small tasks, 7 of 12 security tasks (8 without it), 7% slower. The plain model refused nothing in our ten questions. Harder tasks: no result, our guard stopped all ten attempts for swap before the first task was done | not offered |
 | [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), for coding | 50 MB | 1 of 5 harder tasks with corrections, then stopped. The plain model solved 4 of 7 | not offered |
+| [Pi step 070 by AtomicChat](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Pi-LoRA), for coding | 0.2 MB | 4 of 7 harder tasks, the same four as without it, in 66 instead of 54 minutes | not offered |
 
 ## Looked at, not tested
 
