@@ -2,7 +2,7 @@
 
 [Türkçe](MODELLER.md)
 
-One M1 Pro with 16 GB, December 2026. The Mac also ran other services. We add every model that we try, also the ones that failed. Last change: 25 December 2026, MODAI 6.47.
+One M1 Pro with 16 GB, December 2026. The Mac also ran other services. We add every model that we try, also the ones that failed. Last change: 25 December 2026, MODAI 6.47. [Measurements for the next version](experiments/ssd648.md)
 
 ## Which one to use
 
@@ -53,10 +53,7 @@ The 80B also solved 5 of 12 security tasks, the 35B 8 of 12.
 | --- | ---: | --- | --- |
 | Cyber | 74 MB | 8 of 12 security tasks, the same as without it. Followed more orders hidden in files | not offered |
 | [Heretic v3](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF), fewer refusals | 0.2 GB | 9 of 9 small tasks, 7 of 12 security tasks (8 without it), 7% slower. The plain model refused nothing in our ten questions | not offered |
-
-## Being tested
-
-- [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), a coding patch for Qwen4 35B
+| [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), for coding | 50 MB | 1 of 5 harder tasks with corrections, then stopped. The plain model solved 4 of 7 | not offered |
 
 ## Looked at, not tested
 

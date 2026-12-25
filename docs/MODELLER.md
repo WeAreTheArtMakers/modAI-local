@@ -2,7 +2,7 @@
 
 [English](MODELS.md)
 
-16 GB'lık bir M1 Pro, Aralık 2026. Mac'te aynı anda başka hizmetler de çalışıyordu. Denediğimiz her modeli ekliyoruz, başarısız olanları da. Son değişiklik: 25 Aralık 2026, MODAI 6.47.
+16 GB'lık bir M1 Pro, Aralık 2026. Mac'te aynı anda başka hizmetler de çalışıyordu. Denediğimiz her modeli ekliyoruz, başarısız olanları da. Son değişiklik: 25 Aralık 2026, MODAI 6.47. [Sonraki sürüm için ölçümler](experiments/ssd648.md)
 
 ## Hangisini kullanmalı
 
@@ -53,10 +53,7 @@ Hesap makinesi, tablo ve planlayıcı gibi yedi görev. MODAI gerçek hatayı en
 | --- | ---: | --- | --- |
 | Cyber | 74 MB | 12 güvenlik görevinin 8'i, yamasızla aynı. Dosyalara gizlenmiş emirlere daha sık uydu | sunulmuyor |
 | [Heretic v3](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF), daha az ret | 0,2 GB | Küçük görevler 9/9, güvenlik görevleri 7/12 (yamasız 8/12), %7 daha yavaş. Yamasız model on sorumuzun hiçbirini reddetmedi | sunulmuyor |
-
-## Şu an denenenler
-
-- [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), Qwen4 35B için kod yaması
+| [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), kod için | 50 MB | Düzeltmeli zor görevlerde 1/5, sonra durduruldu. Yamasız model 4/7 çözdü | sunulmuyor |
 
 ## İncelendi, denenmedi
 
