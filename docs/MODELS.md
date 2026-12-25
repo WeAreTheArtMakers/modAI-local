@@ -2,23 +2,24 @@
 
 [Türkçe](MODELLER.md)
 
-One M1 Pro with 16 GB, December 2026. The Mac also ran other services. We add every model that we try, also the ones that failed. Last change: 24 December 2026, MODAI 6.47.
+One M1 Pro with 16 GB, December 2026. The Mac also ran other services. We add every model that we try, also the ones that failed. Last change: 25 December 2026, MODAI 6.47.
 
 ## Which one to use
 
-- **⭐ Best for code: Qwen4 35B A3B, 4-bit.** It solved all small tasks and was the only one in our direct comparison that solved a harder one at the first try.
+- **⭐ Best for code: Qwen4 35B A3B, 4-bit.** It solved all small tasks, and 4 of 7 harder ones when MODAI returned the real error up to three times.
 - **⚡ Fastest that is larger than memory: Qwen4 35B A3B, 2-bit.** The same small tasks at up to twice the speed. Builds small web apps, not always at the first try.
 
-Both have their refusals. We have not found a build without refusals that is better at code here.
+The 4-bit model refused none of ten ordinary security questions. We have not found a build without refusals that is better at code here.
 
 ## Larger than memory, streamed from the SSD
 
-| Model | File | Tokens/s | Small code tasks | Harder tasks | Load on the Mac | Verdict |
+| Model | File | Tokens/s | Small code tasks | Harder tasks, first try | Load on the Mac | Verdict |
 | --- | ---: | ---: | ---: | ---: | --- | --- |
 | **⭐ Qwen4 35B A3B, 4-bit** | 35.2 GB | 5 to 8, up to 11.5 | 9 of 9 | 1 of 6 | about 2 GB | **recommended** |
 | **⚡ Qwen4 35B A3B, 2-bit** | 23.4 GB | 8 to 15, up to 19 | 9 of 9 | 0 of 7 | about 2 GB | **recommended for speed** |
 | Qwen4 27B A3B Coder, 3-bit | 24.9 GB | 6 to 11 | 8 of 9 | not run | normal | no advantage |
 | Qwen3-Coder-Next 80B, 4-bit | 48.4 GB | 3.6 to 4.8 | 8 of 9 | not run | normal | slow |
+| [Qwen3-Coder-Next 80B Heretic](https://huggingface.co/llmfan46/Qwen3-Coder-Next-Uncensored-Heretic-GGUF), 4-bit, no refusals | 49.8 GB | 3.9, with a [draft model](https://huggingface.co/AtomicChat/Qwen3-Coder-Next-DFlash-GGUF) 5.0 | 3 of 9³ | see below | swap grew, stopped 5 times | not better, dropped |
 | Qwen4 35B "Swift Max v3", 4-bit, no refusals | 35.5 GB | 4.7 | 5 of 9 (plain: 5 of 9)¹ | 1 of 10 (plain: 1 of 10)¹ | normal | slower, not better |
 | Mistral 5 Nano 95B A7B, 2-bit | 38.3 GB | 2.1 to 2.7 | not finished | not run | 4 GB, swaps | not usable |
 | DeepSeek V4.1 Flash 1214 K128-A, 1 to 2 bits, no refusals | 108.8 GB² | 0.74 | not run | not run | 6.3 GB, 3 of 5 starts stopped | not usable |
@@ -26,6 +27,18 @@ Both have their refusals. We have not found a build without refusals that is bet
 
 ¹ Measured with temperature 0.7 against the plain 4-bit model under the same conditions. Do not compare with the other rows.
 ² We downloaded 44.3 GB and replaced the 64.5 GB n-gram table with an empty file, so we know the speed and not the quality.
+³ 5 of 9 if we forgive code that declares the same variable twice.
+
+## Harder tasks with corrections
+
+Seven tasks such as a calculator, a spreadsheet and a planner. MODAI returns the real error, up to three times.
+
+| Model | Solved | Time |
+| --- | ---: | --- |
+| **⭐ Qwen4 35B A3B, 4-bit** | **4 of 7** | 54 minutes |
+| Qwen3-Coder-Next 80B Heretic, 4-bit | 0 of 4 finished | stopped before the other three |
+
+The 80B also solved 5 of 12 security tasks, the 35B 8 of 12.
 
 ## Fits in memory
 
@@ -39,6 +52,16 @@ Both have their refusals. We have not found a build without refusals that is bet
 | Patch for Qwen4 35B | Size | Result | Verdict |
 | --- | ---: | --- | --- |
 | Cyber | 74 MB | 8 of 12 security tasks, the same as without it. Followed more orders hidden in files | not offered |
+| [Heretic v3](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF), fewer refusals | 0.2 GB | 9 of 9 small tasks, 7 of 12 security tasks (8 without it), 7% slower. The plain model refused nothing in our ten questions | not offered |
+
+## Being tested
+
+- [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), a coding patch for Qwen4 35B
+
+## Looked at, not tested
+
+- [Kolibri-1](https://huggingface.co/bartowski/Kolibri-1-GGUF), 4-bit, 49.8 GB. It reads less per token than the 80B, but it cannot stop reasoning and writes [about 10,000 tokens per answer](https://aleph-alpha.com/en/blog/bienenelfe-1-1/). At an expected 5 tokens/s that is over 30 minutes. An [independent coding test](https://github.com/ccarokh/AI-Model-Benchmark-Runs/blob/main/use-cases/coding.md) gave it 20%, Qwen4 35B 59%.
+- [Bienenelfe 1.1](https://huggingface.co/Aleph-Alpha/Bienenelfe-1.1), 5-bit, 53.4 GB. Shorter answers, but llama.cpp [cannot load it yet](https://github.com/ggml-org/llama.cpp/pull/32891).
 
 ## Why file size does not decide the speed
 
