@@ -56,8 +56,12 @@ The 80B also solved 5 of 12 security tasks, the 35B 8 of 12.
 
 ## Being tested
 
-- [Kolibri-1](https://huggingface.co/bartowski/Kolibri-1-GGUF), 4-bit, 49.8 GB
 - [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), a coding patch for Qwen4 35B
+
+## Looked at, not tested
+
+- [Kolibri-1](https://huggingface.co/bartowski/Kolibri-1-GGUF), 4-bit, 49.8 GB. It reads less per token than the 80B, but it cannot stop reasoning and writes [about 10,000 tokens per answer](https://aleph-alpha.com/en/blog/bienenelfe-1-1/). At an expected 5 tokens/s that is over 30 minutes. An [independent coding test](https://github.com/ccarokh/AI-Model-Benchmark-Runs/blob/main/use-cases/coding.md) gave it 20%, Qwen4 35B 59%.
+- [Bienenelfe 1.1](https://huggingface.co/Aleph-Alpha/Bienenelfe-1.1), 5-bit, 53.4 GB. Shorter answers, but llama.cpp [cannot load it yet](https://github.com/ggml-org/llama.cpp/pull/32891).
 
 ## Why file size does not decide the speed
 

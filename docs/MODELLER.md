@@ -56,8 +56,12 @@ Hesap makinesi, tablo ve planlayıcı gibi yedi görev. MODAI gerçek hatayı en
 
 ## Şu an denenenler
 
-- [Kolibri-1](https://huggingface.co/bartowski/Kolibri-1-GGUF), 4 bit, 49,8 GB
 - [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), Qwen4 35B için kod yaması
+
+## İncelendi, denenmedi
+
+- [Kolibri-1](https://huggingface.co/bartowski/Kolibri-1-GGUF), 4 bit, 49,8 GB. Token başına 80B'den az veri okuyor, ama düşünmesi kapatılamıyor ve [cevap başına yaklaşık 10.000 token](https://aleph-alpha.com/en/blog/bienenelfe-1-1/) yazıyor. Beklediğimiz 5 token/sn hızla bu 30 dakikadan uzun sürer. [Bağımsız bir kod testinde](https://github.com/ccarokh/AI-Model-Benchmark-Runs/blob/main/use-cases/coding.md) %20 aldı, Qwen4 35B %59.
+- [Bienenelfe 1.1](https://huggingface.co/Aleph-Alpha/Bienenelfe-1.1), 5 bit, 53,4 GB. Cevapları daha kısa, ama llama.cpp onu [henüz açamıyor](https://github.com/ggml-org/llama.cpp/pull/32891).
 
 ## Hızı neden dosya boyutu belirlemiyor
 
