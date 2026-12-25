@@ -2,23 +2,24 @@
 
 [English](MODELS.md)
 
-16 GB'lık bir M1 Pro, Aralık 2026. Mac'te aynı anda başka hizmetler de çalışıyordu. Denediğimiz her modeli ekliyoruz, başarısız olanları da. Son değişiklik: 24 Aralık 2026, MODAI 6.47.
+16 GB'lık bir M1 Pro, Aralık 2026. Mac'te aynı anda başka hizmetler de çalışıyordu. Denediğimiz her modeli ekliyoruz, başarısız olanları da. Son değişiklik: 25 Aralık 2026, MODAI 6.47.
 
 ## Hangisini kullanmalı
 
-- **⭐ Kod için en iyisi: Qwen4 35B A3B, 4 bit.** Küçük görevlerin hepsini çözdü. Doğrudan karşılaştırmamızda daha zor bir görevi ilk denemede çözen tek model oldu.
+- **⭐ Kod için en iyisi: Qwen4 35B A3B, 4 bit.** Küçük görevlerin hepsini çözdü. MODAI gerçek hatayı en çok üç kez geri verdiğinde 7 zor görevin 4'ünü de çözdü.
 - **⚡ RAM'den büyükler arasında en hızlısı: Qwen4 35B A3B, 2 bit.** Aynı küçük görevleri iki kata varan hızla çözüyor. Küçük web uygulamaları yapabiliyor, ama her zaman ilk denemede değil.
 
-İkisi de sansürlü sürüm. Sansürsüz olup burada kodda daha iyi sonuç veren bir model henüz bulamadık.
+4 bitlik model, on sıradan güvenlik sorusunun hiçbirini reddetmedi. Sansürsüz olup burada kodda daha iyi sonuç veren bir model henüz bulamadık.
 
 ## RAM'den büyük, SSD'den çalışan
 
-| Model | Dosya | Token/sn | Küçük kod görevleri | Daha zor görevler | Mac'e yükü | Karar |
+| Model | Dosya | Token/sn | Küçük kod görevleri | Daha zor görevler, ilk deneme | Mac'e yükü | Karar |
 | --- | ---: | ---: | ---: | ---: | --- | --- |
 | **⭐ Qwen4 35B A3B, 4 bit** | 35,2 GB | 5–8, en çok 11,5 | 9/9 | 1/6 | yaklaşık 2 GB | **önerilen** |
 | **⚡ Qwen4 35B A3B, 2 bit** | 23,4 GB | 8–15, en çok 19 | 9/9 | 0/7 | yaklaşık 2 GB | **hız için önerilen** |
 | Qwen4 27B A3B Coder, 3 bit | 24,9 GB | 6–11 | 8/9 | denenmedi | normal | üstünlüğü yok |
 | Qwen3-Coder-Next 80B, 4 bit | 48,4 GB | 3,6–4,8 | 8/9 | denenmedi | normal | yavaş |
+| [Qwen3-Coder-Next 80B Heretic](https://huggingface.co/llmfan46/Qwen3-Coder-Next-Uncensored-Heretic-GGUF), 4 bit, sansürsüz | 49,8 GB | 3,9; [taslak modelle](https://huggingface.co/AtomicChat/Qwen3-Coder-Next-DFlash-GGUF) 5,0 | 3/9³ | aşağıda | takas büyüdü, 5 kez durduruldu | daha iyi değil, bırakıldı |
 | Qwen4 35B "Swift Max v3", 4 bit, sansürsüz | 35,5 GB | 4,7 | 5/9 (düz model: 5/9)¹ | 1/10 (düz model: 1/10)¹ | normal | daha yavaş, daha iyi değil |
 | Mistral 5 Nano 95B A7B, 2 bit | 38,3 GB | 2,1–2,7 | bitmedi | denenmedi | 4 GB, takas yapıyor | kullanışsız |
 | DeepSeek V4.1 Flash 1214 K128-A, 1–2 bit, sansürsüz | 108,8 GB² | 0,74 | denenmedi | denenmedi | 6,3 GB, 5 açılışın 3'ü durduruldu | kullanışsız |
@@ -26,6 +27,18 @@
 
 ¹ 0,7 sıcaklıkta, aynı koşullarda düz 4 bitlik modelle karşılaştırıldı. Diğer satırlarla kıyaslamayın.
 ² 44,3 GB'ı indirdik, 64,5 GB'lık n-gram tablosu yerine boş bir dosya kullandık. Yani hızı biliyoruz, kaliteyi bilmiyoruz.
+³ Aynı değişkeni iki kez tanımlayan kodu hoş görürsek 5/9.
+
+## Düzeltmeli zor görevler
+
+Hesap makinesi, tablo ve planlayıcı gibi yedi görev. MODAI gerçek hatayı en çok üç kez geri verir.
+
+| Model | Çözülen | Süre |
+| --- | ---: | --- |
+| **⭐ Qwen4 35B A3B, 4 bit** | **4/7** | 54 dakika |
+| Qwen3-Coder-Next 80B Heretic, 4 bit | biten 4 görevde 0 | kalan üçü bitmeden durduruldu |
+
+80B ayrıca 12 güvenlik görevinin 5'ini, 35B ise 8'ini çözdü.
 
 ## RAM'e sığanlar
 
@@ -39,6 +52,12 @@
 | Qwen4 35B yaması | Boyut | Sonuç | Karar |
 | --- | ---: | --- | --- |
 | Cyber | 74 MB | 12 güvenlik görevinin 8'i, yamasızla aynı. Dosyalara gizlenmiş emirlere daha sık uydu | sunulmuyor |
+| [Heretic v3](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF), daha az ret | 0,2 GB | Küçük görevler 9/9, güvenlik görevleri 7/12 (yamasız 8/12), %7 daha yavaş. Yamasız model on sorumuzun hiçbirini reddetmedi | sunulmuyor |
+
+## Şu an denenenler
+
+- [Kolibri-1](https://huggingface.co/bartowski/Kolibri-1-GGUF), 4 bit, 49,8 GB
+- [omp-v3](https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora), Qwen4 35B için kod yaması
 
 ## Hızı neden dosya boyutu belirlemiyor
 
