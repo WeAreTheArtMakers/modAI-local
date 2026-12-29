@@ -47,3 +47,19 @@ def _session_context():
 def _no_browser_windows(monkeypatch):
     """The art-direction preview opens a browser window in a real terminal; never during tests."""
     monkeypatch.setenv("MODAI_NO_PREVIEW", "1")
+
+
+@pytest.fixture(autouse=True)
+def _no_mounted_drives(monkeypatch):
+    """A drive with models that is plugged in on this Mac must not show up in the simulated libraries."""
+    from pathlib import Path
+    real = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda path: iter(()) if str(path) == "/Volumes" else real(path))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_memory_room(monkeypatch):
+    """The free memory of this Mac must not choose the cache in simulated starts. Tests set their own number."""
+    from modai.models import expert_cache, live_cache
+    monkeypatch.setattr(expert_cache, "room_mib", lambda: None)
+    monkeypatch.setattr(live_cache, "room_mib", lambda: None)

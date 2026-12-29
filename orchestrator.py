@@ -44,7 +44,7 @@ from modai.interactive import (about_text, advice_hint, answer_from_docs, answer
                                ensure_model, local_docs,
                                failed_before_inference, gigabytes, greeting, lm_status, loaded_context, model_advice,
                                needs_execution, pending_runs, provenance_text, receipt, refers_to_conversation,
-                               render_ledger, report_unloaded, request_intent, resume_greeting, run_changes,
+                               readable_project, render_ledger, report_unloaded, request_intent, resume_greeting, run_changes,
                                transforms_answer, work_on_text,
                                run_marks, switch_model, truncated_hint, undo_run, unload_models,
                                claude_active, shown_model, use_claude, art_direction, design_command,
@@ -57,7 +57,7 @@ from modai.core.knowledge import Knowledge
 from modai.core.context import ContextManager
 from modai.core.session import SessionStore
 from modai.core.handoff import context as handoff_context, note_failure, summarize
-from modai import model_picker
+from modai import model_install, model_picker
 from modai.models.llamacpp import LlamaCppClient, PREFIX as CPP_PREFIX, catalog as gguf_catalog, identifier as gguf_id
 from modai.models.lmstudio import LMStudioClient, PREFIX as LM_PREFIX
 from modai.models import mlx
@@ -72,7 +72,7 @@ from modai.core.reliability import report as reliability_report
 from modai.orchestration.task_queue import TaskQueue
 from modai.core.decisions import Decisions, distill
 from modai.orchestration.alternatives import compare
-from modai.core.budget import load_context, task_context
+from modai.core.budget import context_ceiling, is_streamed, load_context, pressure_window, project_window, task_context
 from modai.core.conflicts import review as review_conflicts
 from modai.core.impact import simulate
 from modai.quality.shrink import reduce_failure
@@ -91,6 +91,7 @@ from modai.ui.live import observe
 from modai.models.residency import ModelSlot, OllamaSlot
 from modai.models.local import local_client, local_http, ollama_client
 from modai.models.ollama import OllamaRuntime
+from modai.routing import confirms, route
 from modai.security import redact, secure_atomic_text
 from modai.orchestration.router import TaskRouter
 from modai.orchestration.coordinator import AdaptiveOrchestra
@@ -533,7 +534,7 @@ class Orchestrator:
         num_predict: int = 2048,
         use_cloud: bool = False,
     ) -> Any:
-        context = min(self.settings.context_size, 8192) if self._direct_task else self.settings.context_size
+        context = min(self.settings.context_size, context_ceiling(self.settings.model)) if self._direct_task else self.settings.context_size
         num_predict = min(num_predict, max(512, context // 3))
         messages = bounded_messages(messages, context, num_predict, tools)
         if tools and not self.native_tools and not use_cloud:
@@ -1663,8 +1664,11 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             state["context_cap"] = self.settings.context_size
         elif (not self.ssd and isinstance(self.client, LlamaCppClient) and self.client.library_ssd
               and self.client.model == state["model"] and not self.cloud_coder):
-            state.update(ssd_request={"model": state["model"], "cache_mib": "auto", "context": 2048},
-                         context_cap=2048, low_memory=True)
+            window = project_window(state["model"])
+            if window > 2048 and self.explicit_context:
+                window = min(context_ceiling(state["model"]), self.settings.context_size)
+            state.update(ssd_request={"model": state["model"], "cache_mib": "auto", "context": window},
+                         context_cap=window, low_memory=True)
             from modai.models.llamacpp import bundled_residency
             if bundled_residency():
                 state["ssd_request"]["predictive"] = True
@@ -1708,7 +1712,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                 and (not self.explicit_model or self.settings.model == model)
                 and not (plan.get("calibration") or plan.get("pressure_switch") or state.get("pressure_recovery")
                          or state.get("ssd_request") or state.get("planner_request"))):
-            state["context_cap"] = min(self.settings.context_size, 8192)
+            state["context_cap"] = min(self.settings.context_size, context_ceiling(state.get("model", "")))
         if write_allowed is not None:
             state["write_allowed"] = bool(write_allowed)
             state["write_permission_source"] = "explicit"
@@ -1893,7 +1897,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if self.low_memory:
             state["low_memory"] = True
         if state.get("low_memory"):
-            state["context_cap"] = min(self.settings.context_size, 8192, state.get("context_cap", 8192))
+            ceiling = context_ceiling(state.get("model", ""))
+            asked = max(self.settings.context_size, (state.get("ssd_request") or {}).get("context", 0))
+            state["context_cap"] = min(asked, ceiling, state.get("context_cap", ceiling))
         if not self.settings.internet_enabled or state.get("low_memory"):
             state["offline"] = True
             state["cloud_allowed"] = False
@@ -1924,7 +1930,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             plan.pop("calibration")
             plan.pop("alternatives", None)
             if state.get("low_memory"):
-                state["context_cap"] = min(self.settings.context_size, 8192)
+                state["context_cap"] = min(self.settings.context_size, context_ceiling(state.get("model", "")))
             else:
                 state.pop("context_cap", None)
         if not state["model"].startswith(LM_PREFIX) or (resume and self.explicit_model):
@@ -2495,7 +2501,9 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         adaptive = state.get("adaptive") or state.get("low_memory") or state.get("dynamic_context")
         snapshot = self.resource_probe() if orchestra or adaptive else None
         loaded_context = None
-        context_size = min(self.settings.context_size, state.get("context_cap", self.settings.context_size))
+        # The general setting stays as it is: it also applies to the next model the user selects.
+        limit = max(self.settings.context_size, request["context"]) if request else self.settings.context_size
+        context_size = min(limit, state.get("context_cap", limit))
         strata_auto = bool(isinstance(self.client, StrataClient) and not self.cloud_coder
                            and (self.auto_mode or state.get("auto_mode")))
         paused_at_gate = state.get("inference_readiness", {}).get("status") == "paused"
@@ -2544,11 +2552,15 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
         if adaptive:
             from modai.core.budget import adapt_resources
             policy = adapt_resources(snapshot, state)
-            context_size = min(load_context(context_size, snapshot), policy["cap"] or context_size)
+            if request and is_streamed(state["model"]):
+                context_size = pressure_window(context_size, policy.get("level", 0))
+            else:
+                context_size = min(load_context(context_size, snapshot), policy["cap"] or context_size)
         if state.get("dynamic_context"):
             context_size = task_context(context_size, snapshot, write=state.get("write_allowed", False),
                                         files=len(set(FILE.findall(state["task"]))), task_chars=len(state["task"]),
-                                        previous=state.get("peak_context", 0), review=orchestra or state.get("independent"))
+                                        previous=state.get("peak_context", 0), review=orchestra or state.get("independent"),
+                                        streamed=bool(request) and is_streamed(state["model"]))
             state["context_budget"] = dict(selected=context_size, loaded=loaded_context,
                                            free_percent=snapshot.free_percent)
             self.event("score", f"CONTEXT · {context_size} · loaded {loaded_context or 'auto'}")
@@ -2595,6 +2607,7 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                     state["ssd"] = info
                     if not self.client._running():
                         from modai.orchestration.inference_guard import new_ssd_attempt
+                        from modai.models import memory_room
                         new_ssd_attempt(state)
                         started_wait = time.monotonic()
                         def progress(line):
@@ -2611,6 +2624,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                             info["wait_s"] = round(time.monotonic() - started_wait, 3)
                             raise
                         info.pop("capacity", None)
+                        # Measured right before the start. It informs and is saved, the gate above decides.
+                        info["memory_room"] = memory_room.compare(memory_room.measure(), info["estimate"]["metal_mib"])
+                        if warning := memory_room.note(info["memory_room"], turkish=self.t("tr", "en") == "tr"):
+                            self.event("score", "SSD · " + warning)
                     self.event("score", f"SSD · {self.client.expert_cache_mib} MiB · ctx {context_size}"
                                + (" · eco" if eco else ""))
                     self._save_state(run_dir, state)
@@ -2845,6 +2862,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
                                              runs=RUNS if not state.get("cloud_coder") else None)
             except (OSError, sqlite3.Error, ValueError) as exc:
                 self.event("warn", str(exc))
+        if request and not harness.ssd_focused and context_size >= 8192 and "MODAI_NO_SNIPPETS" not in os.environ:
+            # Reading is cheap for a streamed model compared to finding files with one tool call after another.
+            harness.snippet_room = {32768: 40000, 16384: 20000}.get(context_size, 6000)  # about a third of the window
+            harness.snippet_sites = [(s["path"], s["line"]) for s in state.get("fault_sites") or []]
         harness.work_plan = state.get("work_plan", [])
         if resume and any(s.get("stage") for s in harness.work_plan):
             stage_checkpoints(harness.work_plan, get_workspace(), self.settings.privacy_profile)
@@ -3242,6 +3263,10 @@ gereken güvenli test komutlarını içermeli; tahminî dosya adı veya shell me
             except (OSError, sqlite3.Error) as exc:
                 self.event("warn", str(exc))
         self._last_harness_status = result.status
+        if result.status == "completed" and result.changed_paths:
+            from modai.core.closing import closing
+            if note := closing(harness.task, result.verification, turkish=self.t("tr", "en") == "tr"):
+                return f"{result.final}\n\n{note}"
         return result.final
 
     def _continue(self, run_dir: Path, state: dict[str, Any]) -> str:
@@ -4469,6 +4494,7 @@ HELP_TR = """Komutlar:
   /settings                Düzenlenebilir sistem durumu ve ayarlar
   /connect                 LM Studio bağlantısını kontrol et veya başlat
   /models                  Kurulu modeller
+  /yükle [DOSYA]           Bilgisayardaki bir GGUF modelini yükle · yerini sen seç
   /storage                 Harici diskler, boş alan ve GGUF klasörleri
   /performance             Projenin başarı, süre ve token özeti
   /remember KARAR          Yerel proje kararı ekle
@@ -4486,7 +4512,7 @@ HELP_TR = """Komutlar:
   /graph [DOSYA]           Yerel bağımlılıkları göster
   /live [KOŞU_ID]          Ajanın ilerlemesini izle
   /recommend-model         Bu donanım için yerel model önerisi
-  /model [MODEL]           Modeli değiştir · seçici açar · sohbet korunur
+  /model [MODEL]           Modeli değiştir · seçici açar · sohbet korunur · yüklenen model: /model @KISA_AD
   /model claude[:MODEL]    Claude'u bulutta kullan · Claude Code oturumu · önce onay ister
   /design [trends]         Tasarım trendleri · trends: güncel kaynaklardan yeniler
   /workspace PATH          Çalışma klasörünü değiştir
@@ -4529,6 +4555,7 @@ HELP_EN = """Commands:
   /settings                Interactive status and settings
   /connect                 Check or start the local LM Studio server
   /models                  Installed local models
+  /install [FILE]          Install a GGUF model from this computer · you choose its place
   /storage                 External drives, free space and GGUF folders
   /performance             Project outcomes, timings and tokens
   /remember DECISION       Save a local project decision
@@ -4546,7 +4573,7 @@ HELP_EN = """Commands:
   /graph [FILE]            Inspect local dependencies
   /live [RUN_ID]           Observe agent progress
   /recommend-model         Recommend a local model for this hardware
-  /model [MODEL]           Change the model · opens a picker · conversation kept
+  /model [MODEL]           Change the model · opens a picker · conversation kept · installed: /model @SHORT_NAME
   /model claude[:MODEL]    Use Claude in the cloud · your Claude Code sign-in · asks first
   /design [trends]         Design trends · trends: refresh from current sources
   /workspace PATH          Change working directory
@@ -4900,13 +4927,20 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
             if not agent.explicit_model and state.get("model_plan"):
                 model = state["model"]
             task = state.get("task", "")
-        intent = "change"
+        intent, offer = "change", False
+        talk = conversation(agent)
+        if state is None and not ask and not web and not allow_cloud and confirms(task) and talk.last \
+                and talk.last.meta.get("offer"):
+            task, force_task = talk.last.question, True  # "yap" starts what the last answer offered
         if not ask and not force_task and not allow_cloud:
             if state is None:
-                intent = request_intent(task)
+                before = {"task": "change", "inspect": "inspect"}.get(talk.last.kind, "chat") if talk.last else None
+                intent = request_intent(task, before, get_workspace())
+                offer = intent == "chat" and route(task, before, get_workspace())[1]
+                if intent == "inspect" and not readable_project(get_workspace()):
+                    intent = "chat"  # an empty folder answers nothing
             elif greeting(task) and failed_before_inference(state):
                 intent = "chat"
-        talk = conversation(agent)
         source = (talk.asks_source(task) if state is None and not web and not ask and intent != "change"
                   else None)
         if source:
@@ -4975,6 +5009,8 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                 meta = {"truncated": getattr(reply, "truncated", False)}
                 if entries:
                     meta.update(kind="docs", sources=[entry.source for entry in entries])
+                if offer:
+                    meta["offer"] = True
                 talk.add(task, reply.content, "chat", shown_model(agent), meta)
                 truncated_hint(ui, reply)
                 if history and previous and previous != shown_model(agent):
@@ -5002,15 +5038,16 @@ def _route_request(agent, ui, dashboard, task="", *, resume=None, ask=False,
                     ui.event("hint", tx("Önceki yanıta uygulandı · dosyalara dokunulmadı · dosya için adını yazın",
                                         "Applied to the previous answer · no files touched · name a file to "
                                         "change a file"))
+                elif offer:
+                    ui.event("hint", tx("Sohbet yanıtı · dosyalara dokunulmadı · bunu projede yapmam için: yap",
+                                        "Chat answer · no files touched · to have it done in the project: do it"))
                 elif not ask:
                     context = (tx(f" · bağlamda önceki {len(history) // 2} soru · /unut sıfırlar",
                                   f" · {len(history) // 2} earlier questions in context · /forget clears")
                                if history else "")
                     ui.event("hint", tx(
-                        "Genel soru olarak yanıtlandı · dosyalara dokunulmadı" + context + " · görev için ne "
-                        "yapılacağını yazın, ör. \"app.py'deki hatayı düzelt\", ya da /görev GÖREV",
-                        "Answered as a general question · no files touched" + context + " · for a task, say "
-                        "what to do, e.g. \"fix the bug in app.py\", or /task TASK"))
+                        "Sohbet yanıtı · dosyalara dokunulmadı" + context + " · projede iş için /görev GÖREV",
+                        "Chat answer · no files touched" + context + " · for work in the project /task TASK"))
             return True
         if intent == "inspect" and state is None and not needs_execution(task):
             reply, used = ask_project(agent, ui, task, talk.messages(1500, turns=2))
@@ -5280,6 +5317,14 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 print(decisions(get_workspace(), value)[-1])
             except (ValueError, OSError) as exc:
                 ui.event("error", str(exc))
+        elif command in {"/yükle", "/install"}:
+            if not interactive_terminal():
+                ui.event("warn", ui.t("Terminal gerekir · modai storage pin DOSYA", "Needs a terminal · modai storage pin FILE"))
+                continue
+            try:
+                install_model(orchestrator, ui, editor, value)
+            except (OSError, RuntimeError, ValueError, httpx.HTTPError, subprocess.SubprocessError) as exc:
+                ui.event("error", str(exc))
         elif command == "/storage":
             from modai.models.storage import main as storage
             storage([])
@@ -5328,6 +5373,9 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 names.append(None)
                 rows.append((ui.t("Model kitaplığı", "Model library"), ui.t(
                     "Ara · Downloads · harici disk ekle", "Search · Downloads · add a drive")))
+                names.append(None)
+                rows.append((ui.t("＋ Model yükle", "＋ Install a model"), ui.t(
+                    "Bilgisayardaki bir GGUF dosyasını seç, yerini belirle", "Pick a GGUF file on this computer and its place")))
                 names.append("claude")
                 rows.append(("claude", ui.t("aktif · bulut", "active · cloud") if claude_active(orchestrator) else
                              ui.t("bulut · Claude Code oturumun · önce onay ister",
@@ -5340,6 +5388,12 @@ def command_shell(orchestrator: Orchestrator, ui: TerminalUI, return_to_menu: bo
                 editor.clear()
                 if picked is None:
                     ui.event("hint", ui.t(f"Model değişmedi · {current}", f"Model unchanged · {current}"))
+                    continue
+                if picked == library_index + 1:
+                    try:
+                        install_model(orchestrator, ui, editor)
+                    except (OSError, RuntimeError, ValueError, httpx.HTTPError, subprocess.SubprocessError) as exc:
+                        ui.event("error", str(exc))
                     continue
                 if picked == library_index:
                     try:
@@ -5474,6 +5528,33 @@ def _print_models(orchestrator: Orchestrator) -> None:
             print("    " + line)
 
 
+def install_model(orchestrator, ui, dashboard, source=""):
+    """Run the dialog and switch to the model if the user asked for it. True when the model is in use now."""
+    before = orchestrator.settings.model
+    result = model_install.run(ui, dashboard, source)
+    dashboard.clear()
+    if not result:
+        return False
+    if result["moved_from"]:  # settings that still name the old place would fail at the next start
+        old = CPP_PREFIX + result["moved_from"]
+        stored = json.loads(DEFAULT_CONFIG.read_text(encoding="utf-8")) if DEFAULT_CONFIG.exists() else {}
+        fields = {key: result["model"] for key in ("model", "fallback_model", "review_model") if stored.get(key) == old}
+        if fields and result["model"]:
+            save_model_settings(fields)
+        if before == old and result["action"] == "later":
+            result["action"] = "use"
+    if result["action"] not in ("use", "default"):
+        if result["name"]:
+            ui.event("ok", ui.t(f"Model yüklendi · kullanmak için /model @{result['name']}",
+                                f"Model installed · use it with /model @{result['name']}"))
+        return False
+    switch_model(orchestrator, ui, dashboard, result["model"])
+    if result["action"] == "default":
+        save_model_settings({"model": orchestrator.settings.model, "auto_model": False})
+        ui.event("ok", ui.t("Varsayılan model kaydedildi", "Default model saved"))
+    return True
+
+
 def model_menu(orchestrator, ui, dashboard):
     tx = ui.t
     cursor = 0
@@ -5518,6 +5599,8 @@ def model_menu(orchestrator, ui, dashboard):
                                   tx("Ara · Downloads · harici disk ekle", "Search · Downloads · add a drive")))
             model_options.append((tx("LM Studio bağlantısını kontrol et", "Check LM Studio connection"),
                                   settings.lmstudio_host))
+            model_options.insert(0, (tx("＋ Model yükle", "＋ Install a model"), tx(
+                "Bilgisayardaki bir GGUF dosyasını seç, yerini belirle", "Pick a GGUF file on this computer and its place")))
             model_choice = dashboard.choose(
                 tx("YEREL MODEL", "LOCAL MODEL"),
                 model_options, selected=cursor,
@@ -5526,6 +5609,12 @@ def model_menu(orchestrator, ui, dashboard):
             if model_choice is None:
                 return
             cursor = model_choice
+            if model_choice == 0:
+                if install_model(orchestrator, ui, dashboard):
+                    return
+                continue
+            model_choice -= 1
+            model_options.pop(0)
             if model_choice == len(model_options) - 1:
                 dashboard.clear()
                 if ensure_model(orchestrator, ui, dashboard, settings.model, connect=True):
@@ -5674,6 +5763,8 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
             ("Türkçe / English", tx("Arayüz dilini değiştir", "Change interface language")),
             (tx("Büyük modeli SSD'den çalıştır", "Run a large model from the SSD"),
              tx("RAM'e sığmayan yerel model · görev, web uygulaması, kurulum", "Local model larger than RAM · task, web app, setup")),
+            (tx("Model yükle", "Install a model"),
+             tx("Downloads'taki veya herhangi bir klasördeki modeli seç, yerini belirle, kullan", "Pick a model from Downloads or any folder, choose its place, use it")),
             (tx("Çıkış", "Exit"), tx("MODAI'ı kapat", "Close MODAI")),
         ]
         footer = [
@@ -5692,7 +5783,7 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
         if getattr(orchestrator, "update_notice", ""):
             footer.insert(0, orchestrator.update_notice)
         choice = dashboard.choose(tx("ANA MERKEZ", "COMMAND CENTER") + f" · MODAI v{VERSION}", options, selected=selected, footer=footer)
-        if choice is None or choice == 10:
+        if choice is None or choice == 11:
             dashboard.clear()
             return
         selected = choice
@@ -5756,6 +5847,15 @@ def dashboard_loop(orchestrator: Orchestrator, ui: TerminalUI, dashboard: Dashbo
                 dashboard.language = language
         elif choice == 9:
             ssd_menu(orchestrator, ui, dashboard)
+        elif choice == 10:
+            try:
+                if install_model(orchestrator, ui, dashboard):
+                    dashboard.message(tx("MODEL SEÇİLDİ", "MODEL SELECTED"), [
+                        model_picker.label(orchestrator.settings.model),
+                        tx("İlk soruda belleğe yüklenir. Projeni \"Çalışma klasörü seç\" ile belirle, sonra \"Yeni görev başlat\".",
+                           "It loads with the first question. Pick your project with \"Select working directory\", then \"Start a new task\".")])
+            except (OSError, RuntimeError, ValueError, httpx.HTTPError, subprocess.SubprocessError) as exc:
+                dashboard.message(tx("MODEL HATASI", "MODEL ERROR"), [str(exc)])
 
 
 def ssd_menu(orchestrator, ui, dashboard) -> None:
@@ -6118,6 +6218,9 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
         if args.expert_trace and not (args.cli_contract and args.auto_mode and args.predictive_cache
                                       and args.ssd and args.no_internet and not args.no_project_memory):
             raise ValueError("--expert-trace needs an offline predictive SSD CLI contract with project memory")
+        if args.model and args.model.startswith("@"):
+            from modai.models.storage import model_path
+            args.model = CPP_PREFIX + model_path(args.model)
         if args.gguf and args.gguf.startswith("@"):
             from modai.models.storage import model_path
             args.gguf = model_path(args.gguf)
@@ -6244,10 +6347,11 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             if not (args.metal and args.ssd and args.gguf and args.auto_mode and args.no_internet
                     and args.task and args.resume is None and not args.allow_cloud and not args.cloud_coder):
                 raise ValueError("Use --metal --ssd --gguf FILE --auto-mode --no-internet for a local project task")
+            streamed = is_streamed(CPP_PREFIX + str(args.gguf))
             if args.context_size is None:
-                args.context_size = 4096
-            if args.context_size not in (2048, 4096):
-                raise ValueError("Use 2048 or 4096 context tokens for a local SSD project task")
+                args.context_size = 16384 if streamed else 4096
+            if args.context_size not in ((2048, 4096, 8192, 16384, 32768) if streamed else (2048, 4096)):
+                raise ValueError("Use 2048 or 4096 context tokens for a local SSD project task. Qwen4 also takes 8192, 16384 and 32768")
             if args.review_model or args.fallback_model or args.dynamic_load or args.background:
                 raise ValueError("Run one offline GGUF in the foreground with --ssd")
             args.review_model = args.fallback_model = ""
@@ -6502,7 +6606,7 @@ def main(argv: list[str] | None = None, *, on_run=None) -> int:
             settings.internet_enabled = False
             settings.cloud_enabled = False
             settings.orchestra_resource_profile = "balanced"
-            args.context_size = min(args.context_size or settings.context_size, 8192)
+            args.context_size = min(args.context_size or settings.context_size, context_ceiling(args.model or settings.model))
             args.model_max_output_tokens = min(args.model_max_output_tokens or settings.model_max_output_tokens, 2048)
         if args.model:
             settings.model = args.model

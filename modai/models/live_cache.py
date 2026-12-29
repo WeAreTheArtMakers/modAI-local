@@ -5,7 +5,7 @@ need it, and take it again in single steps only after a calm time that doubles w
 The admission gate and the pressure limits of MODAI stay as they are. This only runs between them."""
 from pathlib import Path
 
-from .expert_cache import RESERVE_MIB, SIZES
+from .expert_cache import RESERVE_MIB, SIZES, largest, room_mib
 
 SMALLEST = 128
 PAGING = 512    # swapped pages per second, the limit the watcher already uses
@@ -37,7 +37,7 @@ class LiveCache:
         if self.calm is None:
             self.calm = now
         bigger = self.size * 2
-        if bigger > max(SIZES) or now - self.calm < CALM * 2 ** min(self.setbacks, 4):
+        if bigger > largest() or now - self.calm < CALM * 2 ** min(self.setbacks, 4):
             return None
         total = snap.total_bytes >> 20
         spare = total * free // 100 - max(RESERVE_MIB, total // 4)
@@ -47,6 +47,8 @@ class LiveCache:
         want = self.decide(snap, now)
         if want is None:
             return None
+        if want > self.size and (room := room_mib()) is not None and want - self.size > room:
+            return None  # growing would take the memory of other programs
         note = self.directory / "modai-cache.tmp"
         try:
             note.write_text(f"{want}\n")

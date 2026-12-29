@@ -176,6 +176,7 @@ def configure_ssd(client, context, cache_mib, key=None, *, cache_cap=None):
     client.expert_cache_mib = info["expert_cache_mib"]
     client.ssd_drafts = info.get("draft_tokens", 0)
     client.ssd_copy = info.get("copy_tokens", 0)
+    client.ssd_block = info.get("read_block", 512)
     client.storage_profile = info.get("storage_profile", {})
     client.ssd_architecture = info.get("architecture", "qwen4exp")
     client.metal_profile = client.ssd_profile = True
@@ -251,8 +252,8 @@ class ResidentGGUF:
                  cache_cap=None):
         if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
             raise ValueError("Metal needs native Apple Silicon macOS")
-        if context not in (1024, 2048, 4096, 8192):
-            raise ValueError("Choose 1024, 2048, 4096 or 8192 for Metal")
+        if context not in (1024, 2048, 4096, 8192) and not (ssd and context in (16384, 32768)):
+            raise ValueError("Choose 1024, 2048, 4096 or 8192 for Metal. 16384 and 32768 need a model streamed from the SSD")
         self.model = identifier(str(path))
         self.context = context
         self.deadline = deadline

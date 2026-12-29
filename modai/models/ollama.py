@@ -205,11 +205,12 @@ class OllamaRuntime:
         calls: list[ToolCall] = []
         for raw_call in _value(message, "tool_calls", []) or []:
             fn = _value(raw_call, "function", {}) or {}
-            arguments, argument_error = _arguments(_value(fn, "arguments", {}))
+            given = _value(fn, "arguments", {})
+            arguments, argument_error = _arguments(given)
             calls.append(ToolCall(
                 str(_value(raw_call, "id", "") or uuid.uuid4().hex),
                 str(_value(fn, "name", "")),
-                arguments, argument_error,
+                arguments, argument_error, given if argument_error and isinstance(given, str) else "",
             ))
         reason = str(_value(raw, "done_reason", _value(raw, "stop_reason", "stop")) or "stop")
         return ModelResponse(

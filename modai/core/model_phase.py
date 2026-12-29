@@ -2,6 +2,7 @@
 from __future__ import annotations
 import ast
 from copy import deepcopy
+import json
 import re
 import textwrap
 import time
@@ -58,6 +59,12 @@ def displayed_call(text, schemas):
     # Observed with Qwen2.5-Coder 7B on MLX: "Let's fix the bug", then the correct edit in a ```bash block.
     names = {s["function"]["name"] for s in schemas}
     return any(m[1] in names for m in re.finditer(r'\{\s*"name"\s*:\s*"([^"\n]{1,80})"\s*,\s*"arguments"\s*:\s*\{', text))
+
+
+SMALLER_STEP = (
+    "Your {name} call was cut off at the output limit again and discarded; the files are unchanged. Take a much smaller "
+    "step: one edit whose old is at most 10 lines copied from the file and whose new is at most 40 lines. "
+    "Repair one function now and the others in later steps. Put no reasoning into the code.")
 
 
 class ModelPhase:
@@ -165,7 +172,10 @@ class ModelPhase:
                         transfer["prompt_count"] = transfer.get("prompt_count", 0) + 1
                         self.events.emit("transfer_prompt", teacher_run=transfer["run"], sha256=transfer["sha256"],
                                          bytes=transfer["hint_bytes"])
+                    from .context import estimated_tokens
+                    estimate = estimated_tokens(prompt) + len(json.dumps(schemas)) // 4
                     response = self.runtime.generate(prompt, schemas, **gen_kw)
+                    self.context.learn(estimate, response.usage.input_tokens)
                 except ToolCompatibilityError as exc:
                     if not hasattr(exc, "rejected"):
                         raise
@@ -203,10 +213,28 @@ class ModelPhase:
                         allowed = {s["function"]["name"] for s in schemas}
                         invalid_tool |= (len(response.tool_calls) != 1 or
                                          response.tool_calls[0].name not in allowed)
+                if invalid_tool and recover_tools and self.context.max_tokens >= 16384:
+                    from .cut_write import keep
+                    if kept := keep(response, schemas, self.coding_tools):
+                        self._cut_call = kept.tool_calls[0].id
+                        self.events.emit("cut_write_kept", turn=turns, path=kept.tool_calls[0].arguments["path"],
+                                         characters=len(kept.tool_calls[0].arguments["content"]))
+                        response, invalid_tool = kept, False
                 length_cut = (response.truncated and not response.tool_calls
                               and (recovery is not None or (recover_tools and getattr(self, "recover_length", False))))
                 if invalid_tool or length_cut:
                     self._record_usage(response)
+                    cut_name = response.tool_calls[0].name if invalid_tool and response.truncated and response.tool_calls else ""
+                    if (cut_name and recovery and recover_tools and schemas and self.context.max_tokens >= 16384
+                            and getattr(self, "_small_steps", 0) < 2 and self.coding_tools.mutated_paths
+                            and not (self.session.aborted or self.session.pending()
+                                     or (self.deadline and time.monotonic() >= self.deadline))):
+                        # Observed (Qwen4 35B 4-bit, a puzzle game): two rewrites of one function were cut and the run
+                        # ended with a page that worked except for that function. Ask for a smaller step instead.
+                        self._small_steps = getattr(self, "_small_steps", 0) + 1
+                        recovery = SMALLER_STEP.format(name=cut_name)
+                        self.events.emit("smaller_step", turn=turns, tool=cut_name, count=self._small_steps)
+                        continue
                     # One fresh generation per turn. Neither mixed batches nor
                     # incomplete retries may reach tool dispatch or chat history.
                     if (recovery or not recover_tools or (invalid_tool and not schemas)
@@ -220,7 +248,15 @@ class ModelPhase:
                                             "with --probe-inputs and --trust-project-commands.")
                             raise ToolCompatibilityError(message)
                         raise ToolCompatibilityError("Incomplete response discarded. No calls executed.")
-                    if invalid_tool:
+                    if self.budget and response.truncated:
+                        # The same limit would cut the same call again.
+                        self.budget["output"] = min(self.output_ceiling, 2 * self.budget["output"])
+                    if invalid_tool and response.truncated and not inspect_only:
+                        recovery = ("Your last tool call was cut off at the output limit and discarded. Start from scratch with one complete, "
+                                    f"shorter tool call: at most {int(self.budget['output'] * 2) if self.budget else 1500} "
+                                    "characters of content. Continue a file with append in the next step.")
+                        self.events.emit("invalid_tool_regenerated", turn=turns, inspect_only=False)
+                    elif invalid_tool:
                         recovery = ("The last request was invalid and discarded. Generate one small complete "
                                     "tool call from scratch. Use only the allowed schemas.")
                         if inspect_only:
@@ -236,7 +272,7 @@ class ModelPhase:
                         self.compact(tool_tokens + 96)
                     if self.budget:
                         from .context import estimated_tokens
-                        available = self.context.max_tokens - tool_tokens - estimated_tokens(self._prompt(schemas)) - 192
+                        available = self.context.max_tokens - tool_tokens - int(estimated_tokens(self._prompt(schemas)) * self.context.scale) - 192
                         if available < 128:
                             return None, report, self._result("paused", "Insufficient recovery context.", report, turns)
                         self.budget["output"] = min(self.budget["output"], available)
@@ -248,6 +284,14 @@ class ModelPhase:
                 self.events.emit(
                     "model_failed", error=detail, transient=self._transient_model_error(exc)
                 )
+                if (type(exc).__name__ == "ContextOverflow" and getattr(exc, "prompt_tokens", None)
+                        and self.context.max_tokens >= 16384 and not getattr(self, "_overflow_retried", False)):
+                    # Nothing was generated. The server named the real size: shorten to it and ask once more.
+                    self._overflow_retried = True
+                    self.context.learn(estimate, exc.prompt_tokens)
+                    self.compact(len(json.dumps(schemas)) // 4)
+                    self.events.emit("overflow_retry", turn=turns, counted=exc.prompt_tokens, estimated=estimate)
+                    continue
                 if self.coding_tools.mutated_paths:
                     report = self._verify()
                 if isinstance(exc, ToolCompatibilityError):

@@ -282,7 +282,7 @@ def execute(args, runs, session, *, prior=None):
             from modai.models.expert_trace import runtime
             binary = server_binary(ssd=True)
             if not companion().is_file() or binary not in {
-                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642", "644", "645", "646")
+                str(runtime(v) / "llama-server") for v in ("639", "640", "641", "642", "644", "645", "646", "648")
                 if (runtime(v) / "modai-expert-replay").is_file()
             }:
                 raise ValueError("Build the 6.46 predictive worker before using --expert-trace")

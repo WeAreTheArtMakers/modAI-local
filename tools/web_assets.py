@@ -38,7 +38,7 @@ def validate_web_assets(path: str = ".") -> str:
     sources = [root] if root.is_file() else [
         item for item in root.rglob("*")
         if item.is_file() and item.suffix.lower() in {".html", ".htm", ".css"}
-        and not any(part in {".git", ".venv", "node_modules", "dist", "build"} for part in item.parts)
+        and not any(part in {".git", ".venv", "node_modules", "dist", "build"} for part in item.relative_to(root).parts)
     ]
     checked: list[dict[str, str]] = []
     missing: list[dict[str, str]] = []

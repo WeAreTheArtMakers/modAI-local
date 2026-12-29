@@ -10,6 +10,7 @@ class ToolCall:
     name: str
     arguments: dict[str, Any]
     argument_error: str | None = None
+    raw: str = ""  # the text of arguments that do not parse
 
 
 @dataclass(slots=True)

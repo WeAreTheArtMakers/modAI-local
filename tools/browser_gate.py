@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urljoin
 
 from runtime_context import get_workspace
+from tools.page_error import watch
 
 
 VIEWPORTS = {
@@ -221,9 +222,8 @@ def validate_browser_quality(path: str = ".") -> str:
                     context = browser.new_context(viewport={"width": width, "height": height})
                     page = context.new_page()
                     console_errors: list[str] = []
-                    runtime_errors: list[str] = []
                     page.on("console", lambda msg, bucket=console_errors: bucket.append(msg.text) if msg.type == "error" else None)
-                    page.on("pageerror", lambda exc, bucket=runtime_errors: bucket.append(str(exc)))
+                    runtime_errors = watch(page, site_root)
                     response = page.goto(url, wait_until="networkidle", timeout=15000)
                     metrics = page.evaluate("""() => {
                       const visible = el => { const s=getComputedStyle(el), r=el.getBoundingClientRect();

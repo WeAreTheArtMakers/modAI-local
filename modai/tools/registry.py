@@ -5,7 +5,7 @@ import hashlib
 import difflib
 from pathlib import Path, PureWindowsPath
 from typing import Any
-from modai.security import redact_data
+from modai.security import redact_code, redact_data, writes_mask
 
 from modai.core.evidence import SharedEvidenceCache
 from .coding import MODEL_WRITE_MAX_CHARS, CodingTools
@@ -95,6 +95,7 @@ class ToolRegistry:
         self.delegate = delegate
         self.evidence = evidence or SharedEvidenceCache()
         self.max_write_chars = max_write_chars
+        self.write_slack = 1.0  # harness.py raises it for large local windows
         self.load_skill = load_skill
         self.verify = None
         self._no_tests = False  # pytest exited 5 ("no tests collected") earlier in this session
@@ -257,7 +258,15 @@ class ToolRegistry:
         # internal Python callers and fixtures.
         if name in {"write", "append"}:
             content = arguments.get("content", "")
-            if isinstance(content, str) and len(content) > self.max_write_chars:
+            target = self.tools._path(str(arguments.get("path", "")))
+            if (isinstance(content, str) and "[REDACTED" in content and target.is_file()
+                    and target.stat().st_size <= 4_000_000
+                    and writes_mask(target.read_text(encoding="utf-8", errors="replace"), content)):
+                return {"error": "[REDACTED] stands for a hidden value and cannot be written. Change the other lines "
+                                 "with edit.", "error_code": "MASKED_CONTENT", "retryable": False}
+            # A complete call a little above the advertised size is kept. Observed: 5,941 of 5,000 characters were
+            # refused twice, each after minutes of writing.
+            if isinstance(content, str) and len(content) > self.max_write_chars * self.write_slack:
                 return {
                     "error": (
                         "CONTENT_TOO_LARGE: model write chunk exceeds "
@@ -412,7 +421,7 @@ class ToolRegistry:
             # Keep line coordinates as metadata while giving the writer exact source text.
             source_lines = [line.partition(" | ")[2] for line in result["content"].split("\n")]
             result = {**result, "content": "\n".join(source_lines)}
-        value = json.dumps(redact_data(result), ensure_ascii=False, separators=(",", ":"))
+        value = json.dumps(redact_data(result, redact_code), ensure_ascii=False, separators=(",", ":"))
         if len(value) <= limit:
             return value
         return value[:limit] + '\n{"truncated":true,"hint":"Use a narrower read, grep, or line range."}'
