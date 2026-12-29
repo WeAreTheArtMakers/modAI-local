@@ -341,6 +341,24 @@ def unused_facts(page: str, before: str, task: str) -> list[str]:
     return missing
 
 
+_NODE = re.compile(r"""^#!.*\bnode\b|\brequire\(\s*["'](?:node:)?(?:fs|path|vm|assert|child_process|os|util|url)["']\s*\)"""
+                   r"""|\bfrom\s+["'](?:node:\w+|fs|path|vm|assert)["']|\bprocess\.(?:exit|argv)\b""")
+
+
+def runs_in_node(script: str) -> bool:
+    """A helper for the command line, which no page can load.
+
+    Observed (Qwen4 35B 4-bit, two single-page apps): the model wrote check.js to test the page with node. This
+    check then told it to load check.js in the page, where it failed with "require is not defined".
+    """
+    code = re.sub(r"/\*.*?\*/|^\s*//[^\n]*", "", script, flags=re.S | re.M)
+    if not code.strip():
+        return True  # Only comments: nothing a page could load.
+    prints_only = "console.log(" in code and not re.search(
+        r"\b(?:document|window|globalThis|addEventListener|localStorage|export|customElements|self)\b", code)
+    return prints_only or bool(_NODE.search(script))
+
+
 def page_wiring(workspace: Path, changed_paths, task: str, originals=None) -> CheckResult | None:
     """A static-site change must reach the page: the named page changes, and a new script or stylesheet is loaded.
 
@@ -369,6 +387,8 @@ def page_wiring(workspace: Path, changed_paths, task: str, originals=None) -> Ch
     pages = [path for path in texts if path.lower().endswith((".html", ".htm"))]
     for path in assets:
         name = Path(path).name
+        if path.lower().endswith((".js", ".mjs")) and runs_in_node(texts.get(path, "")):
+            continue
         if pages and not any(name in text for other, text in texts.items() if other != path):
             tag = (f'<script src="{path}"></script> before </body>' if not path.lower().endswith(".css")
                    else f'<link rel="stylesheet" href="{path}"> in <head>')

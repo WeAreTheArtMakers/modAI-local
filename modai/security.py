@@ -46,13 +46,60 @@ def redact(text: str) -> str:
     return _KEY_ASSIGNMENT.sub(lambda match: match.group(1) + match.group(2) + '[REDACTED]', text)
 
 
-def redact_data(value: Any) -> Any:
+# Values that are code and hold no secret: ?, %s, :name, a type, a comparison, a call or attribute without a literal.
+_CODE_VALUE = re.compile(
+    r"""(?x) (?: \? | %s | %\(\w+\)s | :[a-z_]+ | \{[a-z_]*\} | (["'])\1
+      | (?:str|string|String|bytes|bool|boolean|int|number|Optional|None|null|undefined|True|False|true|false)(?:\[\w*\]?)?
+      | (?:await\ )?(?:self|this|req|request|body|data|form|params|args|config|settings|user|row|os|process|env|payload|options)
+        (?:\.[A-Za-z_]+)+
+      | (?:[A-Za-z_]+\.)*[A-Za-z_]+\[(["'])[A-Za-z_]{1,40}\2\]
+      | (?:[A-Za-z_]+\.)*(?:get|getenv)\((["'])[A-Za-z_]{1,40}\3\)?
+      | (?:[A-Za-z_]+\.)*[A-Za-z_]+\((?:[A-Za-z_]+[.(])*[A-Za-z_]*(?:\((["'])[A-Za-z_]{1,40}\4)?
+    ) [)\]}"'`:]* """)
+
+
+def redact_code(text: str) -> str:
+    """Mask secrets, but keep code such as "password = ?" readable, for the model that has to edit it on this computer.
+
+    Observed: a security task showed SET password = [REDACTED] to the writer. It copied that line and all six edits failed.
+    Cloud requests still pass through redact().
+    """
+    text = _PRIVATE_KEY.sub('[REDACTED PRIVATE KEY]', text)
+    text = _TOKEN.sub('[REDACTED TOKEN]', text)
+    text = _BEARER.sub('Bearer [REDACTED]', text)
+    def mask(match):
+        value = match.group(3)
+        if re.fullmatch(r'=+|=?>', value) or _CODE_VALUE.fullmatch(value):
+            return match.group(0)
+        return match.group(1) + match.group(2) + '[REDACTED]'
+    return _KEY_ASSIGNMENT.sub(mask, text)
+
+
+def writes_mask(current: str, new: str) -> bool:
+    """True when new text would replace a hidden value of this file with the word [REDACTED]."""
+    return "[REDACTED" in new and "[REDACTED" not in current and "[REDACTED" in redact_code(current)
+
+
+def restore_masked(text: str, old: str, new: str) -> tuple[str, str]:
+    """Put the hidden values of the file back into an edit that was copied from a masked view. Nothing is shown."""
+    if '[REDACTED]' not in old or old in text:
+        return old, new
+    found = list(re.finditer(r'([^\s,;]+)'.join(map(re.escape, old.split('[REDACTED]'))), text))
+    if len(found) != 1 or redact_code(found[0].group(0)) != old:
+        return old, new
+    values = list(found[0].groups())
+    if new.count('[REDACTED]') > len(values):
+        return old, new
+    return found[0].group(0), re.sub(r'\[REDACTED\]', lambda _: values.pop(0), new)
+
+
+def redact_data(value: Any, clean=redact) -> Any:
     if isinstance(value, str):
-        return redact(value)
+        return clean(value)
     if isinstance(value, dict):
-        return {key: redact_data(item) for key, item in value.items()}
+        return {key: redact_data(item, clean) for key, item in value.items()}
     if isinstance(value, list):
-        return [redact_data(item) for item in value]
+        return [redact_data(item, clean) for item in value]
     return value
 
 

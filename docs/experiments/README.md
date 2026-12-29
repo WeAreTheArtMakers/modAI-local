@@ -1,5 +1,6 @@
 # MODAI Local · 12–22 Aralık 2026 deney raporu
 
+[6.48 · SSD’deki modelle daha uzun işler: ne işe yaradı, ne yaramadı](ssd648.md)
 [6.47 · Daha büyük modeller ve daha hızlı SSD: ne işe yaradı, ne yaramadı](ssd647.md)
 [6.46 · RAM’den büyük modelle web uygulamaları](ssd646.md)
 [6.46 · Magnitude SSD’yi nasıl kullanıyor, MODAI ne aldı](magnitude646.md)

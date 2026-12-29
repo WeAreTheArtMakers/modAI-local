@@ -53,6 +53,12 @@ RESERVE_MIB = 6144  # other apps, macOS and the file cache. 4096 led to paging i
 WORKER_MIB = 1536   # shared weights, KV cache and compute buffers
 
 
+def largest():
+    """The largest automatic size. MODAI_EXPERT_CACHE_MAX lowers it when other programs need the memory."""
+    value = os.environ.get("MODAI_EXPERT_CACHE_MAX", "")
+    return next((size for size in SIZES if size <= int(value)), SIZES[-1]) if value.isdigit() else SIZES[0]
+
+
 def choose(snapshot, io, cap=None):
     """Size a new worker from memory that is free now. Final admission still samples the host.
 
@@ -70,6 +76,9 @@ def choose(snapshot, io, cap=None):
         spare = total * free // 100 - max(RESERVE_MIB, total // 4) - WORKER_MIB
         ceiling = next((size for size in SIZES if size <= spare), 128)
         reasons = ["free_memory" if ceiling > 128 else "limited_headroom"]
+    if ceiling > largest():
+        ceiling = largest()
+        reasons.append("user_limit")
     if cap is not None and cap < ceiling:
         ceiling = cap
         reasons.append("pressure_retry")
@@ -83,6 +92,13 @@ def admitted(info, total_mib, free_percent):
     for name in ("prefill_policy", "predictive_prefill"):
         required = max(required, info.get(name, {}).get("admission_mib", 0))
     return free_percent * total_mib >= 100 * (required + 2048) + 2 * total_mib
+
+
+def room_mib():
+    """Free pages and file cache in MiB, or None. The free percentage also counts the memory of programs."""
+    from .memory_room import measure
+    row = measure()
+    return row["room"] if row else None
 
 
 def retry_cap(state):

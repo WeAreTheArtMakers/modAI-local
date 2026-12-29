@@ -134,6 +134,18 @@ class VerificationPhase:
                         item.details["change_history"] = learned
         if self.review_case:
             report.checks.append(check)
+        if (report.verdict == "PASS" and getattr(self, "wrong_inputs", True) and self.allow_project_commands
+                and any(str(path).endswith(".py") for path in changed)
+                and any(item.name.startswith("pytest") and item.verdict == "PASS" for item in report.checks)):
+            from modai.quality.input_probe import demand, probe
+            from modai.quality.project import CheckResult
+            # Only a task that asks for it: on correct services without such a sentence the check found crashes too.
+            found = probe(self.workspace, self.task) if demand(self.task) else {"cases": 0}
+            if found["cases"]:
+                report.checks.append(CheckResult("wrong_inputs", "FAIL" if found["failures"] else "PASS", found["failures"][:4],
+                                                 {"cases": found["cases"], "notes": found["notes"][:4]}))
+                if found["failures"]:
+                    report.verdict = "FAIL"
         if (report.verdict == 'PASS' and self.max_write_chars > 4000
                 and 'landing-page-design' in self.active_skills):
             from modai.quality.calibration import calibrate

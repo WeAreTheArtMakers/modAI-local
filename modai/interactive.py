@@ -17,6 +17,7 @@ from modai.core.checkpoints import UndoConflict, UndoJournal
 from modai.models.llamacpp import LlamaCppClient
 from modai.models.lmstudio import ContextOverflow, LMStudioClient, LMStudioError, PREFIX
 from modai.models.residency import ModelSlot, lms_binary, start_lmstudio
+from modai.routing import route
 from modai.security import redact, sensitive_path
 from runtime_context import get_workspace, internet_enabled, set_internet_enabled
 from tui import interactive_terminal
@@ -173,15 +174,14 @@ def work_on_text(agent, ui, request, text):
     ])
 
 
-def request_intent(task):
+def request_intent(task, previous=None, workspace=None):
     """about · chat · live · inspect · change. Only an explicit change request receives write access.
 
     about: who MODAI is and how to use it; MODAI answers from its own facts.
     live: the answer depends on today's data (weather, rates, news, the clock),
     which a local model cannot know; MODAI fetches it instead of starting a run.
-    A statement without a recognised verb starts a run only when it names
-    something to build ("coffee shop landing page"); anything else is answered
-    as a question, because a wrong answer costs seconds and a wrong run edits files.
+    Everything else is decided in modai/routing.py: talk is the default and work needs an object. `previous`
+    is the kind of the last turn, so "make it blue" after a run is work and after an answer is talk.
     """
     text = " ".join(str(task).split())
     if not text:
@@ -192,24 +192,10 @@ def request_intent(task):
         return "about"
     text = without_greeting(text) or text
     named = bool(_PROJECT.search(text) or _FILE_NAME.search(text) or _THIS.search(text))
-    project = named or bool(_EXAMINE.search(text))
-    if _READ_ONLY.search(text):
-        return "inspect"
-    question = bool(_QUESTION.search(text) or _ANSWER.search(text))
-    plain = _IDENTIFIER.sub(" ", text)
-    change = bool(_CHANGE.search(plain))
-    if change and question and _HOW_TO.search(text) and not _REQUEST.search(text):
-        change = False  # "how do I write a loop?" asks for an explanation, not an edit
     if (live.live_kind(text) and not named and not _ARTIFACT.search(text)
             and not _CHANGE.search(_LIGHT.sub(" ", text))):
         return "live"
-    if change:
-        return "change"
-    if project:
-        return "inspect"
-    if question or _ADDRESSED.search(text):
-        return "chat"
-    return "change" if _ARTIFACT.search(text) else "chat"
+    return route(text, previous, workspace)[0]
 
 
 def failed_before_inference(state):
@@ -418,6 +404,8 @@ def switch_model(agent, ui, dashboard, name):
         agent.cloud_coder = False
         ui.event("hint", tx("Claude kapandı · yanıtlar yeniden bu bilgisayardan", "Claude off · answers come from this computer again"))
     from .models.llamacpp import PREFIX as CPP
+    if name.startswith("@"):
+        name = CPP + name
     if name.startswith(CPP):
         from .models import library, storage
         raw = name[len(CPP):]
@@ -426,8 +414,10 @@ def switch_model(agent, ui, dashboard, name):
         name = CPP + str(library.pin(raw))
     agent.select_model(name)
     if getattr(getattr(agent, "client", None), "library_ssd", False) is True:
-        ui.event("hint", tx("SSD · 2048 bağlam · yükleme öncesi bellek denetimi",
-                            "SSD · 2048 context · memory check before load"))
+        from .core.budget import project_window
+        window = project_window(agent.client.model)
+        ui.event("hint", tx(f"SSD · {window} bağlam · yükleme öncesi bellek denetimi",
+                            f"SSD · {window} context · memory check before load"))
     agent.settings.auto_model = False
     agent.explicit_model = True
     name = agent.settings.model
@@ -538,6 +528,20 @@ _FAILING = re.compile(r"\b(?:fail\w*|başarısız\w*|patlıyor|crash\w*|çalış
                       r"geçmiyor|kırık|broken|error\w*|pass(?:es|ing)?\b)", re.I)
 
 
+def readable_project(workspace):
+    """Whether the open folder holds anything a question about the project could be answered from."""
+    try:
+        for count, path in enumerate(Path(workspace).rglob("*")):
+            if count > 5000:
+                return True
+            if path.suffix.lower() in _TEXT_TYPES and not any(part.startswith(".") for part in
+                                                             path.relative_to(workspace).parts) and path.is_file():
+                return True
+    except OSError:
+        pass
+    return False
+
+
 def needs_execution(question):
     """Questions about failures need the harness, which may run the project's checks.
 
@@ -599,7 +603,8 @@ def answer_window(agent):
     settings = agent.settings
     window = settings.context_size
     if getattr(getattr(agent, "client", None), "library_ssd", False) is True:
-        window = min(window, 2048)
+        from .core.budget import context_ceiling, is_streamed
+        window = min(window, context_ceiling(agent.client.model) if is_streamed(agent.client.model) else 2048)
     if settings.model.startswith(PREFIX) and not getattr(settings, "dynamic_load", False):
         loaded = loaded_context(agent)
         if loaded:
@@ -1161,14 +1166,18 @@ def _ask_local(agent, ui, question, history=()):
     # Short and in the second person: a 1.5B model turns longer instructions into the answer itself.
     messages = [
         {"role": "system", "content": ui.t(
-            "Senin adın MODAI. We Are The Art Makers'ın geliştirdiği, bu bilgisayarda çalışan yerel kodlama "
-            f"asistanısın; yanıtları {runtime}'daki {name} modeli üretiyor. Kendinden bahsederken "
-            "\"Ben MODAI'yim\" de. Kısaca Türkçe yanıt ver. Dosyalara ve araçlara erişimin yok. "
+            "Senin adın MODAI. We Are The Art Makers'ın geliştirdiği, bu bilgisayarda çalışan yerel "
+            f"asistansın; yanıtları {runtime}'daki {name} modeli üretiyor. Kendinden bahsederken "
+            "\"Ben MODAI'yim\" de. Kod, bilgisayar sorunları, yazı ve günlük konularda yardım et. Son soruya "
+            "doğrudan ve kısaca Türkçe yanıt ver. Önceki önerin işe yaramadıysa başka bir yol göster. Emin "
+            "değilsen söyle. Dosyalara ve araçlara erişimin yok. "
             + live.today_line("tr") + " Hava durumu, fiyat, haber veya son sürüm gibi güncel bilgileri "
             "tahmin etme; /web SORU yazmayı öner.",
-            "Your name is MODAI, a local coding assistant built by We Are The Art Makers, running on this "
+            "Your name is MODAI, a local assistant built by We Are The Art Makers, running on this "
             f"computer; the {name} model on {runtime} writes your answers. When you speak about yourself, say "
-            "\"I am MODAI\". Answer briefly in English. You have no files or tools. "
+            "\"I am MODAI\". Help with code, computer problems, writing and everyday questions. Answer the last "
+            "question directly and briefly in English. If your earlier advice failed, show another way. Say so when "
+            "you are not sure. You have no files or tools. "
             + live.today_line("en") + " Never guess weather, prices, news or latest versions; "
             "suggest /web QUESTION.")},
         *history,

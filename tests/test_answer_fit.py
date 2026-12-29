@@ -241,7 +241,7 @@ def test_rewriting_the_last_answer_never_starts_a_coding_run(monkeypatch):
     monkeypatch.setattr(orchestrator, "ask_local", lambda *a, **k: SimpleNamespace(content="A long answer."))
     monkeypatch.setattr(orchestrator, "work_on_text", lambda *a, **k: SimpleNamespace(content="Short."))
     agent, ui = _agent(), _UI()
-    assert interactive.request_intent("rewrite that shorter") == "change"  # alone, a task
+    assert interactive.request_intent("rewrite that shorter") == "chat"  # no object, so no run
     orchestrator.interactive_request(agent, ui, None, "what is a list?")
     orchestrator.interactive_request(agent, ui, None, "rewrite that shorter")
     orchestrator.interactive_request(agent, ui, None, "translate it to Turkish")
@@ -291,6 +291,7 @@ def test_the_picker_marks_the_suggested_model_on_its_name(monkeypatch):
     assert shown == [("lmstudio:qwen2.5-coder-1.5b-instruct", "aktif"),
                      ("lmstudio:qwen/qwen3.5-9b  ← önerilen", "önerilen · sohbet için · ≈6,0 GB · bellek sınırda"),
                      ("Model kitaplığı", "Ara · Downloads · harici disk ekle"),
+                     ("＋ Model yükle", "Bilgisayardaki bir GGUF dosyasını seç, yerini belirle"),
                      ("claude", "bulut · Claude Code oturumun · önce onay ister")]  # last: cloud, asks first
 
 

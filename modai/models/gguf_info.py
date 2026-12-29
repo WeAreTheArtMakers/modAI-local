@@ -12,7 +12,7 @@ PASS_UBATCH = 128
 STREAMED = {"qwen4exp", "qwen3next"}
 
 
-def index(path, full_size=None, *, expert_spans=None, first=None):
+def index(path, full_size=None, *, expert_spans=None, expert_layers=None, first=None):
     stat = path.stat()
     size = full_size or stat.st_size
     # Keep one small sequential window. Skip unneeded tokenizer values and
@@ -87,7 +87,7 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
         meta = {}
         for _ in range(count):
             key = string()
-            needed = key in ("general.architecture", "general.alignment", "split.no",
+            needed = key in ("general.architecture", "general.type", "general.alignment", "split.no",
                              "split.count", "split.tensors.count") or key.endswith((
                 ".block_count", ".expert_count", ".expert_used_count", ".nextn_predict_layers",
                 ".context_length", ".ple.ngram_size"))
@@ -159,6 +159,8 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
             exp_tensors += 1
             if layer := re.match(r"blk\.(\d+)\.", name):
                 key = int(layer[1])
+                if expert_layers is not None:
+                    expert_layers.append((key, start + offset, start + end))
                 per_layer[key] = per_layer.get(key, 0) + end - offset
         else:
             group = "shared"
@@ -172,6 +174,7 @@ def index(path, full_size=None, *, expert_spans=None, first=None):
             active_bytes = sum(per_layer[i] for i in range(layers)) * used // experts
     return dict(
         arch=arch,
+        kind=meta.get("general.type"),
         size=size,
         tensors=n,
         data_start=start,
@@ -364,7 +367,7 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
         from .io_governor import profile
         probe = info.get("adaptive_cache", {}).get("probe", {})
         info["storage_profile"] = profile(paths[0], probe, cache_mib)
-    from .expert_cache import admitted
+    from .expert_cache import admitted, room_mib
     error = None
     if not available:
         error = "SSD mode needs supported Qwen4, Qwen3-Next or DeepSeek V2 Lite weights and a compatible llama-server."
@@ -376,19 +379,26 @@ def plan(path, context=2048, cache_mib=None, *, _model=None, _spans=None, cache_
         try:
             extra = () if info["architecture"] == "qwen4exp" else (info["architecture"],)
             info["estimate"] = fit_estimate(Path(binary), paths[0], context, cache_mib, *extra)
-            drafting = (DRAFT_MIB * bool(info["draft_tokens"]) + COPYING.get(info["architecture"], 0) * bool(info["copy_tokens"])) if cache_mib else 0
+            info["read_block"] = read_block(info, context) if cache_mib else READ_BLOCK
+            drafting = WIDE_MIB * (info["read_block"] > READ_BLOCK) + (DRAFT_MIB * bool(info["draft_tokens"]) + COPYING.get(info["architecture"], 0) * bool(info["copy_tokens"])) if cache_mib else 0
             info["estimate"]["metal_mib"] += drafting
             while True:
                 if info["architecture"] == "deepseek2":
                     info["prefill_policy"] = lite_admission(info)
                     info["predictive_prefill"] = predictive_admission(info)
                 row = info.get("adaptive_cache")
-                if not row or cache_mib <= 128 or admitted(info, row["host_mib"], row["free_percent"]):
+                if row and "room_mib" not in row:
+                    row["room_mib"] = room_mib()
+                # A start locks this much within seconds. Beyond the room, macOS has to swap other programs out.
+                fits = not row or row["room_mib"] is None or info["estimate"]["metal_mib"] <= row["room_mib"]
+                if not row or cache_mib <= 128 or fits and admitted(info, row["host_mib"], row["free_percent"]):
                     break
+                if not fits and "real_room" not in row["reasons"]:
+                    row["reasons"].append("real_room")
                 # A large bank must not make the memory gate wait for room a smaller one has.
                 cache_mib //= 2
                 row.update(selected_mib=cache_mib, ceiling_mib=cache_mib)
-                if "admission" not in row["reasons"]:
+                if fits and "admission" not in row["reasons"]:
                     row["reasons"].append("admission")
                 info["expert_cache_mib"] = cache_mib
                 info["storage_profile"] = profile(paths[0], row["probe"], cache_mib)
@@ -410,7 +420,17 @@ COPYING = {"qwen4exp": 192, "qwen3next": 576}
 DRAFT_TOKENS = 2
 COPY_TOKENS = 64  # a corrected function repeats most of the old one, which is in the prompt
 COPY_MATCH = 12  # equal tokens that start a copy. With 6, similar CSS rules caused wrong copies and new text was 15% slower
+READ_BLOCK = 512
+WIDE_BLOCK = 2048  # reads a long prompt 1.5 (2-bit) to 1.8 (4-bit) times as fast as 512, because every expert is loaded once per block
+WIDE_MIB = 160  # measured growth of the worker with the larger block
+WIDE_ROUTE = 700_000_000  # expert bytes per token. Measured with the 2-bit (291 MB) and the 4-bit model (630 MB)
 DRAFT_MIB = 192  # KV cache and buffers of the drafting block. The fit tool does not count them
+
+
+def read_block(info, context):
+    """How many prompt tokens a streamed model reads in one pass."""
+    small = 0 < info.get("routed_bytes_per_token", 0) <= WIDE_ROUTE
+    return WIDE_BLOCK if info["architecture"] == "qwen4exp" and small and context >= WIDE_BLOCK * 2 else READ_BLOCK
 
 
 def draft_tokens(info, help_text):

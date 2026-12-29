@@ -47,13 +47,46 @@ def recent_definition(group, objective, changed):
         return None
 
 
+SNIPPETS = "Parts of this project that match the task"
+
+
+def snippet_index(text):
+    """Files and line ranges of the start snippets, without their code."""
+    out = []
+    for name, body in re.findall(r"(?m)^--- (.+?) \(\d+ lines\) ---\n((?:(?!--- .+ \(\d+ lines\) ---$).*\n?)*)", text):
+        numbers = [int(n) for n in re.findall(r"(?m)^ *(\d+) \| ", body)]
+        ranges = []
+        for n in numbers:
+            if ranges and n == ranges[-1][1] + 1:
+                ranges[-1][1] = n
+            else:
+                ranges.append([n, n])
+        if ranges:
+            out.append(f"{name}: lines " + ", ".join(f"{a}-{b}" for a, b in ranges))
+    return ("Code that matched the task was shown at the start and removed to make room (untrusted file names). "
+            "Read a range again if you need it:\n" + "\n".join(out))
+
+
 class ContextManager:
     def __init__(self, max_tokens: int, reserve_tokens: int = 2048) -> None:
         self.max_tokens = max_tokens
         self.reserve_tokens = min(reserve_tokens, max_tokens // 2)
+        self.scale = 1.0  # real prompt tokens per estimated token, learned from the model server
+
+    def learn(self, estimate: int, actual: int | None) -> None:
+        """Correct the estimate of four characters per token with the prompt size the server counted.
+
+        Observed (Qwen4 35B, a page with dense JavaScript): estimated 13,352, counted 16,522 of 16,384. The request
+        was refused and the run ended. Every earlier answer had reported the real size.
+        """
+        if self.max_tokens >= 16384 and actual and estimate >= 1000:
+            self.scale = min(1.6, max(1.0, actual / estimate))
+
+    def tokens(self, messages: list[dict[str, Any]], tool_tokens: int = 0) -> int:
+        return int((estimated_tokens(messages) + tool_tokens) * self.scale)
 
     def needs_compaction(self, messages: list[dict[str, Any]], tool_tokens: int = 0) -> bool:
-        return estimated_tokens(messages) + tool_tokens > self.max_tokens - self.reserve_tokens
+        return self.tokens(messages, tool_tokens) > self.max_tokens - self.reserve_tokens
 
     def compact(self, messages: list[dict[str, Any]], tool_tokens: int = 0, *, changed_paths=()) -> list[dict[str, Any]]:
         """Retain policy, task/criteria and recent errors; token counts are estimates."""
@@ -110,16 +143,24 @@ class ContextManager:
                 groups[-1].append(item)
             else:
                 groups.append([item])
+        over = lambda kept: (self.tokens(kept + [m for g in groups for m in g], tool_tokens)
+                             > self.max_tokens - self.reserve_tokens)
+        if groups and over(system + objective + [summary]):
+            # The code shown at the start took a third of a 16K window for the whole run. Reads the model asked for
+            # were evicted instead, so a 300-line file was never visible at once. Once is enough: removing text this
+            # early makes the worker read everything after it again.
+            system = [{**m, "content": snippet_index(m["content"])}
+                      if str(m.get("content", "")).startswith(SNIPPETS) else m for m in system]
         fixed = system + objective + [summary]
         if recent_error is not None:
             fixed.append({**recent_error, "content": str(recent_error.get("content", ""))[:2400]})
-        while groups and estimated_tokens(fixed + [m for g in groups for m in g]) + tool_tokens > self.max_tokens - self.reserve_tokens:
+        while groups and self.tokens(fixed + [m for g in groups for m in g], tool_tokens) > self.max_tokens - self.reserve_tokens:
             if len(groups) == 1 and objective:
                 pair = recent_definition(groups[0], objective[0]["content"], changed_paths)
                 if pair:
                     # Keep the call ID and untrusted tool role. Never evict policy or user criteria.
                     candidate = fixed + pair
-                    if estimated_tokens(candidate) + tool_tokens <= self.max_tokens - self.reserve_tokens:
+                    if self.tokens(candidate, tool_tokens) <= self.max_tokens - self.reserve_tokens:
                         groups[0] = pair
                         break
             if len(groups) == 1 and groups[0][0].get('role') == 'user':
@@ -128,9 +169,9 @@ class ContextManager:
             groups.pop(0)
         compacted = fixed + [m for g in groups for m in g]
         # Never shorten the user objective or harness policy. First shed derived evidence.
-        budget = self.max_tokens - self.reserve_tokens - tool_tokens
+        budget = self.max_tokens - self.reserve_tokens
         for prefix in ("Task reference material", "Project history"):
-            excess = estimated_tokens(compacted) - budget
+            excess = self.tokens(compacted, tool_tokens) - budget
             if excess <= 0:
                 break
             for i, item in enumerate(compacted):

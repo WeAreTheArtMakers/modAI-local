@@ -2,6 +2,18 @@
 
 [README](../README.md) · [Guide](GUIDE.md) · [Türkçe kılavuz](KILAVUZ.md)
 
+## MODAI 6.48 · Project tasks with a model from the SSD
+
+- **Eight times more room for project tasks.** With Qwen4 35B from the SSD, MODAI used a window of 2,048 tokens, which many real tasks filled before the first step. The window is now 16,384 tokens. `--num-ctx 32768` doubles it again. In a test with 28,000 tokens, the model found all nine hidden facts. Other SSD models keep the old limits.
+- **Long prompts are read faster.** In our tests on a 16 GiB M1 Pro, Qwen4 35B read 7,779 tokens in a third to almost half less time: 34 instead of 55 seconds with the 2-bit model and normal settings, 43 instead of 78 seconds with the 4-bit model and two threads. Together with the larger window, the worker needs about 0.5 GB more memory.
+- **The matching code is shown at the start.** MODAI picks the parts of the project that fit the words of the task and shows them with line numbers. On 41 past commits of this repository, a changed place was among them in 66% of the cases, before in 29%. `MODAI_NO_SNIPPETS=1` turns this off.
+- **Files are read in larger pieces.** In the larger window MODAI still cut files into pieces of about 2,000 characters, and a model could read the same files for 60 turns without a change. The pieces are now up to twice as large. MODAI gives a hint when unchanged lines are read for the third time and ends the attempt at the sixth. We have not shown yet that this solves more tasks.
+- **Questions get answers, work gets a run.** MODAI now treats every message as talk first. It starts a task only when the message names something in the project or something to build, or continues the work of the previous turn. Problems with the computer, installers and other programs always stay in the conversation. After an unclear request, `do it` starts it in the project. On 60 unseen messages the right route rose from 36 to 55, and unwanted runs fell from 15 to 1.
+- **Install a model from the menus.** `Install a model` in the main menu, or `/install` at the prompt, lists the GGUF models in Downloads and other folders. You can also browse folders, type a path or drag a file into the window. Then you choose where the model lives: where it is, the MODAI folder, an attached disk or any other folder. MODAI compares the whole copy with the source and deletes the original only if you choose to move it. Every model gets a short name: `/model @SHORT_NAME` or `modai --model @SHORT_NAME`.
+- **An honest number for free memory.** macOS counts the memory of running programs as free. MODAI now says before a start how much is left without them, and warns when the model needs more. It does not block the start.
+
+We also tested an uncensored 80B, a coding patch and a cache-aware expert choice. None was better than the plain Qwen4 35B. On a Mac whose memory is already full, starting the 4-bit model can still push other programs into swap. [Which model to use, with all results](MODELS.md) · [All measurements](experiments/ssd648.md)
+
 ## MODAI 6.47 · A check before the download and fewer dead ends
 
 - **Repeated code is written faster.** A correction often repeats most of the old function. MODAI now copies those parts from the prompt and the model checks them in one pass. In one test the 2-bit Qwen4 35B wrote a correction at 25 instead of 7 to 9 tokens per second, with the same text. It does not help when the model writes new code. In four complete builds of one app, two with 6.46 and two with 6.47, we saw no clear difference in time.

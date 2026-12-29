@@ -67,7 +67,7 @@ def _source_files(root: Path, suffix: str) -> list[Path]:
         return [root] if root.suffix.lower() == suffix else []
     return [
         item for item in root.rglob(f"*{suffix}")
-        if item.is_file() and not any(part in IGNORED_DIRS for part in item.parts)
+        if item.is_file() and not any(part in IGNORED_DIRS for part in item.relative_to(root).parts)
     ][:200]
 
 

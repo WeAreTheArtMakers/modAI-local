@@ -152,6 +152,27 @@ def pin(path, *, confirm=False, alias=None):
     return Path(item["path"])
 
 
+def alias_of(path):
+    return next((k for k, v in read().get("aliases", {}).items() if v == str(path)), "")
+
+
+def rename(path, alias):
+    """Give a saved model another short name. The old one stops working."""
+    name, key = alias.strip().lower().lstrip("@"), str(path)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name):
+        raise ValueError("Choose a short name with letters, numbers, dashes or underscores")
+
+    def update(data):
+        aliases = data.get("aliases", {})
+        if aliases.get(name, key) != key:
+            raise ValueError("Alias already in use. Forget the previous reference first.")
+        if not any(r["path"] == key for r in data["recent"]):
+            raise ValueError("No saved reference for this path")
+        data["aliases"] = {**{k: v for k, v in aliases.items() if v != key}, name: key}
+    change(update)
+    return name
+
+
 def _same_files(row, candidate):
     return (row.get("files") == candidate["files"] and row.get("volume") == candidate["volume"]
             and row["path"] != candidate["path"])

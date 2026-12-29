@@ -176,6 +176,12 @@ def status(runs, workspace, contract, model, tx):
         note = tx(" · yoğun, MODAI sakin bir an bekler", " · busy, MODAI waits for a quiet moment") if busy else ""
         share = "?" if snap.free_percent is None else snap.free_percent
         add(None if busy else True, "Memory", tx(f"%{share} kullanılabilir", f"{share}% available") + note)
+        from modai.models import memory_room
+        if room := memory_room.measure():
+            # macOS counts the memory of running programs as available. Say how much is left without them.
+            gb = f"{room['room'] / 1024:.1f}"
+            add(True, "Room", tx(f"programlara dokunmadan en fazla {gb.replace('.', ',')} GB",
+                                 f"at most {gb} GB without touching other programs"))
         from modai.orchestration.telemetry import memory_advice
         if advice := memory_advice(snap.total_bytes, turkish=tx("tr", "en") == "tr"):
             add(None, "Tip", advice)

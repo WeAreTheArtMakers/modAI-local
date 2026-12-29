@@ -21,11 +21,18 @@ from modai.security import redact
 PREFIX = "llamacpp:"
 
 
+def fast_copy():
+    """Folder with a partial copy of the model on a faster drive (MODAI_FAST_COPY), or None."""
+    folder = Path(os.getenv("MODAI_FAST_COPY") or "/nonexistent").expanduser()
+    return folder if folder.is_dir() and any(folder.glob("*.gguf.map")) else None
+
+
 def server_binary(*, ssd=False):
     """An explicit override wins. A side-by-side SSD runtime never changes ordinary jobs."""
     configured = os.getenv("MODAI_LLAMA_SERVER")
     if ssd and not configured:
-        for engine in ("llama-b13513-modai646", "llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
+        # Only the 648 worker reads from two drives; without a fast copy nothing changes.
+        for engine in (*(("llama-b13513-modai648",) if fast_copy() else ()), "llama-b13513-modai646", "llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638", "llama-b13513"):
             pinned = Path.home() / ".local/share/modai/runtimes" / engine / "llama-server"
             if pinned.is_file() and os.access(pinned, os.X_OK):
                 return str(pinned)
@@ -37,7 +44,7 @@ def bundled_residency():
     binary = server_binary(ssd=True)
     return any(binary == str(path) and path.is_file() and os.access(path, os.X_OK)
                for path in (Path.home()/".local/share/modai/runtimes"/engine/"llama-server"
-                            for engine in ("llama-b13513-modai646", "llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
+                            for engine in ("llama-b13513-modai648", "llama-b13513-modai646", "llama-b13513-modai645", "llama-b13513-modai644", "llama-b13513-modai642", "llama-b13513-modai641", "llama-b13513-modai640", "llama-b13513-modai639", "llama-b13513-modai638")))
 
 
 def metal_stats(startup):
@@ -115,6 +122,7 @@ class LlamaCppClient(ChatCompletions):
         self.ssd_lookup = False
         self.ssd_drafts = 0
         self.ssd_copy = 0
+        self.ssd_block = 512
         self.predictive = False
         self.persist_kv = False
         self.journal = False
@@ -197,7 +205,8 @@ class LlamaCppClient(ChatCompletions):
                 self.close()
                 raise RuntimeError("llama.cpp time budget exhausted")
             if self.library_ssd and (self._library_load or not self.ssd_profile):
-                context = min(context, 2048)
+                from modai.core.budget import context_ceiling, is_streamed
+                context = min(context, context_ceiling(self.model) if is_streamed(self.model) else 2048)
             if self._running() and self._active == (context, think):
                 return
             if self.metal_profile and self._active is not None:
@@ -263,12 +272,12 @@ class LlamaCppClient(ChatCompletions):
                                 "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 elif self.ssd_profile and self.ssd_eco:
                     # One pass per layer reads each expert once. Token-sized blocks reread evicted ones.
-                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", "512",
-                                "--ubatch-size", "512", "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
+                    cmd.extend(["--threads", "1", "--threads-batch", "1", "--batch-size", str(self.ssd_block),
+                                "--ubatch-size", str(self.ssd_block), "--poll", "0", "--poll-batch", "0", "--prio", "-1"])
                 else:
                     wide = self.ssd_profile
-                    cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", "512" if wide else "192",
-                                "--ubatch-size", "512" if wide else "128"])
+                    cmd.extend(["--threads", "2", "--threads-batch", "2", "--batch-size", str(self.ssd_block) if wide else "192",
+                                "--ubatch-size", str(self.ssd_block) if wide else "128"])
                 cmd.extend(["--no-warmup", "--no-repack", "--verbosity", "4"])
                 if self.ssd_profile:
                     from modai.models.gguf_info import draft_flags, ssd_flags
@@ -304,7 +313,7 @@ class LlamaCppClient(ChatCompletions):
                     self.prediction.clear()
                     env["MODAI_MOE_PREDICT"] = "1"
                     from .expert_trace import runtime
-                    direct = next((v for v in ("646", "645", "644") if binary == str(runtime(v) / "llama-server")), None)
+                    direct = next((v for v in ("648", "646", "645", "644") if binary == str(runtime(v) / "llama-server")), None)
                     tiered = direct or binary == str(runtime("642") / "llama-server")
                     modern = tiered or binary == str(runtime("641") / "llama-server")
                     if modern or binary == str(runtime("640") / "llama-server"):
@@ -319,10 +328,13 @@ class LlamaCppClient(ChatCompletions):
                         if direct and self.direct_bank:
                             # Reader threads place experts in the shared bank. No transfer buffer per read.
                             env["MODAI_DIRECT_BANK"] = "1"
-                        if direct in ("646", "645"):
+                        if direct in ("648", "646", "645"):
                             # Prompt blocks below 32 tokens otherwise run on the CPU through page faults.
                             env["GGML_OP_OFFLOAD_MIN_BATCH"] = "2"
-                        if direct == "646" and self.live_cache and self.trace_run is None:
+                        if direct == "648" and (folder := fast_copy()):
+                            # The most used experts are read from the faster drive, the rest from the model file.
+                            env["MODAI_FAST_COPY"] = str(folder)
+                        if direct in ("648", "646") and self.live_cache and self.trace_run is None:
                             # The host may change the size of the expert cache while this worker runs.
                             env["MODAI_LIVE_CACHE"] = "1"
                         if modern:

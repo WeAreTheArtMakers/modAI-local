@@ -141,7 +141,8 @@ def _uncached(handle):
             pass  # Some disk drivers do not support this hint.
 
 
-def _copy_verified(src, dest):
+def _copy_verified(src, dest, step=None):
+    """step(bytes, checking) is told about every block, first while writing and then while reading back."""
     digest = hashlib.sha256()
     with src.open("rb") as reader, dest.open("xb") as writer:
         _uncached(reader)
@@ -149,6 +150,8 @@ def _copy_verified(src, dest):
         while block := reader.read(CHUNK):
             digest.update(block)
             writer.write(block)
+            if step:
+                step(len(block), False)
         writer.flush()
         os.fsync(writer.fileno())
     actual = hashlib.sha256()
@@ -156,12 +159,19 @@ def _copy_verified(src, dest):
         _uncached(saved)
         while block := saved.read(CHUNK):
             actual.update(block)
+            if step:
+                step(len(block), True)
     if digest.digest() != actual.digest():
         raise ValueError(f"Copy verification failed for {src.name}")
     return actual.hexdigest()
 
 
-def copy_model(source, dest):
+def copy_model(source, dest, *, root=None, step=None, move=False):
+    """Copy a verified GGUF set to DEST/MODAI/Models/NAME, or to ROOT/NAME for a folder the user picked.
+
+    move: on the same disk the files are renamed, which needs no space. From another disk the originals are deleted
+    only after the copy was read back, compared and registered, and only if they did not change meanwhile.
+    """
     from .gguf_info import inspect_model
     from .llamacpp import PREFIX, identifier
 
@@ -171,10 +181,12 @@ def copy_model(source, dest):
     if not dest.is_dir():
         raise ValueError("Select an existing folder or mounted volume")
     identity = _volume(dest).get("uuid", "")
-    root = dest / "MODAI" / "Models"
+    root = dest / "MODAI" / "Models" if root is None else Path(root)
     if root.parent.is_symlink() or root.is_symlink():
         raise ValueError("Choose a destination without linked MODAI folders")
-    if shutil.disk_usage(dest).free < info["model_bytes"] + RESERVE:
+    rename = move and all(shard.stat().st_dev == dest.stat().st_dev for shard in shards)
+    before = [(s.st_size, s.st_mtime_ns, s.st_ino) for s in map(Path.stat, shards)]
+    if not rename and shutil.disk_usage(dest).free < info["model_bytes"] + RESERVE:
         raise ValueError("Insufficient space for all shards and 512 MiB of headroom")
     name = re.sub(r"-00001-of-\d{5}$", "", first.stem, flags=re.I)
     if not name or name in {".", ".."}:
@@ -187,8 +199,16 @@ def copy_model(source, dest):
         raise ValueError("Destination volume changed")
     incoming = Path(tempfile.mkdtemp(dir=root, prefix=".modai-copy-"))
     created = incoming.stat()
+    moved = []
     try:
         for i, shard in enumerate(shards, 1):
+            if rename:
+                os.rename(shard, incoming / shard.name)
+                moved.append(shard)
+                continue
+            if step:
+                _copy_verified(shard, incoming / shard.name, step)
+                continue
             print(f"[{i}/{len(shards)}] {shard.name} · copying and verifying", file=sys.stderr, flush=True)
             checksum = _copy_verified(shard, incoming / shard.name)
             print(f"SHA-256 {checksum}", file=sys.stderr, flush=True)
@@ -198,10 +218,25 @@ def copy_model(source, dest):
         if target.exists() or target.is_symlink():
             raise ValueError("Destination appeared during copy")
         incoming.rename(target)
+        moved = []
     finally:
+        for shard in moved:  # an interrupted move puts every file back
+            os.rename(incoming / shard.name, shard)
         if incoming.is_dir() and not incoming.is_symlink() and os.path.samestat(created, incoming.stat()):
             shutil.rmtree(incoming)
-    _change(target, expected=identity)
+    try:
+        _change(target, expected=identity)
+    except BaseException:  # not registered: leave everything as it was before
+        if rename:
+            for shard in shards:
+                os.rename(target / shard.name, shard)
+            target.rmdir()
+        else:
+            shutil.rmtree(target)
+        raise
+    if move and not rename and before == [(s.st_size, s.st_mtime_ns, s.st_ino) for s in map(Path.stat, shards)]:
+        for shard in shards:
+            shard.unlink()
     return target / first.name
 
 

@@ -9,6 +9,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ from .policy import ToolPolicy
 from modai.quality.pytest_policy import pytest_seconds
 from modai.core.continuity import change_example, fingerprint
 from modai.core.checkpoints import Checkpoints, replace_bytes
-from modai.security import redact, sensitive_path
+from modai.security import redact_code, restore_masked, sensitive_path, writes_mask
 
 
 # v4.1.3: canonical model-facing write-chunk size. Model-generated write/append
@@ -186,6 +187,19 @@ def _outside_return(text, name, line=None):
     raise ValueError("Expected a unique Python function and one return expression")
 
 
+def scripts_only(page: str) -> str:
+    """The classic inline scripts of a page with everything else blank, so that line numbers stay the same."""
+    blank = re.compile(r"[^\n]")
+    result, end = [], 0
+    for found in re.finditer(r"<script\b([^>]*)>(.*?)</script\s*>", page, re.S | re.I):
+        kind = re.search(r"""\btype\s*=\s*["']?([^"'\s>]*)""", found[1], re.I)
+        if re.search(r"\bsrc\s*=", found[1], re.I) or (kind and kind[1].lower() not in ("", "text/javascript", "application/javascript")):
+            continue
+        result += [blank.sub(" ", page[end:found.start(2)]), found[2], ";"]
+        end = found.end(2)
+    return "".join(result)
+
+
 class CodingTools:
     def __init__(self, workspace: Path, policy: ToolPolicy, log_dir: Path,
                  max_output_chars: int = 12000, privacy_profile: str = "guarded") -> None:
@@ -317,7 +331,7 @@ class CodingTools:
         output = "".join(rows[:limit])
         if process.returncode not in {0, 1}:
             raise RuntimeError(process.stderr.strip() or "rg failed")
-        return {"pattern": pattern, "matches": redact(output[:self.max_output_chars]),
+        return {"pattern": pattern, "matches": redact_code(output[:self.max_output_chars]),
                 "truncated": len(rows) > limit or len(output) > self.max_output_chars}
 
     def _atomic_write(self, target: Path, data: bytes) -> None:
@@ -504,6 +518,10 @@ class CodingTools:
             new = str(edit.get("new", "")).replace("\r\n", "\n")
             if " | " in old and " | " in new and old not in normalized:
                 old, new = unnumber_edit(normalized, old, new)
+            old, new = restore_masked(normalized, old, new)
+            if "[REDACTED" not in old and writes_mask(normalized, new):
+                raise ValueError(f"edit {index}: [REDACTED] stands for a hidden value and cannot be written. "
+                                 "Leave that line out of the edit.")
             if old and old not in normalized:
                 old, new = repair_edit_text(normalized, old, new)
             if not old:
@@ -596,11 +614,22 @@ class CodingTools:
             for key in list(env):
                 if key.startswith("GIT_"):
                     env.pop(key)
+        page_script, shown_argv = None, argv
+        if len(argv) == 3 and argv[:2] in (["node", "--check"], ["node", "-c"]) and argv[2].lower().endswith((".html", ".htm")):
+            # node refuses a page, so models wrote a helper script into the project only to check the page's own.
+            page = self._path(argv[2])
+            if page.is_file():
+                page_script = tempfile.TemporaryFile()
+                page_script.write(scripts_only(page.read_text(encoding="utf-8", errors="replace")).encode())
+                page_script.seek(0)
+                argv = ["node", "--check", "-"]
         descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(descriptor, "wb") as log:
                 limit = max(1, min(int(timeout), 900))
                 options = dict(cwd=self.workspace, env=env, stdout=log, stderr=subprocess.STDOUT)
+                if page_script is not None:
+                    options["stdin"] = page_script
                 if clean_env and is_pytest and os.name == "posix":
                     # A timed-out pytest controller must not leave workers running
                     # against the temporary checkout while it is removed.
@@ -625,7 +654,10 @@ class CodingTools:
             # Also scrub timeout/failure logs; keep auxiliary output bounded.
             size = log_path.stat().st_size
             with log_path.open("rb") as log:
-                clean = redact(log.read(2_000_001).decode("utf-8", errors="replace"))
+                clean = redact_code(log.read(2_000_001).decode("utf-8", errors="replace"))
+            if page_script is not None:
+                page_script.close()
+                clean = clean.replace("[stdin]", shown_argv[2])
             if size > 2_000_000:
                 clean = clean[:2_000_000] + "\n... log truncated at 2 MB ...\n"
             log_path.write_text(clean, encoding="utf-8")
@@ -639,7 +671,7 @@ class CodingTools:
                 log.seek(max(0, size - half))
                 raw = first + b"\n... output clipped; see full_output ...\n" + log.read(half)
         output = raw.decode("utf-8", errors="replace")
-        return {"argv": argv, "exit_code": process.returncode,
+        return {"argv": shown_argv, "exit_code": process.returncode,
                 "output": output, "truncated": size > self.max_output_chars,
                 "full_output": str(log_path)}
 

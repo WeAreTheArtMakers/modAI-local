@@ -12,6 +12,7 @@ import time
 
 from modai.core.method import closest, verdict
 from modai.quality.web_page import VOID, inspect
+from tools.page_error import watch
 
 CONTEXT = 8192
 REPAIRS = 5
@@ -825,11 +826,11 @@ def try_page(path, spec, shots=None):
             for check in [dict(name="page load", steps=[]), *spec["checks"]]:
                 done[check["name"]] = 0
                 context = browser.new_context(viewport=dict(width=1100, height=800), accept_downloads=True, offline=True)
-                page, errors = context.new_page(), []
+                page = context.new_page()
+                errors = watch(page, path.resolve().parent)
                 page.set_default_timeout(2500)
                 page.add_init_script(DRAWN)
                 page.route(re.compile(r"^(?!file:|data:|blob:)"), lambda route: route.abort())
-                page.on("pageerror", lambda exc, errors=errors: errors.append(str(exc).splitlines()[0][:200]))
                 page.on("dialog", lambda dialog: dialog.accept())
                 failure, also = None, []
                 try:
@@ -1348,6 +1349,7 @@ def place(workspace, name, model, root):
 
 def with_model(model, spec, folder, deadline, minutes, job, tx, prepare=lambda state: None):
     """Run job(builder) with the resident model. Continue after pauses. None means it stayed paused."""
+    from modai.models import memory_room
     from modai.models.metal import ResidentGGUF
     from modai.orchestration.scheduler import InferencePaused
     state_file = folder / "state.json"
@@ -1363,6 +1365,9 @@ def with_model(model, spec, folder, deadline, minutes, job, tx, prepare=lambda s
             session.enable_learning()
         plan = session.receipt["ssd"]["adaptive_cache"]
         print(f"SSD · {plan['selected_mib']} MiB expert cache · {plan['free_percent']}% memory free", flush=True)
+        room = memory_room.compare(memory_room.measure(), session.receipt["ssd"].get("estimate", {}).get("metal_mib"))
+        if warning := memory_room.note(room):
+            print("SSD · " + warning, flush=True)
         builder = Builder(spec, folder, asker(session))
         builder.state.update(cache_mib=plan["selected_mib"], paused=False)
         prepare(builder.state)
